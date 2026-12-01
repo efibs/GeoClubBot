@@ -44,7 +44,7 @@ public static class PrivateChannelReconcilePlanner
 
         foreach (var member in members.OrderBy(m => m.User.Nickname, StringComparer.OrdinalIgnoreCase))
         {
-            // Without a linked Discord account nobody could see the channel; unlinking deletes it.
+            // Unlinking archives the channel (#544) and it stays as it is until a re-link restores it or it expires.
             if (member.User.DiscordUserId is not { } discordUserId)
             {
                 continue;

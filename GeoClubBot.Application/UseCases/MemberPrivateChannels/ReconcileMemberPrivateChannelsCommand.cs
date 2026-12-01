@@ -173,7 +173,8 @@ public sealed partial class ReconcileMemberPrivateChannelsHandler(
 
             case PrivateChannelRepair.Archive:
             case PrivateChannelRepair.MoveToArchive:
-                return (await manager.ArchiveAsync(placement, member, cancellationToken).ConfigureAwait(false)).Error;
+                return (await manager.ArchiveAsync(placement, member, PrivateChannelArchiveReason.LeftClub, cancellationToken)
+                    .ConfigureAwait(false)).Error;
 
             case PrivateChannelRepair.Forget:
                 var tracked = await clubMembers

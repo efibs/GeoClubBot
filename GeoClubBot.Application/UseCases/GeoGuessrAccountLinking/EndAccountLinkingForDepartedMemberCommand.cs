@@ -1,4 +1,5 @@
 using Configuration;
+using Entities.Events;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -12,7 +13,7 @@ namespace UseCases.UseCases.GeoGuessrAccountLinking;
 /// <summary>
 /// Ends everything account linking holds for a Discord user who is no longer on the server (#539):
 /// their pending linking request is deleted along with its message in the admins' channel, and an
-/// existing link is removed (which, through <c>AccountUnlinkedEvent</c>, deletes their private channel).
+/// existing link is removed (which, through <c>AccountUnlinkedEvent</c>, archives their private channel, #544).
 /// Sent when Discord reports the leave, and by <see cref="CompleteAccountLinkingHandler"/> when it finds
 /// the member gone because that report was missed.
 /// </summary>
@@ -56,7 +57,7 @@ public sealed partial class EndAccountLinkingForDepartedMemberHandler(
             .ConfigureAwait(false);
         if (linked is not null)
         {
-            linked.UnlinkDiscord();
+            linked.UnlinkDiscord(AccountUnlinkReason.LeftServer);
             LogLinkRemoved(request.DiscordUserId, linked.UserId, linked.Nickname);
         }
 

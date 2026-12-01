@@ -21,13 +21,13 @@ public interface IClubMemberRepository
 
     /// <summary>
     /// Members whose private channel has been archived since before <paramref name="threshold"/> and
-    /// who are still in no club, i.e. whose channel is due to be deleted for good.
+    /// who are still in no club or no longer linked, i.e. whose channel is due to be deleted for good.
     /// </summary>
     Task<List<ClubMember>> ReadMembersWithExpiredArchivedPrivateChannelsAsync(DateTimeOffset threshold,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Members in no club whose private channel is archived, the longest-archived first: the order in
+    /// Members in no club or no longer linked whose private channel is archived, the longest-archived first: the order in
     /// which channels make room when the archive category is full.
     /// </summary>
     Task<List<ClubMember>> ReadMembersWithArchivedPrivateChannelsOldestFirstAsync(

@@ -277,7 +277,8 @@ API + Discord (controllers, slash command modules)
   holds `MaxChannelsPerCategory` (45), remembered in `MemberPrivateChannelCategories` (not found by name);
   a club's category header is visible to its club role and the admin roles. Empty overflow categories
   (number ≥ 2) are deleted. A club switch moves the channel; a leave archives it into `ArchiveCategoryId`,
-  and a full archive deletes the longest-archived channel. Everything that picks a category goes through
+  as does an unlink (an admin's or a server leave, `AccountUnlinkReason`, #544; the notice says which, and it
+  expires even while the member is still in a club), and a full archive deletes the longest-archived channel. Everything that picks a category goes through
   `MemberPrivateChannelManager` under `PrivateChannelPlacementLock` (not re-entrant — a holder never sends
   another locking command), on one REST-read `PrivateChannelPlacement`. `ReconcileMemberPrivateChannelsCommand`
   (after the start-up sync when `ReconcileOnStartup`, and `/private-channels-admin reconcile`, dry run by

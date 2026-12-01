@@ -171,7 +171,7 @@ public sealed class ClubMembershipRoleHandlersTests
 
     private Task UnlinkAsync(IOptions<GeoGuessrConfiguration> config) =>
         new HandleAccountUnlinkedForMemberRoleUseCase(_roles, config, NullLogger<HandleAccountUnlinkedForMemberRoleUseCase>.Instance)
-            .Handle(new AccountUnlinkedEvent(UserId, Nickname, DiscordUserId), CancellationToken.None);
+            .Handle(new AccountUnlinkedEvent(UserId, Nickname, DiscordUserId, AccountUnlinkReason.Admin), CancellationToken.None);
 
     [Fact]
     public async Task Unlink_TakesEveryClubsRoleAway()
