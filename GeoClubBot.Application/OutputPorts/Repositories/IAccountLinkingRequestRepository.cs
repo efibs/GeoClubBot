@@ -15,5 +15,8 @@ public interface IAccountLinkingRequestRepository
 
     Task<List<GeoGuessrAccountLinkingRequest>> ReadAllRequestsAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>The requests started before <paramref name="cutoff"/>, oldest first.</summary>
+    Task<List<GeoGuessrAccountLinkingRequest>> ReadRequestsCreatedBeforeAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default);
+
     void DeleteRequest(GeoGuessrAccountLinkingRequest request);
 }

@@ -25,4 +25,20 @@ public class GeoGuessrAccountLinkingConfiguration
     /// </summary>
     [Range(0, int.MaxValue)]
     public int MaxDepartedMembersPerSweep { get; set; } = 5;
+
+    /// <summary>
+    /// Whether pending linking requests older than <see cref="RequestLifetimeDays"/> are canceled on
+    /// <see cref="ExpirySchedule"/>: the member is told by DM and the admins by a short message (#546).
+    /// </summary>
+    public bool ExpireStaleRequests { get; set; } = true;
+
+    /// <summary>How many days a pending linking request lasts before it expires.</summary>
+    [Range(1, 3650)]
+    public int RequestLifetimeDays { get; set; } = 7;
+
+    /// <summary>Cron schedule (UTC) of the job that expires stale linking requests.</summary>
+    [Required(AllowEmptyStrings = false)]
+    public string ExpirySchedule { get; set; } = "0 0 4 ? * * *";
+
+    public TimeSpan RequestLifetime => TimeSpan.FromDays(RequestLifetimeDays);
 }

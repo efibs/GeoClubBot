@@ -274,6 +274,37 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
             .SendDirectMessageAsync(discordId, Arg.Is<string>(m => m!.Contains(nickname)), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task ExpireRequest_DeletesAStaleRequest_AndTellsTheMember()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await using (var seed = fixture.CreateDbContext())
+        {
+            seed.Add(GeoGuessrAccountLinkingRequest.Create(discordId, geoGuessrId, ValidLengthOtp,
+                DateTimeOffset.UtcNow.AddDays(-8)));
+            await seed.SaveChangesAsync();
+        }
+
+        using var host = OnServer(new(fixture.ConnectionString, services =>
+            services.AddSingleton(Options.Create(new GeoGuessrAccountLinkingConfiguration
+            {
+                AdminChannelId = 1UL,
+                HasLinkedRoleId = 2UL,
+                RequestLifetimeDays = 7,
+            }))));
+        host.Mock<IDiscordDirectMessageAccess>()
+            .SendDirectMessageAsync(discordId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+
+        var result = await host.SendAsync(new ExpireAccountLinkingRequestCommand(discordId, geoGuessrId));
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be(MemberDmOutcome.Delivered);
+        await using var read = fixture.CreateDbContext();
+        (await new EfAccountLinkingRequestRepository(read).ReadRequestAsync(discordId)).Should().BeNull();
+    }
+
     // Regression test for the "GeoGuessr user with id xxxx was not found after syncing." error that
     // occurred on the FIRST linking attempt for someone not yet in the database. CompleteAccountLinking
     // syncs the new user into the DbContext (Added, uncommitted) and then re-reads it "for update".

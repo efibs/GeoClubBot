@@ -43,6 +43,16 @@ public class EfAccountLinkingRequestRepository(GeoClubBotDbContext dbContext) : 
             .ConfigureAwait(false);
     }
 
+    public async Task<List<GeoGuessrAccountLinkingRequest>> ReadRequestsCreatedBeforeAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default)
+    {
+        return await dbContext.GeoGuessrAccountLinkingRequests
+            .AsNoTracking()
+            .Where(r => r.CreatedAt < cutoff)
+            .OrderBy(r => r.CreatedAt)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     public void DeleteRequest(GeoGuessrAccountLinkingRequest request)
     {
         dbContext.GeoGuessrAccountLinkingRequests.Remove(request);
