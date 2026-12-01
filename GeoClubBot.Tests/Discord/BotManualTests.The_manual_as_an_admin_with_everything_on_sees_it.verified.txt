@@ -57,6 +57,11 @@ Usually quicker with the buttons on the request I post for admins.
 - `discord-user` — The linked member
 - `geo-guessr-user-id` — Their GeoGuessr user id: the end of their profile link
 
+**`/gg-account-link-admin unlink-departed`** — Unlink members who left the server while the bot was offline
+- `dry-run` *(optional, default on)* — Only report who would be unlinked
+- `ignore-limit` *(optional, default off)* — Go ahead even when more members look gone than the configured limit
+Also runs after every start-up. Cancels their pending requests too. Changes nothing when more members look gone than the configured limit, unless `ignore-limit` is set.
+
 # ⏰ Daily reminder
 A DM at times you choose, naming what you still owe today: your streak, a club mission.
 

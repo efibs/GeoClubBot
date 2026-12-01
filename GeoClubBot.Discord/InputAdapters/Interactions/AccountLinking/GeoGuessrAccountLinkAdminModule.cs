@@ -75,6 +75,36 @@ public partial class GeoGuessrAccountLinkAdminModule(
             ephemeral: true,
             failureMessage: "Failed to remove account link.");
 
+    [SlashCommand("unlink-departed", "Unlink members who left the server while the bot was offline")]
+    [HelpDetail("Also runs after every start-up. Cancels their pending requests too. Changes nothing when more " +
+                "members look gone than the configured limit, unless `ignore-limit` is set.")]
+    public Task UnlinkDepartedMembersAsync(
+        [Summary("dry-run", "Only report who would be unlinked")]
+        bool dryRun = true,
+        [Summary("ignore-limit", "Go ahead even when more members look gone than the configured limit")]
+        bool ignoreLimit = false) =>
+        ExecuteAsync(
+            async ct =>
+            {
+                var result = await Mediator
+                    .Send(new UnlinkDepartedMembersCommand(dryRun, ignoreLimit), ct)
+                    .ConfigureAwait(false);
+
+                if (result.IsFailure)
+                {
+                    await FollowupFailureAsync(result.Error).ConfigureAwait(false);
+                    return;
+                }
+
+                foreach (var message in DepartedMembersSweepFormatter.Report(result.Value))
+                {
+                    await FollowupAsync(message, ephemeral: true, allowedMentions: AllowedMentions.None)
+                        .ConfigureAwait(false);
+                }
+            },
+            ephemeral: true,
+            failureMessage: "Unlinking the members who left the server failed. Please check the logs.");
+
     // Button → modal interactions must use RespondWithModalAsync (an immediate response),
     // so they cannot be wrapped in ExecuteAsync, which would defer first.
     [ComponentInteraction($"{ComponentIds.GeoGuessrAccountLinkingCompleteButtonId}:*,*", true)]
