@@ -1,7 +1,12 @@
+using Configuration;
 using Constants;
 using Entities;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
+using UseCases.OutputPorts.Discord;
 using UseCases.OutputPorts.Repositories;
 using UseCases.UseCases.GeoGuessrAccountLinking;
 using Utilities;
@@ -48,30 +53,167 @@ public sealed class StartAndCancelAccountLinkingHandlerTests
         _requests.DidNotReceive().AddRequest(Arg.Any<GeoGuessrAccountLinkingRequest>());
     }
 
-    [Fact]
-    public async Task Cancel_DeletesRequest_WhenItExists()
+    // ---- Cancel (#542) --------------------------------------------------------
+
+    private const ulong AdminChannelId = 77UL;
+    private const ulong StoredMessageId = 4242UL;
+    private const ulong ButtonMessageId = 1313UL;
+
+    private readonly IDiscordMessageAccess _messages = Substitute.For<IDiscordMessageAccess>();
+    private readonly IDiscordDirectMessageAccess _directMessages = Substitute.For<IDiscordDirectMessageAccess>();
+
+    private CancelAccountLinkingHandler CreateCancelHandler()
+    {
+        _directMessages
+            .SendDirectMessageAsync(Arg.Any<ulong>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+        return new CancelAccountLinkingHandler(
+            _requests,
+            _messages,
+            _directMessages,
+            Options.Create(new GeoGuessrAccountLinkingConfiguration { AdminChannelId = AdminChannelId, HasLinkedRoleId = 1UL }),
+            Substitute.For<ILogger<CancelAccountLinkingHandler>>());
+    }
+
+    private GeoGuessrAccountLinkingRequest PendingRequest(ulong? adminMessageId)
     {
         var request = GeoGuessrAccountLinkingRequest.Create(DiscordUserId, GeoGuessrUserId, "pw");
-        _requests.ReadRequestAsync(DiscordUserId, GeoGuessrUserId, Arg.Any<CancellationToken>()).Returns(request);
+        if (adminMessageId is { } id)
+        {
+            request.RecordAdminMessage(id);
+        }
 
-        var result = await new CancelAccountLinkingHandler(_requests)
-            .Handle(new CancelAccountLinkingCommand(DiscordUserId, GeoGuessrUserId), CancellationToken.None);
+        _requests.ReadRequestAsync(DiscordUserId, GeoGuessrUserId, Arg.Any<CancellationToken>()).Returns(request);
+        return request;
+    }
+
+    [Theory]
+    [InlineData(AccountLinkingCanceledBy.Admin)]
+    [InlineData(AccountLinkingCanceledBy.Member)]
+    public async Task Cancel_DeletesTheRequestAndItsAdminMessage(AccountLinkingCanceledBy canceledBy)
+    {
+        var request = PendingRequest(StoredMessageId);
+
+        var result = await CreateCancelHandler()
+            .Handle(new CancelAccountLinkingCommand(DiscordUserId, GeoGuessrUserId, canceledBy), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        _requests.Received(1).DeleteRequest(request);
+        await _messages.Received(1).DeleteMessageAsync(StoredMessageId, AdminChannelId, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Cancel_PrefersTheStoredMessage_OverTheOneTheCallerKnows()
+    {
+        PendingRequest(StoredMessageId);
+
+        await CreateCancelHandler().Handle(
+            new CancelAccountLinkingCommand(DiscordUserId, GeoGuessrUserId, AccountLinkingCanceledBy.Admin, ButtonMessageId),
+            CancellationToken.None);
+
+        await _messages.Received(1).DeleteMessageAsync(StoredMessageId, AdminChannelId, Arg.Any<CancellationToken>());
+        await _messages.DidNotReceive().DeleteMessageAsync(ButtonMessageId, Arg.Any<ulong>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Cancel_DeletesTheMessageTheCallerKnows_WhenNoneWasStored()
+    {
+        PendingRequest(adminMessageId: null);
+
+        await CreateCancelHandler().Handle(
+            new CancelAccountLinkingCommand(DiscordUserId, GeoGuessrUserId, AccountLinkingCanceledBy.Admin, ButtonMessageId),
+            CancellationToken.None);
+
+        await _messages.Received(1).DeleteMessageAsync(ButtonMessageId, AdminChannelId, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Cancel_DeletesNoMessage_WhenNoneIsKnown()
+    {
+        var request = PendingRequest(adminMessageId: null);
+
+        var result = await CreateCancelHandler().Handle(
+            new CancelAccountLinkingCommand(DiscordUserId, GeoGuessrUserId, AccountLinkingCanceledBy.Admin),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        _requests.Received(1).DeleteRequest(request);
+        await _messages.DidNotReceiveWithAnyArgs().DeleteMessageAsync(default, default);
+    }
+
+    [Fact]
+    public async Task Cancel_StillSucceeds_WhenTheMessageCannotBeDeleted()
+    {
+        var request = PendingRequest(StoredMessageId);
+        _messages.DeleteMessageAsync(StoredMessageId, AdminChannelId, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("already deleted"));
+
+        var result = await CreateCancelHandler().Handle(
+            new CancelAccountLinkingCommand(DiscordUserId, GeoGuessrUserId, AccountLinkingCanceledBy.Admin),
+            CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
         _requests.Received(1).DeleteRequest(request);
     }
 
     [Fact]
-    public async Task Cancel_ReturnsNotFound_WhenNoRequest()
+    public async Task Cancel_ByAnAdmin_TellsTheMemberByDm()
+    {
+        PendingRequest(StoredMessageId);
+
+        await CreateCancelHandler().Handle(
+            new CancelAccountLinkingCommand(DiscordUserId, GeoGuessrUserId, AccountLinkingCanceledBy.Admin),
+            CancellationToken.None);
+
+        await _directMessages.Received(1).SendDirectMessageAsync(
+            DiscordUserId,
+            Arg.Is<string>(m => m!.Contains("canceled by an admin") && m.Contains("/gg-account link")),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Cancel_ByTheMember_SendsNoDm()
+    {
+        PendingRequest(StoredMessageId);
+
+        await CreateCancelHandler().Handle(
+            new CancelAccountLinkingCommand(DiscordUserId, GeoGuessrUserId, AccountLinkingCanceledBy.Member),
+            CancellationToken.None);
+
+        await _directMessages.DidNotReceiveWithAnyArgs().SendDirectMessageAsync(default, default!);
+    }
+
+    [Fact]
+    public async Task Cancel_StillSucceeds_WhenTheDmFails()
+    {
+        var request = PendingRequest(StoredMessageId);
+        var handler = CreateCancelHandler();
+        _directMessages
+            .SendDirectMessageAsync(DiscordUserId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(Error.Forbidden("discord.dm.disabled", "DMs disabled")));
+
+        var result = await handler.Handle(
+            new CancelAccountLinkingCommand(DiscordUserId, GeoGuessrUserId, AccountLinkingCanceledBy.Admin),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        _requests.Received(1).DeleteRequest(request);
+    }
+
+    [Fact]
+    public async Task Cancel_ReturnsNotFound_AndTouchesNothing_WhenNoRequest()
     {
         _requests.ReadRequestAsync(DiscordUserId, GeoGuessrUserId, Arg.Any<CancellationToken>())
             .Returns((GeoGuessrAccountLinkingRequest?)null);
 
-        var result = await new CancelAccountLinkingHandler(_requests)
-            .Handle(new CancelAccountLinkingCommand(DiscordUserId, GeoGuessrUserId), CancellationToken.None);
+        var result = await CreateCancelHandler().Handle(
+            new CancelAccountLinkingCommand(DiscordUserId, GeoGuessrUserId, AccountLinkingCanceledBy.Admin, ButtonMessageId),
+            CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("account_linking.request_not_found");
         _requests.DidNotReceive().DeleteRequest(Arg.Any<GeoGuessrAccountLinkingRequest>());
+        await _messages.DidNotReceiveWithAnyArgs().DeleteMessageAsync(default, default);
+        await _directMessages.DidNotReceiveWithAnyArgs().SendDirectMessageAsync(default, default!);
     }
 }

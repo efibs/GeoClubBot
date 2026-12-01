@@ -475,12 +475,19 @@ public class ActivityController(
         // admin area lists open requests either way.
         try
         {
-            await discordMessageAccess.SendMessageAsync(
+            var adminMessageId = await discordMessageAccess.SendMessageAsync(
                     $"User <@{discordUserId}> (id: {discordUserId}) started the linking process for GeoGuessr " +
                     $"account {geoGuessrUserId} from the Club Dashboard. Complete or cancel it in the " +
                     "dashboard's admin area once they've sent you their password inside GeoGuessr.\n\n" +
                     "**Only accept the password if it was sent to you by the correct user inside GeoGuessr!**",
                     linkingConfig.Value.AdminChannelId,
+                    new MessageMentions([], [discordUserId], Everyone: false),
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            // Remembered so the message is deleted once the request ends, however it ends (#542).
+            await mediator
+                .Send(new RecordAccountLinkingAdminMessageCommand(discordUserId, geoGuessrUserId, adminMessageId),
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -514,7 +521,7 @@ public class ActivityController(
         }
 
         var result = await mediator
-            .Send(new CancelAccountLinkingCommand(discordUserId, openRequest.Value.GeoGuessrUserId), cancellationToken)
+            .Send(new CancelAccountLinkingCommand(discordUserId, openRequest.Value.GeoGuessrUserId, AccountLinkingCanceledBy.Member), cancellationToken)
             .ConfigureAwait(false);
 
         return result.IsSuccess ? NoContent() : this.ToProblemDetails(result.Error);

@@ -91,4 +91,16 @@ public sealed class EndAccountLinkingForDepartedMemberHandlerTests
         user.DiscordUserId.Should().BeNull();
         _requests.DidNotReceiveWithAnyArgs().DeleteRequest(default!);
     }
+
+    [Fact]
+    public async Task Handle_DeletesTheMessageTheCallerKnows_WhenNoneWasRecorded()
+    {
+        PendingRequest(adminMessageId: null);
+
+        await CreateHandler().Handle(
+            new EndAccountLinkingForDepartedMemberCommand(DiscordUserId, KnownAdminMessageId: 1313UL),
+            CancellationToken.None);
+
+        await _messages.Received(1).DeleteMessageAsync(1313UL, AdminChannelId, Arg.Any<CancellationToken>());
+    }
 }

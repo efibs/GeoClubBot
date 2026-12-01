@@ -117,7 +117,7 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
         await SeedRequestAsync(discordId, geoGuessrId, "otp");
 
         using var host = CreateHost();
-        var result = await host.SendAsync(new CancelAccountLinkingCommand(discordId, geoGuessrId));
+        var result = await host.SendAsync(new CancelAccountLinkingCommand(discordId, geoGuessrId, AccountLinkingCanceledBy.Member));
 
         result.IsSuccess.Should().BeTrue();
         await using var read = fixture.CreateDbContext();
@@ -129,10 +129,53 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
     {
         using var host = CreateHost();
 
-        var result = await host.SendAsync(new CancelAccountLinkingCommand(NewDiscordId(), NewGeoGuessrId()));
+        var result = await host.SendAsync(
+            new CancelAccountLinkingCommand(NewDiscordId(), NewGeoGuessrId(), AccountLinkingCanceledBy.Admin));
 
         result.IsFailure.Should().BeTrue();
         result.Error.Type.Should().Be(ErrorType.NotFound);
+    }
+
+    [Fact]
+    public async Task CancelLinking_ByAnAdmin_DeletesTheAdminMessage_AndTellsTheMember()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedRequestAsync(discordId, geoGuessrId, "otp");
+
+        using var host = CreateHost();
+        (await host.SendAsync(new RecordAccountLinkingAdminMessageCommand(discordId, geoGuessrId, 4242UL)))
+            .IsSuccess.Should().BeTrue();
+        var result = await host.SendAsync(
+            new CancelAccountLinkingCommand(discordId, geoGuessrId, AccountLinkingCanceledBy.Admin));
+
+        result.IsSuccess.Should().BeTrue();
+        await host.Mock<IDiscordMessageAccess>().Received(1)
+            .DeleteMessageAsync(4242UL, Arg.Any<ulong>(), Arg.Any<CancellationToken>());
+        await host.Mock<IDiscordDirectMessageAccess>().Received(1)
+            .SendDirectMessageAsync(discordId, Arg.Is<string>(m => m!.Contains("canceled by an admin")), Arg.Any<CancellationToken>());
+        await using var read = fixture.CreateDbContext();
+        (await new EfAccountLinkingRequestRepository(read).ReadRequestAsync(discordId)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task CancelLinking_ByTheMember_DeletesTheAdminMessage_WithoutADm()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedRequestAsync(discordId, geoGuessrId, "otp");
+
+        using var host = CreateHost();
+        (await host.SendAsync(new RecordAccountLinkingAdminMessageCommand(discordId, geoGuessrId, 4242UL)))
+            .IsSuccess.Should().BeTrue();
+        var result = await host.SendAsync(
+            new CancelAccountLinkingCommand(discordId, geoGuessrId, AccountLinkingCanceledBy.Member));
+
+        result.IsSuccess.Should().BeTrue();
+        await host.Mock<IDiscordMessageAccess>().Received(1)
+            .DeleteMessageAsync(4242UL, Arg.Any<ulong>(), Arg.Any<CancellationToken>());
+        await host.Mock<IDiscordDirectMessageAccess>().DidNotReceiveWithAnyArgs()
+            .SendDirectMessageAsync(default, default!);
     }
 
     // ---- Complete (failure paths) -----------------------------------------
@@ -190,6 +233,24 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
         user!.DiscordUserId.Should().Be(discordId, "the account should be linked and committed");
         (await new EfAccountLinkingRequestRepository(read).ReadRequestAsync(discordId))
             .Should().BeNull("the linking request should be consumed");
+    }
+
+    [Fact]
+    public async Task CompleteLinking_DeletesTheRequestsAdminMessage()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedUserAsync(geoGuessrId, NewNickname());
+        await SeedRequestAsync(discordId, geoGuessrId, ValidLengthOtp);
+
+        using var host = CreateHost();
+        (await host.SendAsync(new RecordAccountLinkingAdminMessageCommand(discordId, geoGuessrId, 4242UL)))
+            .IsSuccess.Should().BeTrue();
+        var result = await host.SendAsync(new CompleteAccountLinkingCommand(discordId, geoGuessrId, ValidLengthOtp));
+
+        result.IsSuccess.Should().BeTrue();
+        await host.Mock<IDiscordMessageAccess>().Received(1)
+            .DeleteMessageAsync(4242UL, Arg.Any<ulong>(), Arg.Any<CancellationToken>());
     }
 
     // Regression test for the "GeoGuessr user with id xxxx was not found after syncing." error that

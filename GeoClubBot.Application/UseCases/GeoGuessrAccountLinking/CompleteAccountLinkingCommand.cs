@@ -11,7 +11,15 @@ using Utilities;
 
 namespace UseCases.UseCases.GeoGuessrAccountLinking;
 
-public sealed record CompleteAccountLinkingCommand(ulong DiscordUserId, string GeoGuessrUserId, string OneTimePassword)
+/// <param name="KnownAdminMessageId">
+/// The admin-channel message the caller knows (the one whose button was pressed), deleted when the request
+/// has no recorded message id (requests made before #539).
+/// </param>
+public sealed record CompleteAccountLinkingCommand(
+    ulong DiscordUserId,
+    string GeoGuessrUserId,
+    string OneTimePassword,
+    ulong? KnownAdminMessageId = null)
     : ICommand<Result<GeoGuessrUser>>;
 
 public sealed partial class CompleteAccountLinkingHandler(
@@ -20,10 +28,12 @@ public sealed partial class CompleteAccountLinkingHandler(
     ISender mediator,
     IDiscordServerRolesAccess rolesAccess,
     IDiscordGuildMembershipAccess guildMembership,
+    IDiscordMessageAccess messages,
     IOptions<GeoGuessrAccountLinkingConfiguration> accountLinkingOptions,
     ILogger<CompleteAccountLinkingHandler> logger) : IRequestHandler<CompleteAccountLinkingCommand, Result<GeoGuessrUser>>
 {
     private readonly ulong _hasLinkedRoleId = accountLinkingOptions.Value.HasLinkedRoleId;
+    private readonly ulong _adminChannelId = accountLinkingOptions.Value.AdminChannelId;
 
     public async Task<Result<GeoGuessrUser>> Handle(CompleteAccountLinkingCommand request, CancellationToken cancellationToken)
     {
@@ -48,7 +58,7 @@ public sealed partial class CompleteAccountLinkingHandler(
         {
             LogRejectedMemberLeft(logger, request.DiscordUserId, request.GeoGuessrUserId);
             await mediator
-                .Send(new EndAccountLinkingForDepartedMemberCommand(request.DiscordUserId), cancellationToken)
+                .Send(new EndAccountLinkingForDepartedMemberCommand(request.DiscordUserId, request.KnownAdminMessageId), cancellationToken)
                 .ConfigureAwait(false);
 
             return Error.Conflict(
@@ -94,6 +104,17 @@ public sealed partial class CompleteAccountLinkingHandler(
         // — the persisted change must be in place first.
         await rolesAccess
             .AddRoleToMembersByUserIdsAsync([request.DiscordUserId], _hasLinkedRoleId, cancellationToken)
+            .ConfigureAwait(false);
+
+        await AccountLinkingAdminMessage
+            .DeleteAsync(
+                messages,
+                _adminChannelId,
+                linkingRequest.AdminMessageId,
+                request.KnownAdminMessageId,
+                request.DiscordUserId,
+                logger,
+                cancellationToken)
             .ConfigureAwait(false);
 
         LogAccountLinked(logger, request.DiscordUserId, request.GeoGuessrUserId);
