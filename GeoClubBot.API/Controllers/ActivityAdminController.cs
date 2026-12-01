@@ -360,7 +360,7 @@ public partial class ActivityAdminController(
         }
 
         var result = await mediator
-            .Send(new CancelAccountLinkingCommand(discordUserId, request.GeoGuessrUserId), cancellationToken)
+            .Send(new CancelAccountLinkingCommand(discordUserId, request.GeoGuessrUserId, AccountLinkingCanceledBy.Admin), cancellationToken)
             .ConfigureAwait(false);
         if (!result.IsSuccess)
         {

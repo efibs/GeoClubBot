@@ -439,9 +439,13 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
             new StartLinkRequest(_viewerUserId));
         duplicateResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        // Cancel, then cancelling again 404s.
+        // Cancel: the admins' heads-up goes (#542); the member is not DMed about their own cancel.
         var cancelResponse = await _client.SendAsync(Authorized(HttpMethod.Delete, "/api/v1/activity/me/link-request"));
         cancelResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        _channelMessages.DeletedMessageIds.Should().Equal(1UL);
+        _directMessages.SentMessages.Should().BeEmpty();
+
+        // Cancelling again 404s.
 
         cancelResponse = await _client.SendAsync(Authorized(HttpMethod.Delete, "/api/v1/activity/me/link-request"));
         cancelResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -619,8 +623,13 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
             IEnumerable<Entities.SelfRoleSetting> selfRoleSettings, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
-        public Task DeleteMessageAsync(ulong messageId, ulong channelId, CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
+        public List<ulong> DeletedMessageIds { get; } = [];
+
+        public Task DeleteMessageAsync(ulong messageId, ulong channelId, CancellationToken cancellationToken = default)
+        {
+            DeletedMessageIds.Add(messageId);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class StubGeoGuessrActivityReader : IGeoGuessrActivityReader

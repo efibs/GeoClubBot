@@ -16,7 +16,11 @@ namespace UseCases.UseCases.GeoGuessrAccountLinking;
 /// Sent when Discord reports the leave, and by <see cref="CompleteAccountLinkingHandler"/> when it finds
 /// the member gone because that report was missed.
 /// </summary>
-public sealed record EndAccountLinkingForDepartedMemberCommand(ulong DiscordUserId) : ICommand<Result>;
+/// <param name="KnownAdminMessageId">
+/// The request's admin-channel message as the caller knows it, used when none was recorded on the request.
+/// </param>
+public sealed record EndAccountLinkingForDepartedMemberCommand(ulong DiscordUserId, ulong? KnownAdminMessageId = null)
+    : ICommand<Result>;
 
 public sealed partial class EndAccountLinkingForDepartedMemberHandler(
     IAccountLinkingRequestRepository requests,
@@ -35,7 +39,15 @@ public sealed partial class EndAccountLinkingForDepartedMemberHandler(
         {
             requests.DeleteRequest(pending);
             LogPendingRequestCanceled(request.DiscordUserId, pending.GeoGuessrUserId);
-            await DeleteAdminMessageAsync(pending.AdminMessageId, request.DiscordUserId, cancellationToken)
+            await AccountLinkingAdminMessage
+                .DeleteAsync(
+                    messages,
+                    accountLinkingOptions.Value.AdminChannelId,
+                    pending.AdminMessageId,
+                    request.KnownAdminMessageId,
+                    request.DiscordUserId,
+                    logger,
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -51,29 +63,6 @@ public sealed partial class EndAccountLinkingForDepartedMemberHandler(
         return Result.Success();
     }
 
-    private async Task DeleteAdminMessageAsync(ulong? messageId, ulong discordUserId, CancellationToken cancellationToken)
-    {
-        if (messageId is null)
-        {
-            // Requests made before the message id was recorded keep their message; its buttons
-            // now answer that there is no such request.
-            LogAdminMessageUnknown(discordUserId);
-            return;
-        }
-
-        try
-        {
-            await messages
-                .DeleteMessageAsync(messageId.Value, accountLinkingOptions.Value.AdminChannelId, cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            // The request is gone either way; a message an admin already deleted must not undo that.
-            LogAdminMessageDeleteFailed(ex, messageId.Value, discordUserId);
-        }
-    }
-
     [LoggerMessage(LogLevel.Warning,
         "Discord user {DiscordUserId} is no longer on the server, so their pending account linking request for " +
         "GeoGuessr user {GeoGuessrUserId} was canceled and deleted. They must start a new request if they rejoin.")]
@@ -83,12 +72,4 @@ public sealed partial class EndAccountLinkingForDepartedMemberHandler(
         "Discord user {DiscordUserId} is no longer on the server, so their link to GeoGuessr user {GeoGuessrUserId} " +
         "({Nickname}) was removed. They must link again if they rejoin.")]
     partial void LogLinkRemoved(ulong discordUserId, string geoGuessrUserId, string nickname);
-
-    [LoggerMessage(LogLevel.Information,
-        "The canceled linking request of Discord user {DiscordUserId} has no recorded admin message; it stays in the admin channel.")]
-    partial void LogAdminMessageUnknown(ulong discordUserId);
-
-    [LoggerMessage(LogLevel.Warning,
-        "Could not delete admin message {MessageId} of the canceled linking request of Discord user {DiscordUserId}.")]
-    partial void LogAdminMessageDeleteFailed(Exception ex, ulong messageId, ulong discordUserId);
 }
