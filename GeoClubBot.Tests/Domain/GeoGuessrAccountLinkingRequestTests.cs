@@ -39,4 +39,17 @@ public sealed class GeoGuessrAccountLinkingRequestTests
 
         request.Matches("nope").Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public void HasExpired_OnceTheLifetimeHasPassed(int minutesPastLifetime, bool expected)
+    {
+        var createdAt = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+        var request = GeoGuessrAccountLinkingRequest.Create(1UL, "u", "secret", createdAt);
+
+        request.HasExpired(createdAt.AddDays(7).AddMinutes(minutesPastLifetime), TimeSpan.FromDays(7))
+            .Should().Be(expected);
+    }
 }

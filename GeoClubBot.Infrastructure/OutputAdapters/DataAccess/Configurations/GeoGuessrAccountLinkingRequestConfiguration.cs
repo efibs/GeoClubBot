@@ -25,6 +25,9 @@ public class GeoGuessrAccountLinkingRequestConfiguration : IEntityTypeConfigurat
 
         builder.Property(x => x.AdminMessageId);
 
+        builder.Property(x => x.CreatedAt)
+            .IsRequired();
+
         builder.UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Ignore(x => x.DomainEvents);
     }

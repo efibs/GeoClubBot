@@ -39,6 +39,30 @@ public sealed class AccountLinkingRepositoryIntegrationTests(PostgresFixture fix
     }
 
     [Fact]
+    public async Task ReadRequestsCreatedBefore_ReturnsOnlyOlderRequests_WithTheirCreationTime()
+    {
+        var oldDiscordId = NewDiscordId();
+        var newDiscordId = NewDiscordId();
+        var cutoff = DateTimeOffset.UtcNow.AddDays(-7);
+        var createdAt = new DateTimeOffset(2026, 11, 1, 12, 30, 0, TimeSpan.Zero);
+
+        await using (var seed = fixture.CreateDbContext())
+        {
+            var repository = new EfAccountLinkingRequestRepository(seed);
+            repository.AddRequest(GeoGuessrAccountLinkingRequest.Create(oldDiscordId, NewGeoGuessrId(), "otp", createdAt));
+            repository.AddRequest(GeoGuessrAccountLinkingRequest.Create(newDiscordId, NewGeoGuessrId(), "otp", cutoff.AddHours(1)));
+            await seed.SaveChangesAsync();
+        }
+
+        await using var read = fixture.CreateDbContext();
+        var stale = await new EfAccountLinkingRequestRepository(read).ReadRequestsCreatedBeforeAsync(cutoff);
+
+        stale.Should().ContainSingle(r => r.DiscordUserId == oldDiscordId)
+            .Which.CreatedAt.Should().Be(createdAt);
+        stale.Should().NotContain(r => r.DiscordUserId == newDiscordId);
+    }
+
+    [Fact]
     public async Task ReadByBoth_ReturnsNull_WhenGeoGuessrIdDoesNotMatch()
     {
         var discordId = NewDiscordId();

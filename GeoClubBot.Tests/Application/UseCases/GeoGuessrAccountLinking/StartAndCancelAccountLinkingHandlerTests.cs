@@ -4,6 +4,7 @@ using Entities;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using UseCases.OutputPorts.Discord;
@@ -27,7 +28,7 @@ public sealed class StartAndCancelAccountLinkingHandlerTests
         _requests.ReadRequestAsync(DiscordUserId, Arg.Any<CancellationToken>())
             .Returns((GeoGuessrAccountLinkingRequest?)null);
 
-        var result = await new StartAccountLinkingHandler(_requests)
+        var result = await new StartAccountLinkingHandler(_requests, TimeProvider.System)
             .Handle(new StartAccountLinkingCommand(DiscordUserId, GeoGuessrUserId), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
@@ -39,12 +40,25 @@ public sealed class StartAndCancelAccountLinkingHandlerTests
     }
 
     [Fact]
+    public async Task Start_StampsTheRequest_WithWhenItWasStarted()
+    {
+        var now = new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+        _requests.ReadRequestAsync(DiscordUserId, Arg.Any<CancellationToken>())
+            .Returns((GeoGuessrAccountLinkingRequest?)null);
+
+        await new StartAccountLinkingHandler(_requests, new FakeTimeProvider(now))
+            .Handle(new StartAccountLinkingCommand(DiscordUserId, GeoGuessrUserId), CancellationToken.None);
+
+        _requests.Received(1).AddRequest(Arg.Is<GeoGuessrAccountLinkingRequest>(r => r!.CreatedAt == now));
+    }
+
+    [Fact]
     public async Task Start_ReturnsConflict_WhenRequestAlreadyExists()
     {
         var existing = GeoGuessrAccountLinkingRequest.Create(DiscordUserId, GeoGuessrUserId, "pw");
         _requests.ReadRequestAsync(DiscordUserId, Arg.Any<CancellationToken>()).Returns(existing);
 
-        var result = await new StartAccountLinkingHandler(_requests)
+        var result = await new StartAccountLinkingHandler(_requests, TimeProvider.System)
             .Handle(new StartAccountLinkingCommand(DiscordUserId, GeoGuessrUserId), CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
