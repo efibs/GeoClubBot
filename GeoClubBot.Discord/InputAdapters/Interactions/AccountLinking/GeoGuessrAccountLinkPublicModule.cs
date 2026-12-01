@@ -17,7 +17,7 @@ namespace GeoClubBot.Discord.InputAdapters.Interactions.AccountLinking;
 [HelpFeature("linking", Emoji = "🔗", Title = "Account linking", Order = 10,
     Summary = "Link your Discord account to your GeoGuessr account; many features need it.")]
 [Group("gg-account", "Link your Discord account to your GeoGuessr account")]
-public class GeoGuessrAccountLinkPublicModule(
+public partial class GeoGuessrAccountLinkPublicModule(
     ISender mediator,
     ILogger<GeoGuessrAccountLinkPublicModule> logger,
     IOptions<GeoGuessrAccountLinkingConfiguration> accountLinkingOptions) : ClubBotInteractionModule(mediator, logger)
@@ -152,13 +152,30 @@ public class GeoGuessrAccountLinkPublicModule(
             .WithButton("Open profile", style: ButtonStyle.Link, url: profileUrl)
             .Build();
 
-        await adminTextChannel
+        var adminMessage = await adminTextChannel
             .SendMessageAsync($"User {executingUser.DisplayName} (id: {executingUser.Id}) " +
                               $"started the linking process for GeoGuessr account [{geoGuessrUserId}](<{profileUrl}>). " +
                               $"Click the button below to complete the linking process.\n\n" +
                               $"**Only accept the password if it was sent to you by the correct user inside GeoGuessr!**",
                 components: completeButton).ConfigureAwait(false);
+
+        // Remembered so the message can be deleted if the member leaves before an admin acts (#539).
+        // A failure here only costs that clean-up, so it must not tell the member their link failed.
+        try
+        {
+            await Mediator
+                .Send(new RecordAccountLinkingAdminMessageCommand(executingUser.Id, geoGuessrUserId, adminMessage.Id))
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            LogAdminMessageRecordFailed(Logger, ex, executingUser.Id);
+        }
     }
+
+    [LoggerMessage(LogLevel.Warning,
+        "Could not record the admin message of the linking request of Discord user {DiscordUserId}; it will not be deleted if they leave.")]
+    static partial void LogAdminMessageRecordFailed(ILogger logger, Exception ex, ulong discordUserId);
 
     private static readonly Regex ShareProfileLinkCheckerRegex =
         new(@"^https:\/\/www\.geoguessr\.com\/user\/[\da-z]{24}$", RegexOptions.Compiled);

@@ -25,6 +25,7 @@ public static class DiscordAdaptersModule
         services.AddTransient<IAiQuizMessages, DiscordAiQuizMessages>();
         services.AddTransient<IDiscordServerRolesAccess, DiscordDiscordServerRolesAccess>();
         services.AddTransient<IDiscordMemberPermissionAccess, DiscordDiscordMemberPermissionAccess>();
+        services.AddTransient<IDiscordGuildMembershipAccess, DiscordGuildMembershipAccess>();
         services.AddTransient<IDiscordTextChannelAccess, DiscordDiscordTextChannelAccess>();
         services.AddTransient<IDiscordSelfUserAccess, DiscordDiscordSelfUserAccess>();
         services.AddTransient<DiscordDirectMessageAccess>();

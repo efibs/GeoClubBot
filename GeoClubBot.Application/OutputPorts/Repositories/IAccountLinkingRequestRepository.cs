@@ -8,6 +8,9 @@ public interface IAccountLinkingRequestRepository
 
     Task<GeoGuessrAccountLinkingRequest?> ReadRequestAsync(ulong discordUserId, string geoGuessrUserId, CancellationToken cancellationToken = default);
 
+    /// <summary>Reads a request tracked for changes, which are saved with the unit of work.</summary>
+    Task<GeoGuessrAccountLinkingRequest?> ReadForUpdateAsync(ulong discordUserId, string geoGuessrUserId, CancellationToken cancellationToken = default);
+
     Task<GeoGuessrAccountLinkingRequest?> ReadRequestAsync(ulong discordUserId, CancellationToken cancellationToken = default);
 
     Task<List<GeoGuessrAccountLinkingRequest>> ReadAllRequestsAsync(CancellationToken cancellationToken = default);

@@ -25,7 +25,11 @@ public sealed class CompleteAccountLinkingHandlerTests
     private readonly IGeoGuessrUserRepository _users = Substitute.For<IGeoGuessrUserRepository>();
     private readonly ISender _mediator = Substitute.For<ISender>();
     private readonly IDiscordServerRolesAccess _roles = Substitute.For<IDiscordServerRolesAccess>();
+    private readonly IDiscordGuildMembershipAccess _membership = Substitute.For<IDiscordGuildMembershipAccess>();
     private readonly ILogger<CompleteAccountLinkingHandler> _logger = Substitute.For<ILogger<CompleteAccountLinkingHandler>>();
+
+    public CompleteAccountLinkingHandlerTests() =>
+        _membership.IsMemberAsync(DiscordUserId, Arg.Any<CancellationToken>()).Returns(true);
 
     private CompleteAccountLinkingHandler CreateHandler()
     {
@@ -34,7 +38,7 @@ public sealed class CompleteAccountLinkingHandlerTests
             AdminChannelId = 0UL,
             HasLinkedRoleId = HasLinkedRoleId
         });
-        return new CompleteAccountLinkingHandler(_requests, _users, _mediator, _roles, accountLinkingConfig, _logger);
+        return new CompleteAccountLinkingHandler(_requests, _users, _mediator, _roles, _membership, accountLinkingConfig, _logger);
     }
 
     [Fact]
@@ -116,5 +120,32 @@ public sealed class CompleteAccountLinkingHandlerTests
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("account_linking.user_sync_failed");
+    }
+
+    [Theory]
+    [InlineData(Otp)]
+    [InlineData("WRONG_OTP_")]
+    public async Task Handle_RejectsAndEndsTheRequest_WhenTheMemberLeftTheServer(string typedOtp)
+    {
+        var request = GeoGuessrAccountLinkingRequest.Create(DiscordUserId, GeoGuessrUserId, Otp);
+        _requests.ReadRequestAsync(DiscordUserId, GeoGuessrUserId, Arg.Any<CancellationToken>())
+            .Returns(request);
+        _membership.IsMemberAsync(DiscordUserId, Arg.Any<CancellationToken>()).Returns(false);
+
+        var result = await CreateHandler().Handle(
+            new CompleteAccountLinkingCommand(DiscordUserId, GeoGuessrUserId, typedOtp),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("account_linking.member_left");
+        result.Error.Type.Should().Be(ErrorType.Conflict);
+        result.Error.Message.Should().Contain($"<@{DiscordUserId}>").And.Contain("no longer on this server");
+        await _mediator.Received(1).Send(
+            Arg.Is<EndAccountLinkingForDepartedMemberCommand>(c => c!.DiscordUserId == DiscordUserId),
+            Arg.Any<CancellationToken>());
+        await _mediator.DidNotReceive().Send(Arg.Any<ReadOrSyncGeoGuessrUserByUserIdQuery>(), Arg.Any<CancellationToken>());
+        await _users.DidNotReceive().ReadForUpdateByUserIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _roles.DidNotReceive().AddRoleToMembersByUserIdsAsync(
+            Arg.Any<IEnumerable<ulong>>(), Arg.Any<ulong>(), Arg.Any<CancellationToken>());
     }
 }

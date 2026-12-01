@@ -6,6 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UseCases.UseCases.DailyMissionReminder;
+using UseCases.UseCases.GeoGuessrAccountLinking;
 
 namespace Infrastructure.InputAdapters;
 
@@ -34,11 +35,35 @@ public partial class UserLeftService(
             return;
         }
 
-        var channel = guild.GetTextChannel(config.Value.LeftTextChannelId);
-        var messageContent = config.Value.LeftMessage.Replace("{{User}}", $"{user.Mention} ({user.Username})");
-        await channel.SendMessageAsync(messageContent).ConfigureAwait(false);
+        try
+        {
+            var channel = guild.GetTextChannel(config.Value.LeftTextChannelId);
+            var messageContent = config.Value.LeftMessage.Replace("{{User}}", $"{user.Mention} ({user.Username})");
+            await channel.SendMessageAsync(messageContent).ConfigureAwait(false);
+        }
+        finally
+        {
+            // The clean-up must not depend on the goodbye message being sent.
+            await DeactivateDailyMissionReminderAsync(user.Id).ConfigureAwait(false);
+            await EndAccountLinkingAsync(user.Id).ConfigureAwait(false);
+        }
+    }
 
-        await DeactivateDailyMissionReminderAsync(user.Id).ConfigureAwait(false);
+    // A member who left must not stay linked nor be linkable (#539): their pending request is
+    // canceled (with its admin message) and an existing link is removed. The use case logs what it did.
+    private async Task EndAccountLinkingAsync(ulong discordUserId)
+    {
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var mediator = scope.ServiceProvider.GetRequiredService<ISender>();
+
+            await mediator.Send(new EndAccountLinkingForDepartedMemberCommand(discordUserId)).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            LogAccountLinkingEndFailed(discordUserId, ex);
+        }
     }
 
     // The bot can no longer DM a user once they leave the server (Discord returns "no mutual guilds"),
@@ -63,4 +88,9 @@ public partial class UserLeftService(
 
     [LoggerMessage(LogLevel.Warning, "Failed to deactivate the daily mission reminder for user {DiscordUserId} after they left the server.")]
     partial void LogReminderDeactivationFailed(ulong discordUserId, Exception ex);
+
+    [LoggerMessage(LogLevel.Error,
+        "Failed to cancel the pending account linking request or remove the account link of user {DiscordUserId} after they left the server. " +
+        "Completing a pending request is still rejected, but an existing link stays until an admin unlinks it.")]
+    partial void LogAccountLinkingEndFailed(ulong discordUserId, Exception ex);
 }
