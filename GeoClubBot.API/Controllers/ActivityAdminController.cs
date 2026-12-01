@@ -345,7 +345,7 @@ public partial class ActivityAdminController(
         }
 
         LogLinkCompleted(AdminDiscordUserId, discordUserId, request.GeoGuessrUserId);
-        return Ok(new LinkCompletedDto(result.Value.UserId, result.Value.Nickname));
+        return Ok(new LinkCompletedDto(result.Value.User.UserId, result.Value.User.Nickname));
     }
 
     [HttpPost("link-requests/cancel")]

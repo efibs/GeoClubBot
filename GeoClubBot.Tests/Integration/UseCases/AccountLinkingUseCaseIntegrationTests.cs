@@ -226,7 +226,7 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
         var result = await host.SendAsync(new CompleteAccountLinkingCommand(discordId, geoGuessrId, ValidLengthOtp));
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.DiscordUserId.Should().Be(discordId);
+        result.Value.User.DiscordUserId.Should().Be(discordId);
 
         await using var read = fixture.CreateDbContext();
         var user = await new EfGeoGuessrUserRepository(read).ReadUserByUserIdAsync(geoGuessrId);
@@ -253,6 +253,27 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
             .DeleteMessageAsync(4242UL, Arg.Any<ulong>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task CompleteLinking_TellsTheMemberByDm()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        var nickname = NewNickname();
+        await SeedUserAsync(geoGuessrId, nickname);
+        await SeedRequestAsync(discordId, geoGuessrId, ValidLengthOtp);
+
+        using var host = CreateHost();
+        host.Mock<IDiscordDirectMessageAccess>()
+            .SendDirectMessageAsync(discordId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+        var result = await host.SendAsync(new CompleteAccountLinkingCommand(discordId, geoGuessrId, ValidLengthOtp));
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.MemberTold.Should().Be(MemberDmOutcome.Delivered);
+        await host.Mock<IDiscordDirectMessageAccess>().Received(1)
+            .SendDirectMessageAsync(discordId, Arg.Is<string>(m => m!.Contains(nickname)), Arg.Any<CancellationToken>());
+    }
+
     // Regression test for the "GeoGuessr user with id xxxx was not found after syncing." error that
     // occurred on the FIRST linking attempt for someone not yet in the database. CompleteAccountLinking
     // syncs the new user into the DbContext (Added, uncommitted) and then re-reads it "for update".
@@ -274,7 +295,7 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
         var result = await host.SendAsync(new CompleteAccountLinkingCommand(discordId, geoGuessrId, ValidLengthOtp));
 
         result.IsSuccess.Should().BeTrue("a brand-new user must be synced and linked on the first attempt");
-        result.Value.DiscordUserId.Should().Be(discordId);
+        result.Value.User.DiscordUserId.Should().Be(discordId);
 
         await using var read = fixture.CreateDbContext();
         var user = await new EfGeoGuessrUserRepository(read).ReadUserByUserIdAsync(geoGuessrId);

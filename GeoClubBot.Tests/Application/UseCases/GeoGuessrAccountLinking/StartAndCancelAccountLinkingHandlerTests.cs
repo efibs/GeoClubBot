@@ -197,7 +197,38 @@ public sealed class StartAndCancelAccountLinkingHandlerTests
             CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be(MemberDmOutcome.DmsClosed);
         _requests.Received(1).DeleteRequest(request);
+    }
+
+    [Theory]
+    [InlineData(AccountLinkingCanceledBy.Admin, MemberDmOutcome.Delivered)]
+    [InlineData(AccountLinkingCanceledBy.Member, MemberDmOutcome.NotSent)]
+    public async Task Cancel_SaysWhetherTheMemberWasTold(AccountLinkingCanceledBy canceledBy, MemberDmOutcome expected)
+    {
+        PendingRequest(StoredMessageId);
+
+        var result = await CreateCancelHandler().Handle(
+            new CancelAccountLinkingCommand(DiscordUserId, GeoGuessrUserId, canceledBy), CancellationToken.None);
+
+        result.Value.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Cancel_ReportsLeftServer_WhenTheMemberSharesNoServerWithTheBot()
+    {
+        PendingRequest(StoredMessageId);
+        var handler = CreateCancelHandler();
+        _directMessages
+            .SendDirectMessageAsync(DiscordUserId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(Error.NotFound(DiscordDmErrorCodes.NoMutualGuild, "gone")));
+
+        var result = await handler.Handle(
+            new CancelAccountLinkingCommand(DiscordUserId, GeoGuessrUserId, AccountLinkingCanceledBy.Admin),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be(MemberDmOutcome.LeftServer);
     }
 
     [Fact]
