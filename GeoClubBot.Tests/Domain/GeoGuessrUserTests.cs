@@ -71,11 +71,11 @@ public sealed class GeoGuessrUserTests
         var user = GeoGuessrUser.Create("user-1", "Alice", 99UL);
         user.ClearDomainEvents();
 
-        user.UnlinkDiscord();
+        user.UnlinkDiscord(AccountUnlinkReason.LeftServer);
 
         user.DiscordUserId.Should().BeNull();
         user.DomainEvents.OfType<AccountUnlinkedEvent>().Should().ContainSingle()
-            .Which.Should().Be(new AccountUnlinkedEvent("user-1", "Alice", 99UL));
+            .Which.Should().Be(new AccountUnlinkedEvent("user-1", "Alice", 99UL, AccountUnlinkReason.LeftServer));
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public sealed class GeoGuessrUserTests
         var user = GeoGuessrUser.Create("user-1", "Alice");
         user.ClearDomainEvents();
 
-        user.UnlinkDiscord();
+        user.UnlinkDiscord(AccountUnlinkReason.Admin);
 
         user.DiscordUserId.Should().BeNull();
         user.DomainEvents.Should().BeEmpty();

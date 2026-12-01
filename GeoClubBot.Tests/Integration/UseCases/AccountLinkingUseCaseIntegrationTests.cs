@@ -5,6 +5,7 @@ using Infrastructure.OutputAdapters.Repositories;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using UseCases.OutputPorts.Discord;
 using UseCases.OutputPorts.GeoGuessr;
 using UseCases.UseCases.GeoGuessrAccountLinking;
 using Utilities;
@@ -26,18 +27,27 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
     private static string NewGeoGuessrId() => Guid.NewGuid().ToString("N")[..24];
     private static string NewNickname() => $"nick-{Guid.NewGuid():N}"[..30];
 
-    private MediatorTestHost CreateHost() => new(fixture.ConnectionString);
+    private MediatorTestHost CreateHost() => OnServer(new(fixture.ConnectionString));
+
+    /// <summary>Everyone counts as a server member, so completing a link is not rejected as "left" (#539).</summary>
+    private static MediatorTestHost OnServer(MediatorTestHost host)
+    {
+        host.Mock<IDiscordGuildMembershipAccess>()
+            .IsMemberAsync(Arg.Any<ulong>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+        return host;
+    }
 
     /// <summary>Host with an empty club list so UnlinkAccounts' role-removal fan-out has nothing to iterate.</summary>
     private MediatorTestHost CreateHostWithoutClubs() =>
-        new(fixture.ConnectionString, services =>
+        OnServer(new(fixture.ConnectionString, services =>
             services.AddSingleton(Options.Create(new GeoGuessrConfiguration
             {
                 SyncSchedule = "0 0 0 * * ?",
                 ActivityNcfaToken = "x",
                 UserProfileNcfaToken = "x",
                 Clubs = [],
-            })));
+            }))));
 
     private async Task SeedRequestAsync(ulong discordId, string geoGuessrId, string otp)
     {
@@ -107,7 +117,7 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
         await SeedRequestAsync(discordId, geoGuessrId, "otp");
 
         using var host = CreateHost();
-        var result = await host.SendAsync(new CancelAccountLinkingCommand(discordId, geoGuessrId));
+        var result = await host.SendAsync(new CancelAccountLinkingCommand(discordId, geoGuessrId, AccountLinkingCanceledBy.Member));
 
         result.IsSuccess.Should().BeTrue();
         await using var read = fixture.CreateDbContext();
@@ -119,10 +129,53 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
     {
         using var host = CreateHost();
 
-        var result = await host.SendAsync(new CancelAccountLinkingCommand(NewDiscordId(), NewGeoGuessrId()));
+        var result = await host.SendAsync(
+            new CancelAccountLinkingCommand(NewDiscordId(), NewGeoGuessrId(), AccountLinkingCanceledBy.Admin));
 
         result.IsFailure.Should().BeTrue();
         result.Error.Type.Should().Be(ErrorType.NotFound);
+    }
+
+    [Fact]
+    public async Task CancelLinking_ByAnAdmin_DeletesTheAdminMessage_AndTellsTheMember()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedRequestAsync(discordId, geoGuessrId, "otp");
+
+        using var host = CreateHost();
+        (await host.SendAsync(new RecordAccountLinkingAdminMessageCommand(discordId, geoGuessrId, 4242UL)))
+            .IsSuccess.Should().BeTrue();
+        var result = await host.SendAsync(
+            new CancelAccountLinkingCommand(discordId, geoGuessrId, AccountLinkingCanceledBy.Admin));
+
+        result.IsSuccess.Should().BeTrue();
+        await host.Mock<IDiscordMessageAccess>().Received(1)
+            .DeleteMessageAsync(4242UL, Arg.Any<ulong>(), Arg.Any<CancellationToken>());
+        await host.Mock<IDiscordDirectMessageAccess>().Received(1)
+            .SendDirectMessageAsync(discordId, Arg.Is<string>(m => m!.Contains("canceled by an admin")), Arg.Any<CancellationToken>());
+        await using var read = fixture.CreateDbContext();
+        (await new EfAccountLinkingRequestRepository(read).ReadRequestAsync(discordId)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task CancelLinking_ByTheMember_DeletesTheAdminMessage_WithoutADm()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedRequestAsync(discordId, geoGuessrId, "otp");
+
+        using var host = CreateHost();
+        (await host.SendAsync(new RecordAccountLinkingAdminMessageCommand(discordId, geoGuessrId, 4242UL)))
+            .IsSuccess.Should().BeTrue();
+        var result = await host.SendAsync(
+            new CancelAccountLinkingCommand(discordId, geoGuessrId, AccountLinkingCanceledBy.Member));
+
+        result.IsSuccess.Should().BeTrue();
+        await host.Mock<IDiscordMessageAccess>().Received(1)
+            .DeleteMessageAsync(4242UL, Arg.Any<ulong>(), Arg.Any<CancellationToken>());
+        await host.Mock<IDiscordDirectMessageAccess>().DidNotReceiveWithAnyArgs()
+            .SendDirectMessageAsync(default, default!);
     }
 
     // ---- Complete (failure paths) -----------------------------------------
@@ -173,13 +226,83 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
         var result = await host.SendAsync(new CompleteAccountLinkingCommand(discordId, geoGuessrId, ValidLengthOtp));
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.DiscordUserId.Should().Be(discordId);
+        result.Value.User.DiscordUserId.Should().Be(discordId);
 
         await using var read = fixture.CreateDbContext();
         var user = await new EfGeoGuessrUserRepository(read).ReadUserByUserIdAsync(geoGuessrId);
         user!.DiscordUserId.Should().Be(discordId, "the account should be linked and committed");
         (await new EfAccountLinkingRequestRepository(read).ReadRequestAsync(discordId))
             .Should().BeNull("the linking request should be consumed");
+    }
+
+    [Fact]
+    public async Task CompleteLinking_DeletesTheRequestsAdminMessage()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedUserAsync(geoGuessrId, NewNickname());
+        await SeedRequestAsync(discordId, geoGuessrId, ValidLengthOtp);
+
+        using var host = CreateHost();
+        (await host.SendAsync(new RecordAccountLinkingAdminMessageCommand(discordId, geoGuessrId, 4242UL)))
+            .IsSuccess.Should().BeTrue();
+        var result = await host.SendAsync(new CompleteAccountLinkingCommand(discordId, geoGuessrId, ValidLengthOtp));
+
+        result.IsSuccess.Should().BeTrue();
+        await host.Mock<IDiscordMessageAccess>().Received(1)
+            .DeleteMessageAsync(4242UL, Arg.Any<ulong>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task CompleteLinking_TellsTheMemberByDm()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        var nickname = NewNickname();
+        await SeedUserAsync(geoGuessrId, nickname);
+        await SeedRequestAsync(discordId, geoGuessrId, ValidLengthOtp);
+
+        using var host = CreateHost();
+        host.Mock<IDiscordDirectMessageAccess>()
+            .SendDirectMessageAsync(discordId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+        var result = await host.SendAsync(new CompleteAccountLinkingCommand(discordId, geoGuessrId, ValidLengthOtp));
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.MemberTold.Should().Be(MemberDmOutcome.Delivered);
+        await host.Mock<IDiscordDirectMessageAccess>().Received(1)
+            .SendDirectMessageAsync(discordId, Arg.Is<string>(m => m!.Contains(nickname)), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ExpireRequest_DeletesAStaleRequest_AndTellsTheMember()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await using (var seed = fixture.CreateDbContext())
+        {
+            seed.Add(GeoGuessrAccountLinkingRequest.Create(discordId, geoGuessrId, ValidLengthOtp,
+                DateTimeOffset.UtcNow.AddDays(-8)));
+            await seed.SaveChangesAsync();
+        }
+
+        using var host = OnServer(new(fixture.ConnectionString, services =>
+            services.AddSingleton(Options.Create(new GeoGuessrAccountLinkingConfiguration
+            {
+                AdminChannelId = 1UL,
+                HasLinkedRoleId = 2UL,
+                RequestLifetimeDays = 7,
+            }))));
+        host.Mock<IDiscordDirectMessageAccess>()
+            .SendDirectMessageAsync(discordId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+
+        var result = await host.SendAsync(new ExpireAccountLinkingRequestCommand(discordId, geoGuessrId));
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be(MemberDmOutcome.Delivered);
+        await using var read = fixture.CreateDbContext();
+        (await new EfAccountLinkingRequestRepository(read).ReadRequestAsync(discordId)).Should().BeNull();
     }
 
     // Regression test for the "GeoGuessr user with id xxxx was not found after syncing." error that
@@ -203,7 +326,7 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
         var result = await host.SendAsync(new CompleteAccountLinkingCommand(discordId, geoGuessrId, ValidLengthOtp));
 
         result.IsSuccess.Should().BeTrue("a brand-new user must be synced and linked on the first attempt");
-        result.Value.DiscordUserId.Should().Be(discordId);
+        result.Value.User.DiscordUserId.Should().Be(discordId);
 
         await using var read = fixture.CreateDbContext();
         var user = await new EfGeoGuessrUserRepository(read).ReadUserByUserIdAsync(geoGuessrId);
@@ -273,6 +396,138 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
         await using var read = fixture.CreateDbContext();
         var user = await new EfGeoGuessrUserRepository(read).ReadUserByUserIdAsync(geoGuessrId);
         user!.DiscordUserId.Should().BeNull("unlinking should clear and commit the Discord id");
+    }
+
+    // ---- Member left the server (#539) ------------------------------------
+
+    [Fact]
+    public async Task CompleteLinking_IsRejected_AndDeletesTheRequest_WhenTheMemberLeft()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedUserAsync(geoGuessrId, NewNickname());
+        await SeedRequestAsync(discordId, geoGuessrId, ValidLengthOtp);
+
+        using var host = CreateHostWithoutClubs();
+        host.Mock<IDiscordGuildMembershipAccess>().IsMemberAsync(discordId, Arg.Any<CancellationToken>()).Returns(false);
+        var result = await host.SendAsync(new CompleteAccountLinkingCommand(discordId, geoGuessrId, ValidLengthOtp));
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("account_linking.member_left");
+
+        await using var read = fixture.CreateDbContext();
+        var user = await new EfGeoGuessrUserRepository(read).ReadUserByUserIdAsync(geoGuessrId);
+        user!.DiscordUserId.Should().BeNull("a member who left must never be linked");
+        (await new EfAccountLinkingRequestRepository(read).ReadRequestAsync(discordId))
+            .Should().BeNull("the rejected request must be deleted");
+    }
+
+    [Fact]
+    public async Task RecordAdminMessage_StoresTheMessageId()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedRequestAsync(discordId, geoGuessrId, ValidLengthOtp);
+
+        using var host = CreateHost();
+        var result = await host.SendAsync(new RecordAccountLinkingAdminMessageCommand(discordId, geoGuessrId, 4242UL));
+
+        result.IsSuccess.Should().BeTrue();
+        await using var read = fixture.CreateDbContext();
+        (await new EfAccountLinkingRequestRepository(read).ReadRequestAsync(discordId))!
+            .AdminMessageId.Should().Be(4242UL);
+    }
+
+    [Fact]
+    public async Task MemberLeft_DeletesThePendingRequestAndItsAdminMessage()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedRequestAsync(discordId, geoGuessrId, ValidLengthOtp);
+
+        using var host = CreateHost();
+        (await host.SendAsync(new RecordAccountLinkingAdminMessageCommand(discordId, geoGuessrId, 4242UL)))
+            .IsSuccess.Should().BeTrue();
+        var result = await host.SendAsync(new EndAccountLinkingForDepartedMemberCommand(discordId));
+
+        result.IsSuccess.Should().BeTrue();
+        await host.Mock<IDiscordMessageAccess>().Received(1)
+            .DeleteMessageAsync(4242UL, Arg.Any<ulong>(), Arg.Any<CancellationToken>());
+        await using var read = fixture.CreateDbContext();
+        (await new EfAccountLinkingRequestRepository(read).ReadRequestAsync(discordId)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task MemberLeft_RemovesTheirLink()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedUserAsync(geoGuessrId, NewNickname(), discordId);
+
+        using var host = CreateHostWithoutClubs();
+        var result = await host.SendAsync(new EndAccountLinkingForDepartedMemberCommand(discordId));
+
+        result.IsSuccess.Should().BeTrue();
+        await using var read = fixture.CreateDbContext();
+        var user = await new EfGeoGuessrUserRepository(read).ReadUserByUserIdAsync(geoGuessrId);
+        user!.DiscordUserId.Should().BeNull("a member who left the server is unlinked");
+    }
+
+    [Fact]
+    public async Task MemberLeft_DoesNothing_WhenTheyHadNoRequestNorLink()
+    {
+        using var host = CreateHost();
+
+        var result = await host.SendAsync(new EndAccountLinkingForDepartedMemberCommand(NewDiscordId()));
+
+        result.IsSuccess.Should().BeTrue();
+        await host.Mock<IDiscordMessageAccess>().DidNotReceiveWithAnyArgs().DeleteMessageAsync(default, default);
+    }
+
+    [Fact]
+    public async Task UnlinkDeparted_UnlinksAndCancelsOnlyForMembersWhoLeft()
+    {
+        var goneLinked = NewDiscordId();
+        var goneLinkedGeoGuessrId = NewGeoGuessrId();
+        await SeedUserAsync(goneLinkedGeoGuessrId, NewNickname(), goneLinked);
+        var gonePending = NewDiscordId();
+        await SeedRequestAsync(gonePending, NewGeoGuessrId(), ValidLengthOtp);
+        var stayed = NewDiscordId();
+        var stayedGeoGuessrId = NewGeoGuessrId();
+        await SeedUserAsync(stayedGeoGuessrId, NewNickname(), stayed);
+
+        using var host = CreateHostWithoutClubs();
+        var membership = host.Mock<IDiscordGuildMembershipAccess>();
+        membership.IsMemberAsync(goneLinked, Arg.Any<CancellationToken>()).Returns(false);
+        membership.IsMemberAsync(gonePending, Arg.Any<CancellationToken>()).Returns(false);
+
+        var result = await host.SendAsync(new UnlinkDepartedMembersCommand(DryRun: false));
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Departed.Select(d => d.DiscordUserId).Should().BeEquivalentTo([goneLinked, gonePending]);
+        await using var read = fixture.CreateDbContext();
+        var users = new EfGeoGuessrUserRepository(read);
+        (await users.ReadUserByUserIdAsync(goneLinkedGeoGuessrId))!.DiscordUserId.Should().BeNull();
+        (await users.ReadUserByUserIdAsync(stayedGeoGuessrId))!.DiscordUserId.Should().Be(stayed);
+        (await new EfAccountLinkingRequestRepository(read).ReadRequestAsync(gonePending)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task UnlinkDeparted_DryRun_LeavesTheLinkInPlace()
+    {
+        var gone = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedUserAsync(geoGuessrId, NewNickname(), gone);
+
+        using var host = CreateHostWithoutClubs();
+        host.Mock<IDiscordGuildMembershipAccess>().IsMemberAsync(gone, Arg.Any<CancellationToken>()).Returns(false);
+
+        var result = await host.SendAsync(new UnlinkDepartedMembersCommand(DryRun: true));
+
+        result.Value.Departed.Should().ContainSingle(d => d.DiscordUserId == gone);
+        await using var read = fixture.CreateDbContext();
+        (await new EfGeoGuessrUserRepository(read).ReadUserByUserIdAsync(geoGuessrId))!
+            .DiscordUserId.Should().Be(gone);
     }
 
     // ---- Queries ----------------------------------------------------------

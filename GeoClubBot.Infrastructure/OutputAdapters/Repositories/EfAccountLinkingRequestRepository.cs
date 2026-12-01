@@ -20,6 +20,13 @@ public class EfAccountLinkingRequestRepository(GeoClubBotDbContext dbContext) : 
             .ConfigureAwait(false);
     }
 
+    public async Task<GeoGuessrAccountLinkingRequest?> ReadForUpdateAsync(ulong discordUserId, string geoGuessrUserId, CancellationToken cancellationToken = default)
+    {
+        return await dbContext.GeoGuessrAccountLinkingRequests
+            .FirstOrDefaultAsync(r => r.DiscordUserId == discordUserId && r.GeoGuessrUserId == geoGuessrUserId, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     public async Task<GeoGuessrAccountLinkingRequest?> ReadRequestAsync(ulong discordUserId, CancellationToken cancellationToken = default)
     {
         return await dbContext.GeoGuessrAccountLinkingRequests
@@ -32,6 +39,16 @@ public class EfAccountLinkingRequestRepository(GeoClubBotDbContext dbContext) : 
     {
         return await dbContext.GeoGuessrAccountLinkingRequests
             .AsNoTracking()
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<List<GeoGuessrAccountLinkingRequest>> ReadRequestsCreatedBeforeAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default)
+    {
+        return await dbContext.GeoGuessrAccountLinkingRequests
+            .AsNoTracking()
+            .Where(r => r.CreatedAt < cutoff)
+            .OrderBy(r => r.CreatedAt)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
     }

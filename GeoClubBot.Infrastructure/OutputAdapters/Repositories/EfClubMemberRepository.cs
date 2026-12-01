@@ -86,7 +86,8 @@ public class EfClubMemberRepository(GeoClubBotDbContext dbContext) : IClubMember
         return await dbContext.ClubMembers
             .AsNoTracking()
             .Include(m => m.User)
-            .Where(m => m.ClubId == null
+            // An unlinked member keeps their club, but nobody restores their channel until they link again (#544).
+            .Where(m => (m.ClubId == null || m.User.DiscordUserId == null)
                         && m.PrivateTextChannelArchivedAt != null
                         && m.PrivateTextChannelArchivedAt < threshold)
             .ToListAsync(cancellationToken)
@@ -99,7 +100,7 @@ public class EfClubMemberRepository(GeoClubBotDbContext dbContext) : IClubMember
         return await dbContext.ClubMembers
             .AsNoTracking()
             .Include(m => m.User)
-            .Where(m => m.ClubId == null
+            .Where(m => (m.ClubId == null || m.User.DiscordUserId == null)
                         && m.PrivateTextChannelId != null
                         && m.PrivateTextChannelArchivedAt != null)
             .OrderBy(m => m.PrivateTextChannelArchivedAt)

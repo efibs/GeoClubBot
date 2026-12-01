@@ -33,7 +33,7 @@ public partial class GeoGuessrAccountLinkAdminModule(
                     .Send(new CompleteAccountLinkingCommand(discordUser.Id, geoGuessrUserId, oneTimePassword), ct)
                     .ConfigureAwait(false);
 
-                await HandleLinkingEndedAsync(result, discordUser, null).ConfigureAwait(false);
+                await HandleLinkingEndedAsync(result).ConfigureAwait(false);
             },
             ephemeral: true,
             failureMessage: "Failed to complete linking process (internal error).");
@@ -46,10 +46,10 @@ public partial class GeoGuessrAccountLinkAdminModule(
             async ct =>
             {
                 var result = await Mediator
-                    .Send(new CancelAccountLinkingCommand(discordUser.Id, geoGuessrUserId), ct)
+                    .Send(new CancelAccountLinkingCommand(discordUser.Id, geoGuessrUserId, AccountLinkingCanceledBy.Admin), ct)
                     .ConfigureAwait(false);
 
-                await HandleLinkingCanceledByAdminAsync(result, discordUser, null).ConfigureAwait(false);
+                await HandleLinkingCanceledByAdminAsync(result).ConfigureAwait(false);
             },
             ephemeral: true,
             failureMessage: "Failed to cancel linking process (internal error).");
@@ -74,6 +74,36 @@ public partial class GeoGuessrAccountLinkAdminModule(
             },
             ephemeral: true,
             failureMessage: "Failed to remove account link.");
+
+    [SlashCommand("unlink-departed", "Unlink members who left the server while the bot was offline")]
+    [HelpDetail("Also runs after every start-up. Cancels their pending requests too. Changes nothing when more " +
+                "members look gone than the configured limit, unless `ignore-limit` is set.")]
+    public Task UnlinkDepartedMembersAsync(
+        [Summary("dry-run", "Only report who would be unlinked")]
+        bool dryRun = true,
+        [Summary("ignore-limit", "Go ahead even when more members look gone than the configured limit")]
+        bool ignoreLimit = false) =>
+        ExecuteAsync(
+            async ct =>
+            {
+                var result = await Mediator
+                    .Send(new UnlinkDepartedMembersCommand(dryRun, ignoreLimit), ct)
+                    .ConfigureAwait(false);
+
+                if (result.IsFailure)
+                {
+                    await FollowupFailureAsync(result.Error).ConfigureAwait(false);
+                    return;
+                }
+
+                foreach (var message in DepartedMembersSweepFormatter.Report(result.Value))
+                {
+                    await FollowupAsync(message, ephemeral: true, allowedMentions: AllowedMentions.None)
+                        .ConfigureAwait(false);
+                }
+            },
+            ephemeral: true,
+            failureMessage: "Unlinking the members who left the server failed. Please check the logs.");
 
     // Button → modal interactions must use RespondWithModalAsync (an immediate response),
     // so they cannot be wrapped in ExecuteAsync, which would defer first.
@@ -103,11 +133,12 @@ public partial class GeoGuessrAccountLinkAdminModule(
                 var discordUserId = ulong.Parse(discordUserIdString);
 
                 var result = await Mediator
-                    .Send(new CompleteAccountLinkingCommand(discordUserId, geoGuessrUserId, modal.OneTimePassword), ct)
+                    .Send(new CompleteAccountLinkingCommand(
+                        discordUserId, geoGuessrUserId, modal.OneTimePassword, ParseMessageId(messageIdString)), ct)
                     .ConfigureAwait(false);
 
                 var discordUser = Context.Guild.GetUser(discordUserId);
-                await HandleLinkingEndedAsync(result, discordUser, messageIdString).ConfigureAwait(false);
+                await HandleLinkingEndedAsync(result).ConfigureAwait(false);
             },
             ephemeral: true,
             failureMessage: "Failed to complete linking process (internal error).");
@@ -144,92 +175,53 @@ public partial class GeoGuessrAccountLinkAdminModule(
                 var discordUserId = ulong.Parse(discordUserIdString);
 
                 var result = await Mediator
-                    .Send(new CancelAccountLinkingCommand(discordUserId, geoGuessrUserId), ct)
+                    .Send(new CancelAccountLinkingCommand(
+                        discordUserId, geoGuessrUserId, AccountLinkingCanceledBy.Admin, ParseMessageId(messageIdString)), ct)
                     .ConfigureAwait(false);
 
-                var discordUser = Context.Guild.GetUser(discordUserId);
-                await HandleLinkingCanceledByAdminAsync(result, discordUser, messageIdString).ConfigureAwait(false);
+                await HandleLinkingCanceledByAdminAsync(result).ConfigureAwait(false);
             },
             ephemeral: true,
             failureMessage: "Failed to cancel linking process (internal error).");
 
-    private async Task HandleLinkingEndedAsync(Result<GeoGuessrUser> result, IUser discordUser, string? messageIdString)
+    // The use case deletes the request's message (#542) and DMs the member (#545), so this only answers.
+    private async Task HandleLinkingEndedAsync(Result<AccountLinkingCompleted> result)
     {
         try
         {
-            if (result.IsFailure)
-            {
-                await FollowupAsync(FriendlyMessageFor(result.Error), ephemeral: true).ConfigureAwait(false);
-                return;
-            }
-
-            await FollowupAsync("Account linking was successful.", ephemeral: true).ConfigureAwait(false);
+            await FollowupAsync(
+                    result.IsSuccess
+                        ? AccountLinkingAdminReplies.For(AccountLinkingAdminReplies.Completed, result.Value.MemberTold)
+                        : FriendlyMessageFor(result.Error),
+                    ephemeral: true)
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            LogAdminCompleteResponseFailed(Logger, ex);
-        }
-
-        if (result.IsFailure)
-        {
-            return;
-        }
-
-        try
-        {
-            var dmChannel = await discordUser.CreateDMChannelAsync().ConfigureAwait(false);
-            await dmChannel.SendMessageAsync(
-                $"Your GeoGuessr account \"{result.Value.Nickname}\" was successfully linked to this Discord account.\n\n" +
-                "Type `/help` in the server to see everything you can do now.").ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            LogLinkingCompleteDmFailed(Logger, ex);
-        }
-
-        if (messageIdString != null)
-        {
-            var messageId = ulong.Parse(messageIdString);
-            var message = await Context.Channel.GetMessageAsync(messageId).ConfigureAwait(false);
-            await message.DeleteAsync().ConfigureAwait(false);
+            LogCompleteReplyFailed(Logger, ex);
         }
     }
 
-    private async Task HandleLinkingCanceledByAdminAsync(Result result, IUser discordUser, string? messageIdString)
+    // The use case deletes the request's message and DMs the member (#542), so this only answers.
+    private async Task HandleLinkingCanceledByAdminAsync(Result<MemberDmOutcome> result)
     {
         try
         {
-            if (result.IsFailure)
-            {
-                await FollowupAsync(FriendlyMessageFor(result.Error), ephemeral: true).ConfigureAwait(false);
-                return;
-            }
-
-            await FollowupAsync("Account linking was successfully canceled.", ephemeral: true).ConfigureAwait(false);
+            await FollowupAsync(
+                    result.IsSuccess
+                        ? AccountLinkingAdminReplies.For(AccountLinkingAdminReplies.Canceled, result.Value)
+                        : FriendlyMessageFor(result.Error),
+                    ephemeral: true)
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            LogAdminCompleteResponseFailed(Logger, ex);
-        }
-
-        try
-        {
-            var dmChannel = await discordUser.CreateDMChannelAsync().ConfigureAwait(false);
-            await dmChannel.SendMessageAsync(
-                $"Your GeoGuessr account linking process on the {Context.Guild.Name} server was canceled by an admin. You can now create a new linking request if you wish.").ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            LogLinkingCompleteDmFailed(Logger, ex);
-        }
-
-        if (messageIdString != null)
-        {
-            var messageId = ulong.Parse(messageIdString);
-            var message = await Context.Channel.GetMessageAsync(messageId).ConfigureAwait(false);
-            await message.DeleteAsync().ConfigureAwait(false);
+            LogCancelReplyFailed(Logger, ex);
         }
     }
+
+    private static ulong? ParseMessageId(string messageIdString) =>
+        ulong.TryParse(messageIdString, out var messageId) ? messageId : null;
 
     [LoggerMessage(LogLevel.Error,
         "Error while trying to open one time password input modal for linking request between discord user {DiscordUserId} on GeoGuessr account {GeoGuessrUserId}.")]
@@ -239,9 +231,9 @@ public partial class GeoGuessrAccountLinkAdminModule(
         "Error while trying to open cancel modal for linking request between discord user {DiscordUserId} on GeoGuessr account {GeoGuessrUserId}.")]
     static partial void LogCancelModalOpenFailed(ILogger logger, Exception ex, string discordUserId, string geoGuessrUserId);
 
-    [LoggerMessage(LogLevel.Warning, "Sending admin complete response failed.")]
-    static partial void LogAdminCompleteResponseFailed(ILogger logger, Exception ex);
+    [LoggerMessage(LogLevel.Warning, "Replying to the admin who completed an account linking request failed.")]
+    static partial void LogCompleteReplyFailed(ILogger logger, Exception ex);
 
-    [LoggerMessage(LogLevel.Warning, "Sending direct message to user with completed account linking failed.")]
-    static partial void LogLinkingCompleteDmFailed(ILogger logger, Exception ex);
+    [LoggerMessage(LogLevel.Warning, "Replying to the admin who canceled an account linking request failed.")]
+    static partial void LogCancelReplyFailed(ILogger logger, Exception ex);
 }

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UseCases.UseCases.Club;
+using UseCases.UseCases.GeoGuessrAccountLinking;
 using UseCases.UseCases.MemberPrivateChannels;
 
 namespace Infrastructure.InputAdapters;
@@ -14,6 +15,7 @@ public partial class InitialSyncService(
     DiscordBotReadyService botReadyService,
     IServiceScopeFactory scopeFactory,
     IOptions<MemberPrivateChannelsConfiguration> privateChannelOptions,
+    IOptions<GeoGuessrAccountLinkingConfiguration> accountLinkingOptions,
     ILogger<InitialSyncService> logger) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -29,6 +31,12 @@ public partial class InitialSyncService(
         catch (Exception ex)
         {
             LogInitialSyncFailed(logger, ex);
+        }
+
+        // Before the reconcile, so it does not repair channels of members who are about to be unlinked.
+        if (accountLinkingOptions.Value.UnlinkDepartedOnStartup)
+        {
+            await UnlinkDepartedMembersAsync(cancellationToken).ConfigureAwait(false);
         }
 
         if (privateChannelOptions.Value.ReconcileOnStartup)
@@ -63,10 +71,31 @@ public partial class InitialSyncService(
         }
     }
 
+    /// <summary>
+    /// Unlinks linked members who left the server while the bot was offline, and cancels their pending
+    /// requests (#543). The handler logs each member and the outcome itself.
+    /// </summary>
+    private async Task UnlinkDepartedMembersAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var mediator = scope.ServiceProvider.GetRequiredService<ISender>();
+            await mediator.Send(new UnlinkDepartedMembersCommand(DryRun: false), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            LogUnlinkDepartedFailed(logger, ex);
+        }
+    }
+
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     [LoggerMessage(LogLevel.Error, "Error during initial sync of clubs.")]
     static partial void LogInitialSyncFailed(ILogger<InitialSyncService> logger, Exception ex);
+
+    [LoggerMessage(LogLevel.Error, "Error while unlinking members who left the server, at start-up.")]
+    static partial void LogUnlinkDepartedFailed(ILogger<InitialSyncService> logger, Exception ex);
 
     [LoggerMessage(LogLevel.Warning, "Reconciling the member private channels at start-up failed: {Error}")]
     static partial void LogReconcileRejected(ILogger<InitialSyncService> logger, string error);

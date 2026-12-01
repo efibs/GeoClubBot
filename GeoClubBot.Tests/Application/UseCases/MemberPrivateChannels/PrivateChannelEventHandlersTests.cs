@@ -32,7 +32,7 @@ public sealed class PrivateChannelEventHandlersTests
     private readonly PlayerJoinedClubEvent _joined = new(UserId, Nickname, DiscordUserId, ClubId, null);
     private readonly PlayerLeftClubEvent _left = new(UserId, Nickname, DiscordUserId, ClubId, ChannelId);
     private readonly AccountLinkedEvent _linked = new(UserId, Nickname, DiscordUserId);
-    private readonly AccountUnlinkedEvent _unlinked = new(UserId, Nickname, DiscordUserId);
+    private readonly AccountUnlinkedEvent _unlinked = new(UserId, Nickname, DiscordUserId, AccountUnlinkReason.Admin);
 
     public PrivateChannelEventHandlersTests()
     {
@@ -274,18 +274,41 @@ public sealed class PrivateChannelEventHandlersTests
 
     // ---- Unlinked ---------------------------------------------------------
 
-    private Task UnlinkAsync() =>
+    private Task UnlinkAsync(AccountUnlinkReason reason = AccountUnlinkReason.Admin) =>
         new HandleAccountUnlinkedForPrivateChannelUseCase(_mediator, _members, NullLogger<HandleAccountUnlinkedForPrivateChannelUseCase>.Instance)
-            .Handle(_unlinked, CancellationToken.None);
+            .Handle(_unlinked with { Reason = reason }, CancellationToken.None);
 
-    [Fact]
-    public async Task Unlink_DeletesTheChannel()
+    [Theory]
+    [InlineData(AccountUnlinkReason.Admin, PrivateChannelArchiveReason.Unlinked)]
+    [InlineData(AccountUnlinkReason.LeftServer, PrivateChannelArchiveReason.LeftServer)]
+    public async Task Unlink_ArchivesTheChannel_WithTheReason(AccountUnlinkReason reason, PrivateChannelArchiveReason expected)
     {
         var member = StoredMember(ChannelId);
 
+        await UnlinkAsync(reason);
+
+        await _mediator.Received(1).Send(new ArchiveMemberPrivateChannelCommand(member, expected), Arg.Any<CancellationToken>());
+        await _mediator.DidNotReceive().Send(Arg.Any<DeleteMemberPrivateChannelCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Unlink_WithoutAChannel_DoesNothing()
+    {
+        StoredMember();
+
         await UnlinkAsync();
 
-        await _mediator.Received(1).Send(new DeleteMemberPrivateChannelCommand(member), Arg.Any<CancellationToken>());
+        _mediator.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Unlink_OfAnUnknownMember_DoesNothing()
+    {
+        NoStoredMember();
+
+        await UnlinkAsync();
+
+        _mediator.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -297,10 +320,10 @@ public sealed class PrivateChannelEventHandlersTests
     }
 
     [Fact]
-    public async Task Unlink_CopesWithARefusedDeletion()
+    public async Task Unlink_CopesWithARefusedArchive()
     {
         StoredMember(ChannelId);
-        _mediator.Send(Arg.Any<DeleteMemberPrivateChannelCommand>(), Arg.Any<CancellationToken>()).Returns(Result.Failure(Refused));
+        _mediator.Send(Arg.Any<ArchiveMemberPrivateChannelCommand>(), Arg.Any<CancellationToken>()).Returns(Result.Failure(Refused));
 
         await UnlinkAsync();
     }

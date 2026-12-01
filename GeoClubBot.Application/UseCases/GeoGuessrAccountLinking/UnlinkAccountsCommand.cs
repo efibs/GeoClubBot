@@ -1,4 +1,5 @@
 using Configuration;
+using Entities.Events;
 using MediatR;
 using Microsoft.Extensions.Options;
 using UseCases.Abstractions;
@@ -31,7 +32,7 @@ public sealed class UnlinkAccountsHandler(
                 "The given accounts are not linked.");
         }
 
-        user.UnlinkDiscord();
+        user.UnlinkDiscord(AccountUnlinkReason.Admin);
 
         var rolesToRemove = new List<ulong> { _hasLinkedRoleId };
         rolesToRemove.AddRange(

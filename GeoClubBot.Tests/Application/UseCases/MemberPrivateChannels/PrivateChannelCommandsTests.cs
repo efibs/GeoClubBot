@@ -227,9 +227,10 @@ public sealed class PrivateChannelCommandsTests
 
     // ---- Archive ----------------------------------------------------------
 
-    private Task<Result> ArchiveAsync(ClubMember? member) =>
+    private Task<Result> ArchiveAsync(ClubMember? member,
+        PrivateChannelArchiveReason reason = PrivateChannelArchiveReason.LeftClub) =>
         new ArchiveMemberPrivateChannelHandler(Manager(), NullLogger<ArchiveMemberPrivateChannelHandler>.Instance)
-            .Handle(new ArchiveMemberPrivateChannelCommand(member), CancellationToken.None);
+            .Handle(new ArchiveMemberPrivateChannelCommand(member, reason), CancellationToken.None);
 
     [Fact]
     public async Task Archive_WithoutAChannel_IsNotFound()
@@ -281,6 +282,31 @@ public sealed class PrivateChannelCommandsTests
 
         var deletion = DateTimeOffset.UtcNow.Add(KeepTime);
         notice.Should().StartWith("Player1 is no longer in one of our clubs")
+            .And.Contain($"deleted on {deletion:yyyy-MM-dd}.")
+            .And.NotContain("<@");
+    }
+
+    [Theory]
+    [InlineData(PrivateChannelArchiveReason.LeftServer, "Player1 left the Discord server, so their account link was removed")]
+    [InlineData(PrivateChannelArchiveReason.Unlinked, "Player1's account link was removed, so this channel has been archived")]
+    public async Task Archive_OfAnUnlinkedMemberStillInAClub_MovesIt_AndSaysWhy(
+        PrivateChannelArchiveReason reason, string expectedStart)
+    {
+        var category = ClubCategory(ClubA, 1);
+        _discord.AddChannel(ChannelId, category, "player1-private-channel");
+        var tracked = Tracked(Member().WithPrivateChannel(ChannelId).Build());
+        string? notice = null;
+        _messages
+            .When(m => m.SendMessageAsync(Arg.Any<string>(), ChannelId, Arg.Any<CancellationToken>()))
+            .Do(call => notice = call.Arg<string>());
+
+        var result = await ArchiveAsync(Member().WithPrivateChannel(ChannelId).Build(), reason);
+
+        result.IsSuccess.Should().BeTrue();
+        ParentOf(ChannelId).Should().Be(ArchiveCategory);
+        tracked.PrivateTextChannelArchivedAt.Should().NotBeNull();
+        var deletion = DateTimeOffset.UtcNow.Add(KeepTime);
+        notice.Should().StartWith(expectedStart)
             .And.Contain($"deleted on {deletion:yyyy-MM-dd}.")
             .And.NotContain("<@");
     }

@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using NSubstitute;
 using UseCases.OutputPorts.Discord;
 using UseCases.OutputPorts.GeoGuessr;
 using Utilities;
@@ -39,6 +40,8 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
     private readonly GeoClubBotApiFactory _baseFactory;
     private readonly WebApplicationFactory<Program> _factory;
     private readonly HttpClient _client;
+    private readonly IDiscordMessageAccess _messages = Substitute.For<IDiscordMessageAccess>();
+    private readonly IDiscordDirectMessageAccess _directMessages = Substitute.For<IDiscordDirectMessageAccess>();
 
     public ActivityAdminApiE2ETests(PostgresFixture fixture)
     {
@@ -63,6 +66,8 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
 
                 services.RemoveAll<IDiscordMemberPermissionAccess>();
                 services.AddSingleton<IDiscordMemberPermissionAccess>(new StubPermissionAccess(_adminDiscordId));
+                services.RemoveAll<IDiscordGuildMembershipAccess>();
+                services.AddSingleton<IDiscordGuildMembershipAccess>(new StubGuildMembershipAccess());
 
                 // The per-member activity endpoint computes from the live GeoGuessr activities
                 // feed; serve an empty feed instead of calling geoguessr.com.
@@ -75,6 +80,12 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
                 services.AddSingleton<IDiscordServerRolesAccess>(new StubServerRolesAccess());
                 services.RemoveAll<IDiscordTextChannelAccess>();
                 services.AddSingleton<IDiscordTextChannelAccess>(new StubTextChannelAccess());
+
+                // Ending a link request deletes its admin-channel message and DMs the member (#542).
+                services.RemoveAll<IDiscordMessageAccess>();
+                services.AddSingleton(_messages);
+                services.RemoveAll<IDiscordDirectMessageAccess>();
+                services.AddSingleton(_directMessages);
             });
         });
         _client = _factory.CreateClient();
@@ -308,7 +319,7 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
         // OTPs are exactly 18 characters (see CompleteAccountLinkingCommandValidator).
         const string otp = "correct-otp-123456";
         await SeedUnlinkedUserAsync();
-        await SeedLinkRequestAsync(otp);
+        await SeedLinkRequestAsync(otp, adminMessageId: 4242UL);
 
         // Wrong (but well-formed) OTP → 400, request stays open.
         var wrongResponse = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/admin/link-requests/complete",
@@ -321,6 +332,7 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
         completeResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var completed = await completeResponse.Content.ReadFromJsonAsync<LinkCompletedDto>();
         completed!.Nickname.Should().Be(_memberNickname);
+        await _messages.Received(1).DeleteMessageAsync(4242UL, Arg.Any<ulong>(), Arg.Any<CancellationToken>());
 
         // The open request is gone.
         var listResponse = await _client.SendAsync(AuthorizedGet("/api/v1/activity/admin/link-requests", AdminToken));
@@ -336,12 +348,15 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
     [Fact]
     public async Task Link_request_can_be_cancelled_by_an_admin()
     {
-        await SeedLinkRequestAsync("some-otp-value");
+        await SeedLinkRequestAsync("some-otp-value", adminMessageId: 4242UL);
 
         var response = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/admin/link-requests/cancel",
             new CancelLinkRequestRequest(_memberDiscordId.ToString(), _memberUserId));
 
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await _messages.Received(1).DeleteMessageAsync(4242UL, Arg.Any<ulong>(), Arg.Any<CancellationToken>());
+        await _directMessages.Received(1).SendDirectMessageAsync(
+            _memberDiscordId, Arg.Is<string>(m => m!.Contains("canceled by an admin")), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -433,10 +448,16 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
         return excuse.ExcuseId;
     }
 
-    private async Task SeedLinkRequestAsync(string oneTimePassword)
+    private async Task SeedLinkRequestAsync(string oneTimePassword, ulong? adminMessageId = null)
     {
         await using var db = _fixture.CreateDbContext();
-        db.Add(GeoGuessrAccountLinkingRequest.Create(_memberDiscordId, _memberUserId, oneTimePassword));
+        var request = GeoGuessrAccountLinkingRequest.Create(_memberDiscordId, _memberUserId, oneTimePassword);
+        if (adminMessageId is { } messageId)
+        {
+            request.RecordAdminMessage(messageId);
+        }
+
+        db.Add(request);
         await db.SaveChangesAsync();
     }
 
@@ -470,6 +491,13 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
         public Task<bool> IsAdministratorOrHasAnyRoleAsync(ulong discordUserId, IReadOnlyCollection<ulong> roleIds,
             CancellationToken cancellationToken = default) =>
             IsAdministratorAsync(discordUserId, cancellationToken);
+    }
+
+    /// <summary>Everyone is still on the server, so completing a link is not rejected as "left".</summary>
+    private sealed class StubGuildMembershipAccess : IDiscordGuildMembershipAccess
+    {
+        public Task<bool> IsMemberAsync(ulong discordUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
     }
 
     private sealed class StubGeoGuessrActivityReader : IGeoGuessrActivityReader

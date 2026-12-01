@@ -4,6 +4,7 @@ using GeoClubBot.Tests.TestDoubles;
 using Infrastructure.OutputAdapters.Repositories;
 using NSubstitute;
 using UseCases.OutputPorts.Discord;
+using UseCases.UseCases.GeoGuessrAccountLinking;
 using UseCases.UseCases.MemberPrivateChannels;
 using Utilities;
 using Xunit;
@@ -157,6 +158,33 @@ public sealed class MemberPrivateChannelsUseCaseIntegrationTests(PostgresFixture
 
         var persisted = await ReadAsync(member.UserId);
         persisted!.PrivateTextChannelId.Should().Be(555UL);
+        persisted.PrivateTextChannelArchivedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task MemberLeavingTheServer_ArchivesTheirChannel_InsteadOfDeletingIt()
+    {
+        var member = await SeedLinkedMemberAsync(privateChannelId: 556UL);
+
+        using var host = CreateHost();
+        var discord = Discord(host);
+        var clubCategory = discord.AddCategory(9_001UL, $"club-{member.ClubId:N} – Private");
+        discord.AddChannel(556UL, clubCategory.Id);
+
+        var result = await host.SendAsync(
+            new EndAccountLinkingForDepartedMemberCommand(member.User.DiscordUserId!.Value));
+
+        result.IsSuccess.Should().BeTrue();
+        discord.Channels.Should().ContainKey(556UL);
+        discord.Channels[556UL].Parent.Should().Be(ArchiveCategoryId);
+        await host.Mock<IDiscordMessageAccess>().Received(1).SendMessageAsync(
+            Arg.Is<string>(m => m.StartsWith($"{member.User.Nickname} left the Discord server")),
+            556UL,
+            Arg.Any<CancellationToken>());
+
+        var persisted = await ReadAsync(member.UserId);
+        persisted!.User.DiscordUserId.Should().BeNull();
+        persisted.PrivateTextChannelId.Should().Be(556UL);
         persisted.PrivateTextChannelArchivedAt.Should().NotBeNull();
     }
 

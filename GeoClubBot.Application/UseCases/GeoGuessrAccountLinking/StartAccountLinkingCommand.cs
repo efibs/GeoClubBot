@@ -10,7 +10,7 @@ namespace UseCases.UseCases.GeoGuessrAccountLinking;
 
 public sealed record StartAccountLinkingCommand(ulong DiscordUserId, string GeoGuessrUserId) : ICommand<Result<string>>;
 
-public sealed class StartAccountLinkingHandler(IAccountLinkingRequestRepository requests)
+public sealed class StartAccountLinkingHandler(IAccountLinkingRequestRepository requests, TimeProvider timeProvider)
     : IRequestHandler<StartAccountLinkingCommand, Result<string>>
 {
     private static readonly Password OneTimePasswordGenerator = new(
@@ -35,7 +35,7 @@ public sealed class StartAccountLinkingHandler(IAccountLinkingRequestRepository 
         var oneTimePassword = OneTimePasswordGenerator.Next();
 
         var linkingRequest = GeoGuessrAccountLinkingRequest.Create(
-            request.DiscordUserId, request.GeoGuessrUserId, oneTimePassword);
+            request.DiscordUserId, request.GeoGuessrUserId, oneTimePassword, timeProvider.GetUtcNow());
 
         requests.AddRequest(linkingRequest);
 
