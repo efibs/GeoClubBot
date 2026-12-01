@@ -432,6 +432,52 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
         await host.Mock<IDiscordMessageAccess>().DidNotReceiveWithAnyArgs().DeleteMessageAsync(default, default);
     }
 
+    [Fact]
+    public async Task UnlinkDeparted_UnlinksAndCancelsOnlyForMembersWhoLeft()
+    {
+        var goneLinked = NewDiscordId();
+        var goneLinkedGeoGuessrId = NewGeoGuessrId();
+        await SeedUserAsync(goneLinkedGeoGuessrId, NewNickname(), goneLinked);
+        var gonePending = NewDiscordId();
+        await SeedRequestAsync(gonePending, NewGeoGuessrId(), ValidLengthOtp);
+        var stayed = NewDiscordId();
+        var stayedGeoGuessrId = NewGeoGuessrId();
+        await SeedUserAsync(stayedGeoGuessrId, NewNickname(), stayed);
+
+        using var host = CreateHostWithoutClubs();
+        var membership = host.Mock<IDiscordGuildMembershipAccess>();
+        membership.IsMemberAsync(goneLinked, Arg.Any<CancellationToken>()).Returns(false);
+        membership.IsMemberAsync(gonePending, Arg.Any<CancellationToken>()).Returns(false);
+
+        var result = await host.SendAsync(new UnlinkDepartedMembersCommand(DryRun: false));
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Departed.Select(d => d.DiscordUserId).Should().BeEquivalentTo([goneLinked, gonePending]);
+        await using var read = fixture.CreateDbContext();
+        var users = new EfGeoGuessrUserRepository(read);
+        (await users.ReadUserByUserIdAsync(goneLinkedGeoGuessrId))!.DiscordUserId.Should().BeNull();
+        (await users.ReadUserByUserIdAsync(stayedGeoGuessrId))!.DiscordUserId.Should().Be(stayed);
+        (await new EfAccountLinkingRequestRepository(read).ReadRequestAsync(gonePending)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task UnlinkDeparted_DryRun_LeavesTheLinkInPlace()
+    {
+        var gone = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedUserAsync(geoGuessrId, NewNickname(), gone);
+
+        using var host = CreateHostWithoutClubs();
+        host.Mock<IDiscordGuildMembershipAccess>().IsMemberAsync(gone, Arg.Any<CancellationToken>()).Returns(false);
+
+        var result = await host.SendAsync(new UnlinkDepartedMembersCommand(DryRun: true));
+
+        result.Value.Departed.Should().ContainSingle(d => d.DiscordUserId == gone);
+        await using var read = fixture.CreateDbContext();
+        (await new EfGeoGuessrUserRepository(read).ReadUserByUserIdAsync(geoGuessrId))!
+            .DiscordUserId.Should().Be(gone);
+    }
+
     // ---- Queries ----------------------------------------------------------
 
     [Fact]
