@@ -104,7 +104,7 @@ public sealed partial class MemberPrivateChannelManager(
     /// archived keeps its clock; it is only moved back into the archive if it sits elsewhere.
     /// </summary>
     public async Task<Result> ArchiveAsync(PrivateChannelPlacement placement, ClubMember clubMember,
-        CancellationToken cancellationToken)
+        PrivateChannelArchiveReason reason, CancellationToken cancellationToken)
     {
         var channelId = clubMember.PrivateTextChannelId!.Value;
         var alreadyArchived = clubMember.PrivateTextChannelArchivedAt is not null;
@@ -143,11 +143,8 @@ public sealed partial class MemberPrivateChannelManager(
             .ConfigureAwait(false);
         trackedMember?.ArchivePrivateTextChannel(archivedAt);
 
-        // Deliberately no mention: nobody wants a ping for having been kicked.
-        var deletionDate = archivedAt.Add(Config.ArchiveKeepTimeSpan);
-        var notice = $"{clubMember.User.Nickname} is no longer in one of our clubs, so this channel " +
-                     "has been archived. It stays readable for both sides, so we can still talk here. " +
-                     $"If nobody rejoins a club it will be deleted on {deletionDate:yyyy-MM-dd}.";
+        var notice = PrivateChannelArchiveNotice.For(
+            reason, clubMember.User.Nickname, archivedAt.Add(Config.ArchiveKeepTimeSpan));
         await messages.SendMessageAsync(notice, channelId, cancellationToken).ConfigureAwait(false);
 
         return Result.Success();

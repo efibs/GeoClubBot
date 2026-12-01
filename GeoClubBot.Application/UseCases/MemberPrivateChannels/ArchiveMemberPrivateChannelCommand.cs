@@ -8,10 +8,13 @@ namespace UseCases.UseCases.MemberPrivateChannels;
 
 /// <summary>
 /// Moves a member's private channel into the archive category instead of deleting it, so admins can
-/// still talk to someone who was just kicked and a hop to the second club keeps its history. A full
+/// still talk to someone who was just kicked or unlinked, and a hop to the second club or a re-link keeps its history. A full
 /// archive makes room by deleting the channel archived the longest.
 /// </summary>
-public sealed record ArchiveMemberPrivateChannelCommand(ClubMember? ClubMember) : ICommand<Result>;
+/// <param name="Reason">Decides the notice posted into the channel.</param>
+public sealed record ArchiveMemberPrivateChannelCommand(
+    ClubMember? ClubMember,
+    PrivateChannelArchiveReason Reason = PrivateChannelArchiveReason.LeftClub) : ICommand<Result>;
 
 public sealed partial class ArchiveMemberPrivateChannelHandler(
     MemberPrivateChannelManager manager,
@@ -34,7 +37,7 @@ public sealed partial class ArchiveMemberPrivateChannelHandler(
         var result = await PrivateChannelPlacementLock.RunAsync(async () =>
         {
             var placement = await manager.LoadAsync(cancellationToken).ConfigureAwait(false);
-            var archived = await manager.ArchiveAsync(placement, clubMember, cancellationToken).ConfigureAwait(false);
+            var archived = await manager.ArchiveAsync(placement, clubMember, request.Reason, cancellationToken).ConfigureAwait(false);
 
             if (archived.IsSuccess)
             {

@@ -41,7 +41,7 @@ public sealed class GeoGuessrUser : BaseEntity
         AddDomainEvent(new AccountLinkedEvent(UserId, Nickname, discordUserId));
     }
 
-    public void UnlinkDiscord()
+    public void UnlinkDiscord(AccountUnlinkReason reason)
     {
         if (DiscordUserId is null)
         {
@@ -50,7 +50,7 @@ public sealed class GeoGuessrUser : BaseEntity
 
         var oldDiscordUserId = DiscordUserId.Value;
         DiscordUserId = null;
-        AddDomainEvent(new AccountUnlinkedEvent(UserId, Nickname, oldDiscordUserId));
+        AddDomainEvent(new AccountUnlinkedEvent(UserId, Nickname, oldDiscordUserId, reason));
     }
 
     private GeoGuessrUser()

@@ -1,5 +1,6 @@
 using Entities;
 using FluentAssertions;
+using Infrastructure.OutputAdapters.DataAccess;
 using Infrastructure.OutputAdapters.Repositories;
 using Xunit;
 
@@ -177,35 +178,23 @@ public sealed class ClubMemberRepositoryIntegrationTests(PostgresFixture fixture
     }
 
     [Fact]
-    public async Task ReadMembersWithExpiredArchivedPrivateChannelsAsync_OnlyReturnsExpiredArchivesOfClublessMembers()
+    public async Task ReadMembersWithExpiredArchivedPrivateChannelsAsync_OnlyReturnsExpiredArchivesNobodyWillRestore()
     {
         var clubId = Guid.NewGuid();
         var expired = NewUserId();
         var fresh = NewUserId();
         var backInAClub = NewUserId();
+        var unlinkedInAClub = NewUserId();
         var neverArchived = NewUserId();
 
         await using (var seed = fixture.CreateDbContext())
         {
             seed.Add(Club.Create(clubId, $"club-{clubId:N}", 1));
-
-            void AddMember(string userId, Guid? club, ulong channelId, DateTimeOffset? archivedAt)
-            {
-                var user = GeoGuessrUser.Create(userId, $"nick-{userId}");
-                seed.Add(user);
-                var member = ClubMember.Create(user, club, xp: 0, joinedAt: DateTimeOffset.UtcNow.AddMonths(-2));
-                member.SetPrivateTextChannelId(channelId);
-                if (archivedAt is not null)
-                {
-                    member.ArchivePrivateTextChannel(archivedAt.Value);
-                }
-                seed.Add(member);
-            }
-
-            AddMember(expired, null, 1UL, DateTimeOffset.UtcNow.AddDays(-40));
-            AddMember(fresh, null, 2UL, DateTimeOffset.UtcNow.AddDays(-2));
-            AddMember(backInAClub, clubId, 3UL, DateTimeOffset.UtcNow.AddDays(-40));
-            AddMember(neverArchived, null, 4UL, null);
+            AddArchivedMember(seed, expired, null, 1UL, DateTimeOffset.UtcNow.AddDays(-40));
+            AddArchivedMember(seed, fresh, null, 2UL, DateTimeOffset.UtcNow.AddDays(-2));
+            AddArchivedMember(seed, backInAClub, clubId, 3UL, DateTimeOffset.UtcNow.AddDays(-40));
+            AddArchivedMember(seed, unlinkedInAClub, clubId, 5UL, DateTimeOffset.UtcNow.AddDays(-40), linked: false);
+            AddArchivedMember(seed, neverArchived, null, 4UL, null);
 
             await seed.SaveChangesAsync();
         }
@@ -214,7 +203,50 @@ public sealed class ClubMemberRepositoryIntegrationTests(PostgresFixture fixture
         var due = await new EfClubMemberRepository(read)
             .ReadMembersWithExpiredArchivedPrivateChannelsAsync(DateTimeOffset.UtcNow.AddDays(-30));
 
-        due.Select(m => m.UserId).Should().Contain(expired);
+        // An unlinked member keeps their club, but their channel is only restored once they link again (#544).
+        due.Select(m => m.UserId).Should().Contain([expired, unlinkedInAClub]);
         due.Select(m => m.UserId).Should().NotContain([fresh, backInAClub, neverArchived]);
+    }
+
+    [Fact]
+    public async Task ReadMembersWithArchivedPrivateChannelsOldestFirstAsync_IncludesUnlinkedMembersStillInAClub()
+    {
+        var clubId = Guid.NewGuid();
+        var unlinkedInAClub = NewUserId();
+        var clubless = NewUserId();
+        var backInAClub = NewUserId();
+
+        await using (var seed = fixture.CreateDbContext())
+        {
+            seed.Add(Club.Create(clubId, $"club-{clubId:N}", 1));
+            AddArchivedMember(seed, unlinkedInAClub, clubId, 11UL, DateTimeOffset.UtcNow.AddYears(-50), linked: false);
+            AddArchivedMember(seed, clubless, null, 12UL, DateTimeOffset.UtcNow.AddYears(-49));
+            AddArchivedMember(seed, backInAClub, clubId, 13UL, DateTimeOffset.UtcNow.AddYears(-51));
+
+            await seed.SaveChangesAsync();
+        }
+
+        await using var read = fixture.CreateDbContext();
+        var ids = (await new EfClubMemberRepository(read).ReadMembersWithArchivedPrivateChannelsOldestFirstAsync())
+            .Select(m => m.UserId)
+            .ToList();
+
+        ids.Should().NotContain(backInAClub);
+        ids.IndexOf(unlinkedInAClub).Should().BeGreaterThanOrEqualTo(0).And.BeLessThan(ids.IndexOf(clubless));
+    }
+
+    private static void AddArchivedMember(GeoClubBotDbContext seed, string userId, Guid? club, ulong channelId,
+        DateTimeOffset? archivedAt, bool linked = true)
+    {
+        var user = GeoGuessrUser.Create(userId, $"nick-{userId}", linked ? (ulong)Random.Shared.NextInt64(1, long.MaxValue) : null);
+        seed.Add(user);
+        var member = ClubMember.Create(user, club, xp: 0, joinedAt: DateTimeOffset.UtcNow.AddMonths(-2));
+        member.SetPrivateTextChannelId(channelId);
+        if (archivedAt is not null)
+        {
+            member.ArchivePrivateTextChannel(archivedAt.Value);
+        }
+
+        seed.Add(member);
     }
 }
