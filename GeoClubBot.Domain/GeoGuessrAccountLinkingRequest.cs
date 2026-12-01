@@ -8,6 +8,13 @@ public class GeoGuessrAccountLinkingRequest : BaseEntity
 
     public string OneTimePassword { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// The request's message (with the Complete/Cancel buttons) in the admins' linking channel, so it
+    /// can be deleted when the request ends without an admin pressing those buttons. Null for requests
+    /// made before this was recorded, or when posting the message failed.
+    /// </summary>
+    public ulong? AdminMessageId { get; private set; }
+
     public static GeoGuessrAccountLinkingRequest Create(
         ulong discordUserId,
         string geoGuessrUserId,
@@ -20,6 +27,8 @@ public class GeoGuessrAccountLinkingRequest : BaseEntity
             OneTimePassword = oneTimePassword
         };
     }
+
+    public void RecordAdminMessage(ulong messageId) => AdminMessageId = messageId;
 
     public bool Matches(string oneTimePassword) => OneTimePassword == oneTimePassword;
 

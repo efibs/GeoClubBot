@@ -17,7 +17,7 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261122163158_AddMissionBoardSubscriptions";
+    public override string LastMigrationId => "20261201132759_AddAccountLinkingAdminMessageId";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -978,6 +978,9 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("GeoGuessrUserId")
                     .HasMaxLength(24)
                     .HasColumnType("character varying(24)");
+
+                b.Property<decimal?>("AdminMessageId")
+                    .HasColumnType("numeric(20,0)");
 
                 b.Property<string>("OneTimePassword")
                     .IsRequired()

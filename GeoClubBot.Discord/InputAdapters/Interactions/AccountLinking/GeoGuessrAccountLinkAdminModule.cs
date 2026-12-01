@@ -172,6 +172,11 @@ public partial class GeoGuessrAccountLinkAdminModule(
 
         if (result.IsFailure)
         {
+            if (result.Error.Code == MemberLeftErrorCode && messageIdString != null)
+            {
+                await DeleteRequestMessageQuietlyAsync(messageIdString).ConfigureAwait(false);
+            }
+
             return;
         }
 
@@ -230,6 +235,29 @@ public partial class GeoGuessrAccountLinkAdminModule(
             await message.DeleteAsync().ConfigureAwait(false);
         }
     }
+
+    // The request of a member who left is ended by the use case, which also deletes the request's
+    // message when its id was recorded. Requests from before that have only the button's message id.
+    private async Task DeleteRequestMessageQuietlyAsync(string messageIdString)
+    {
+        try
+        {
+            var message = await Context.Channel.GetMessageAsync(ulong.Parse(messageIdString)).ConfigureAwait(false);
+            if (message is not null)
+            {
+                await message.DeleteAsync().ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            LogRequestMessageDeleteFailed(Logger, ex, messageIdString);
+        }
+    }
+
+    private const string MemberLeftErrorCode = "account_linking.member_left";
+
+    [LoggerMessage(LogLevel.Warning, "Could not delete the linking request message {MessageId} of a member who left.")]
+    static partial void LogRequestMessageDeleteFailed(ILogger logger, Exception ex, string messageId);
 
     [LoggerMessage(LogLevel.Error,
         "Error while trying to open one time password input modal for linking request between discord user {DiscordUserId} on GeoGuessr account {GeoGuessrUserId}.")]

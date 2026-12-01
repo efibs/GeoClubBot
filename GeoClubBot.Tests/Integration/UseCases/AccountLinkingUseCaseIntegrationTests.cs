@@ -5,6 +5,7 @@ using Infrastructure.OutputAdapters.Repositories;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using UseCases.OutputPorts.Discord;
 using UseCases.OutputPorts.GeoGuessr;
 using UseCases.UseCases.GeoGuessrAccountLinking;
 using Utilities;
@@ -26,18 +27,27 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
     private static string NewGeoGuessrId() => Guid.NewGuid().ToString("N")[..24];
     private static string NewNickname() => $"nick-{Guid.NewGuid():N}"[..30];
 
-    private MediatorTestHost CreateHost() => new(fixture.ConnectionString);
+    private MediatorTestHost CreateHost() => OnServer(new(fixture.ConnectionString));
+
+    /// <summary>Everyone counts as a server member, so completing a link is not rejected as "left" (#539).</summary>
+    private static MediatorTestHost OnServer(MediatorTestHost host)
+    {
+        host.Mock<IDiscordGuildMembershipAccess>()
+            .IsMemberAsync(Arg.Any<ulong>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+        return host;
+    }
 
     /// <summary>Host with an empty club list so UnlinkAccounts' role-removal fan-out has nothing to iterate.</summary>
     private MediatorTestHost CreateHostWithoutClubs() =>
-        new(fixture.ConnectionString, services =>
+        OnServer(new(fixture.ConnectionString, services =>
             services.AddSingleton(Options.Create(new GeoGuessrConfiguration
             {
                 SyncSchedule = "0 0 0 * * ?",
                 ActivityNcfaToken = "x",
                 UserProfileNcfaToken = "x",
                 Clubs = [],
-            })));
+            }))));
 
     private async Task SeedRequestAsync(ulong discordId, string geoGuessrId, string otp)
     {
@@ -273,6 +283,92 @@ public sealed class AccountLinkingUseCaseIntegrationTests(PostgresFixture fixtur
         await using var read = fixture.CreateDbContext();
         var user = await new EfGeoGuessrUserRepository(read).ReadUserByUserIdAsync(geoGuessrId);
         user!.DiscordUserId.Should().BeNull("unlinking should clear and commit the Discord id");
+    }
+
+    // ---- Member left the server (#539) ------------------------------------
+
+    [Fact]
+    public async Task CompleteLinking_IsRejected_AndDeletesTheRequest_WhenTheMemberLeft()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedUserAsync(geoGuessrId, NewNickname());
+        await SeedRequestAsync(discordId, geoGuessrId, ValidLengthOtp);
+
+        using var host = CreateHostWithoutClubs();
+        host.Mock<IDiscordGuildMembershipAccess>().IsMemberAsync(discordId, Arg.Any<CancellationToken>()).Returns(false);
+        var result = await host.SendAsync(new CompleteAccountLinkingCommand(discordId, geoGuessrId, ValidLengthOtp));
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("account_linking.member_left");
+
+        await using var read = fixture.CreateDbContext();
+        var user = await new EfGeoGuessrUserRepository(read).ReadUserByUserIdAsync(geoGuessrId);
+        user!.DiscordUserId.Should().BeNull("a member who left must never be linked");
+        (await new EfAccountLinkingRequestRepository(read).ReadRequestAsync(discordId))
+            .Should().BeNull("the rejected request must be deleted");
+    }
+
+    [Fact]
+    public async Task RecordAdminMessage_StoresTheMessageId()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedRequestAsync(discordId, geoGuessrId, ValidLengthOtp);
+
+        using var host = CreateHost();
+        var result = await host.SendAsync(new RecordAccountLinkingAdminMessageCommand(discordId, geoGuessrId, 4242UL));
+
+        result.IsSuccess.Should().BeTrue();
+        await using var read = fixture.CreateDbContext();
+        (await new EfAccountLinkingRequestRepository(read).ReadRequestAsync(discordId))!
+            .AdminMessageId.Should().Be(4242UL);
+    }
+
+    [Fact]
+    public async Task MemberLeft_DeletesThePendingRequestAndItsAdminMessage()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedRequestAsync(discordId, geoGuessrId, ValidLengthOtp);
+
+        using var host = CreateHost();
+        (await host.SendAsync(new RecordAccountLinkingAdminMessageCommand(discordId, geoGuessrId, 4242UL)))
+            .IsSuccess.Should().BeTrue();
+        var result = await host.SendAsync(new EndAccountLinkingForDepartedMemberCommand(discordId));
+
+        result.IsSuccess.Should().BeTrue();
+        await host.Mock<IDiscordMessageAccess>().Received(1)
+            .DeleteMessageAsync(4242UL, Arg.Any<ulong>(), Arg.Any<CancellationToken>());
+        await using var read = fixture.CreateDbContext();
+        (await new EfAccountLinkingRequestRepository(read).ReadRequestAsync(discordId)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task MemberLeft_RemovesTheirLink()
+    {
+        var discordId = NewDiscordId();
+        var geoGuessrId = NewGeoGuessrId();
+        await SeedUserAsync(geoGuessrId, NewNickname(), discordId);
+
+        using var host = CreateHostWithoutClubs();
+        var result = await host.SendAsync(new EndAccountLinkingForDepartedMemberCommand(discordId));
+
+        result.IsSuccess.Should().BeTrue();
+        await using var read = fixture.CreateDbContext();
+        var user = await new EfGeoGuessrUserRepository(read).ReadUserByUserIdAsync(geoGuessrId);
+        user!.DiscordUserId.Should().BeNull("a member who left the server is unlinked");
+    }
+
+    [Fact]
+    public async Task MemberLeft_DoesNothing_WhenTheyHadNoRequestNorLink()
+    {
+        using var host = CreateHost();
+
+        var result = await host.SendAsync(new EndAccountLinkingForDepartedMemberCommand(NewDiscordId()));
+
+        result.IsSuccess.Should().BeTrue();
+        await host.Mock<IDiscordMessageAccess>().DidNotReceiveWithAnyArgs().DeleteMessageAsync(default, default);
     }
 
     // ---- Queries ----------------------------------------------------------

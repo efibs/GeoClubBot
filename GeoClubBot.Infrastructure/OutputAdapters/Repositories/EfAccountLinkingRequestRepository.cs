@@ -20,6 +20,13 @@ public class EfAccountLinkingRequestRepository(GeoClubBotDbContext dbContext) : 
             .ConfigureAwait(false);
     }
 
+    public async Task<GeoGuessrAccountLinkingRequest?> ReadForUpdateAsync(ulong discordUserId, string geoGuessrUserId, CancellationToken cancellationToken = default)
+    {
+        return await dbContext.GeoGuessrAccountLinkingRequests
+            .FirstOrDefaultAsync(r => r.DiscordUserId == discordUserId && r.GeoGuessrUserId == geoGuessrUserId, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     public async Task<GeoGuessrAccountLinkingRequest?> ReadRequestAsync(ulong discordUserId, CancellationToken cancellationToken = default)
     {
         return await dbContext.GeoGuessrAccountLinkingRequests

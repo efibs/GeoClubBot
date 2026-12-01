@@ -23,6 +23,8 @@ public class GeoGuessrAccountLinkingRequestConfiguration : IEntityTypeConfigurat
             .IsRequired()
             .HasMaxLength(StringLengthConstants.AccountLinkingRequestOneTimePasswordLength);
 
+        builder.Property(x => x.AdminMessageId);
+
         builder.UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Ignore(x => x.DomainEvents);
     }

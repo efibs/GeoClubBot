@@ -19,6 +19,7 @@ public sealed partial class CompleteAccountLinkingHandler(
     IGeoGuessrUserRepository users,
     ISender mediator,
     IDiscordServerRolesAccess rolesAccess,
+    IDiscordGuildMembershipAccess guildMembership,
     IOptions<GeoGuessrAccountLinkingConfiguration> accountLinkingOptions,
     ILogger<CompleteAccountLinkingHandler> logger) : IRequestHandler<CompleteAccountLinkingCommand, Result<GeoGuessrUser>>
 {
@@ -35,6 +36,25 @@ public sealed partial class CompleteAccountLinkingHandler(
             return Error.NotFound(
                 "account_linking.request_not_found",
                 $"There is no linking request for Discord user with id {request.DiscordUserId} and GeoGuessr user with id {request.GeoGuessrUserId}.");
+        }
+
+        // A member who left must never end up linked (#539). Checked before the password, so the
+        // request ends whatever was typed; normally the leave already ended it, but that event can be
+        // missed while the bot is offline.
+        var isMember = await guildMembership
+            .IsMemberAsync(request.DiscordUserId, cancellationToken)
+            .ConfigureAwait(false);
+        if (!isMember)
+        {
+            LogRejectedMemberLeft(logger, request.DiscordUserId, request.GeoGuessrUserId);
+            await mediator
+                .Send(new EndAccountLinkingForDepartedMemberCommand(request.DiscordUserId), cancellationToken)
+                .ConfigureAwait(false);
+
+            return Error.Conflict(
+                "account_linking.member_left",
+                $"Account linking rejected: <@{request.DiscordUserId}> is no longer on this server. " +
+                "Their linking request was canceled and deleted; they have to start a new one if they rejoin.");
         }
 
         if (!linkingRequest.Matches(request.OneTimePassword))
@@ -79,6 +99,11 @@ public sealed partial class CompleteAccountLinkingHandler(
         LogAccountLinked(logger, request.DiscordUserId, request.GeoGuessrUserId);
         return trackedUser;
     }
+
+    [LoggerMessage(LogLevel.Warning,
+        "Rejected completing the account linking of Discord user {DiscordUserId} to GeoGuessr user {GeoGuessrUserId}: " +
+        "the Discord user is no longer on the server. The request is being canceled.")]
+    static partial void LogRejectedMemberLeft(ILogger<CompleteAccountLinkingHandler> logger, ulong discordUserId, string geoGuessrUserId);
 
     [LoggerMessage(LogLevel.Information, "Discord user {DiscordUserId} linked to GeoGuessr user {GeoGuessrUserId}.")]
     static partial void LogAccountLinked(ILogger<CompleteAccountLinkingHandler> logger, ulong discordUserId, string geoGuessrUserId);

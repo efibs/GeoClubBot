@@ -63,6 +63,8 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
 
                 services.RemoveAll<IDiscordMemberPermissionAccess>();
                 services.AddSingleton<IDiscordMemberPermissionAccess>(new StubPermissionAccess(_adminDiscordId));
+                services.RemoveAll<IDiscordGuildMembershipAccess>();
+                services.AddSingleton<IDiscordGuildMembershipAccess>(new StubGuildMembershipAccess());
 
                 // The per-member activity endpoint computes from the live GeoGuessr activities
                 // feed; serve an empty feed instead of calling geoguessr.com.
@@ -470,6 +472,13 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
         public Task<bool> IsAdministratorOrHasAnyRoleAsync(ulong discordUserId, IReadOnlyCollection<ulong> roleIds,
             CancellationToken cancellationToken = default) =>
             IsAdministratorAsync(discordUserId, cancellationToken);
+    }
+
+    /// <summary>Everyone is still on the server, so completing a link is not rejected as "left".</summary>
+    private sealed class StubGuildMembershipAccess : IDiscordGuildMembershipAccess
+    {
+        public Task<bool> IsMemberAsync(ulong discordUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
     }
 
     private sealed class StubGeoGuessrActivityReader : IGeoGuessrActivityReader
