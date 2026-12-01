@@ -31,10 +31,16 @@ public sealed class CompleteAccountLinkingHandlerTests
     private readonly IDiscordServerRolesAccess _roles = Substitute.For<IDiscordServerRolesAccess>();
     private readonly IDiscordGuildMembershipAccess _membership = Substitute.For<IDiscordGuildMembershipAccess>();
     private readonly IDiscordMessageAccess _messages = Substitute.For<IDiscordMessageAccess>();
+    private readonly IDiscordDirectMessageAccess _directMessages = Substitute.For<IDiscordDirectMessageAccess>();
     private readonly ILogger<CompleteAccountLinkingHandler> _logger = Substitute.For<ILogger<CompleteAccountLinkingHandler>>();
 
-    public CompleteAccountLinkingHandlerTests() =>
+    public CompleteAccountLinkingHandlerTests()
+    {
         _membership.IsMemberAsync(DiscordUserId, Arg.Any<CancellationToken>()).Returns(true);
+        _directMessages
+            .SendDirectMessageAsync(Arg.Any<ulong>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+    }
 
     private CompleteAccountLinkingHandler CreateHandler()
     {
@@ -44,7 +50,7 @@ public sealed class CompleteAccountLinkingHandlerTests
             HasLinkedRoleId = HasLinkedRoleId
         });
         return new CompleteAccountLinkingHandler(
-            _requests, _users, _mediator, _roles, _membership, _messages, accountLinkingConfig, _logger);
+            _requests, _users, _mediator, _roles, _membership, _messages, _directMessages, accountLinkingConfig, _logger);
     }
 
     [Fact]
@@ -85,7 +91,10 @@ public sealed class CompleteAccountLinkingHandlerTests
             CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.Should().BeSameAs(trackedUser);
+        result.Value.User.Should().BeSameAs(trackedUser);
+        result.Value.MemberTold.Should().Be(MemberDmOutcome.Delivered);
+        await _directMessages.Received(1).SendDirectMessageAsync(
+            DiscordUserId, Arg.Is<string>(m => m!.Contains("\"Player1\" was successfully linked")), Arg.Any<CancellationToken>());
         trackedUser.DiscordUserId.Should().Be(DiscordUserId);
         _requests.Received(1).DeleteRequest(request);
         await _roles.Received(1).AddRoleToMembersByUserIdsAsync(
@@ -224,5 +233,50 @@ public sealed class CompleteAccountLinkingHandlerTests
             CancellationToken.None);
 
         await _messages.DidNotReceiveWithAnyArgs().DeleteMessageAsync(default, default);
+    }
+
+    // ---- Completion DM (#545) -------------------------------------------------
+
+    public static TheoryData<Error, MemberDmOutcome> DmFailures => new()
+    {
+        { Error.Forbidden(DiscordDmErrorCodes.Disabled, "closed"), MemberDmOutcome.DmsClosed },
+        { Error.NotFound(DiscordDmErrorCodes.NoMutualGuild, "gone"), MemberDmOutcome.LeftServer },
+        { Error.Unexpected("discord.dm.failed", "boom"), MemberDmOutcome.Failed },
+    };
+
+    [Theory]
+    [MemberData(nameof(DmFailures))]
+    public async Task Handle_StillLinks_AndSaysWhyTheMemberWasNotTold_WhenTheDmFails(Error dmError, MemberDmOutcome expected)
+    {
+        var request = GeoGuessrAccountLinkingRequest.Create(DiscordUserId, GeoGuessrUserId, Otp);
+        _requests.ReadRequestAsync(DiscordUserId, GeoGuessrUserId, Arg.Any<CancellationToken>()).Returns(request);
+        var trackedUser = GeoGuessrUser.Create(GeoGuessrUserId, "Player1");
+        _mediator
+            .Send(Arg.Any<ReadOrSyncGeoGuessrUserByUserIdQuery>(), Arg.Any<CancellationToken>())
+            .Returns(Result<GeoGuessrUser>.Success(trackedUser));
+        _users.ReadForUpdateByUserIdAsync(GeoGuessrUserId, Arg.Any<CancellationToken>()).Returns(trackedUser);
+        _directMessages
+            .SendDirectMessageAsync(DiscordUserId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(dmError));
+
+        var result = await CreateHandler().Handle(
+            new CompleteAccountLinkingCommand(DiscordUserId, GeoGuessrUserId, Otp), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.MemberTold.Should().Be(expected);
+        trackedUser.DiscordUserId.Should().Be(DiscordUserId);
+        _requests.Received(1).DeleteRequest(request);
+    }
+
+    [Fact]
+    public async Task Handle_SendsNoDm_WhenTheLinkFails()
+    {
+        var request = GeoGuessrAccountLinkingRequest.Create(DiscordUserId, GeoGuessrUserId, Otp);
+        _requests.ReadRequestAsync(DiscordUserId, GeoGuessrUserId, Arg.Any<CancellationToken>()).Returns(request);
+
+        await CreateHandler().Handle(
+            new CompleteAccountLinkingCommand(DiscordUserId, GeoGuessrUserId, "WRONG_OTP_"), CancellationToken.None);
+
+        await _directMessages.DidNotReceiveWithAnyArgs().SendDirectMessageAsync(default, default!);
     }
 }

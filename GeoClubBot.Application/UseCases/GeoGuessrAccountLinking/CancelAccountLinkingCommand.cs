@@ -27,7 +27,7 @@ public sealed record CancelAccountLinkingCommand(
     ulong DiscordUserId,
     string GeoGuessrUserId,
     AccountLinkingCanceledBy CanceledBy,
-    ulong? KnownAdminMessageId = null) : ICommand<Result>;
+    ulong? KnownAdminMessageId = null) : ICommand<Result<MemberDmOutcome>>;
 
 public sealed partial class CancelAccountLinkingHandler(
     IAccountLinkingRequestRepository requests,
@@ -35,13 +35,14 @@ public sealed partial class CancelAccountLinkingHandler(
     IDiscordDirectMessageAccess directMessages,
     IOptions<GeoGuessrAccountLinkingConfiguration> accountLinkingOptions,
     ILogger<CancelAccountLinkingHandler> logger)
-    : IRequestHandler<CancelAccountLinkingCommand, Result>
+    : IRequestHandler<CancelAccountLinkingCommand, Result<MemberDmOutcome>>
 {
     internal const string CanceledByAdminMessage =
         "Your GeoGuessr account linking request was canceled by an admin. " +
         "You can start a new one with `/gg-account link` if you wish.";
 
-    public async Task<Result> Handle(CancelAccountLinkingCommand request, CancellationToken cancellationToken)
+    /// <returns>Whether the member was told by DM (#545); <see cref="MemberDmOutcome.NotSent"/> when they canceled.</returns>
+    public async Task<Result<MemberDmOutcome>> Handle(CancelAccountLinkingCommand request, CancellationToken cancellationToken)
     {
         var linkingRequest = await requests
             .ReadRequestAsync(request.DiscordUserId, request.GeoGuessrUserId, cancellationToken)
@@ -68,15 +69,12 @@ public sealed partial class CancelAccountLinkingHandler(
                 cancellationToken)
             .ConfigureAwait(false);
 
-        if (request.CanceledBy == AccountLinkingCanceledBy.Admin)
-        {
-            await TellMemberAsync(request.DiscordUserId, cancellationToken).ConfigureAwait(false);
-        }
-
-        return Result.Success();
+        return request.CanceledBy == AccountLinkingCanceledBy.Admin
+            ? await TellMemberAsync(request.DiscordUserId, cancellationToken).ConfigureAwait(false)
+            : MemberDmOutcome.NotSent;
     }
 
-    private async Task TellMemberAsync(ulong discordUserId, CancellationToken cancellationToken)
+    private async Task<MemberDmOutcome> TellMemberAsync(ulong discordUserId, CancellationToken cancellationToken)
     {
         var sent = await directMessages
             .SendDirectMessageAsync(discordUserId, CanceledByAdminMessage, cancellationToken)
@@ -86,6 +84,8 @@ public sealed partial class CancelAccountLinkingHandler(
             // The cancellation stands; the member only misses being told.
             LogCancellationDmFailed(discordUserId, sent.Error.Code, sent.Error.Message);
         }
+
+        return MemberDm.OutcomeOf(sent);
     }
 
     [LoggerMessage(LogLevel.Information,
