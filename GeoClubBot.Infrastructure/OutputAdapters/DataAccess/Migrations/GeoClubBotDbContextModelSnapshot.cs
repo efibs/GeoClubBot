@@ -17,7 +17,7 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261201151858_AccountLinkingRequestCreatedAt";
+    public override string LastMigrationId => "20261205225643_AddAiCluePostRejectedReason";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -103,6 +103,10 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTimeOffset>("PostedAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("RejectedReason")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)");
 
                 b.Property<string>("SourceUrl")
                     .IsRequired()

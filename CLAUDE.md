@@ -386,7 +386,10 @@ API + Discord (controllers, slash command modules)
   `POST /api/predict` of GeoNN's `play.py` on a GPU machine) reads each round's panorama as the game showed
   it, and its likeliest countries tell the model how plainly the round showed its country, never a source. The **clue of the day** (`AI:ClueOfTheDay`, off until a channel
   is set; `AiClueOfTheDayJob` on `AI:ClueOfTheDaySchedule`/`TimeZone`, `/ai clue-now`) posts one
-  `ClueSampler` draw not posted within `NoRepeatDays` (`AiCluePosts`) as an `AiAnswer`
+  `ClueSampler` draw not posted within `NoRepeatDays` (`AiCluePosts`), the first a free vision model approves
+(`ClueOfTheDayCheck` + `ClueOfTheDayCheckPrompt`, pure, #555: no icon, shape or map alone; it writes an
+explanation posted above the guide's quoted words; rejections recorded with `RejectedReason`; at most
+`Check:MaxCandidates`; posted unchecked when no model or allowance), as an `AiAnswer`
   (`ClueOfTheDayPost`, pure) through `IAiChannelPublisher` → `DiscordAiChannelPublisher`, which reuses
   `AiConversationGateway.PostAsync` without a message to reply to. Weak retrievals (`WeakRetrieval`, pure:
   nothing found, nothing from the one country the question names, nothing cited) are recorded as asked in

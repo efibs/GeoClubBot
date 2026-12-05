@@ -183,6 +183,9 @@ worth knowing:
 | `AI:ClueOfTheDay:ExcludeMainGuideClues` | true | Leave out clues PlonkIt has a tip like |
 | `AI:ClueOfTheDay:Draws` | 8 | Clues drawn per post to choose from |
 | `AI:ClueOfTheDay:Heading` | `🧭 **Clue of the day** — from *{{guide}}*` | What the post opens with |
+| `AI:ClueOfTheDay:Check:Enabled` | true | A free vision model looks at each candidate first: turns down pictures that are no clue, writes an explanation for one that is (#555) |
+| `AI:ClueOfTheDay:Check:MaxCandidates` | 5 | Candidates looked at per post, one request each from the day's whole allowance; all turned down → nothing posted |
+| `AI:ClueOfTheDay:Check:TimeoutSeconds` / `Reasoning` / `MaxReplyTokens` | 90 / `low` / 8000 | As for the quiz's ratings |
 | `AI:Quiz:Enabled` | true | `/ai quiz`: a rated guide picture with four answers; everyone guesses once and scores points |
 | `AI:Quiz:Draws` | 24 | Pictures drawn from the index when no rated one fits, to rate some on the spot |
 | `AI:Quiz:OnlyInAllowedChannels` | true | Keep the quiz to `AI:AllowedChannelIds` when that list is set |
@@ -1022,7 +1025,25 @@ guide's title, the guide's own words of the picture (cut at a sentence past 900 
 as **[1]**, uploaded from the relay exactly as an answer's pictures are, and the guide cited beneath. The
 posting goes through `IAiChannelPublisher` → `DiscordAiChannelPublisher`, which reuses the gateway's
 answer-posting code without a message to reply to. The post is recorded whether or not the message went
-out, so a failed post does not make the same clue the next day's. Costs no AI request.
+out, so a failed post does not make the same clue the next day's.
+
+**The vision check (#555).** Drawn by their words alone, the posts showed whatever picture came with them:
+a bar-chart icon, an orange triangle, an arrow, a difficulty badge, a heat map of where a roof ornament is
+found with no roof in sight; and the guide's words copied as they stood rested on what only the guide
+held ("double the size of a normal one", a village described without its name, which only the heading
+gave). With `Check:Enabled`, `ClueOfTheDayCheck` shows a free vision model each candidate in turn, at most
+`Check:MaxCandidates` — the picture (inline from the relay), the country, the guide's headings and words
+(prompt and checks in `ClueOfTheDayCheckPrompt`, pure). It answers whether the picture shows the clue as a
+player would see it (not an icon, shape, badge, chart, map alone, title card or text) and whether a clue
+that stands alone can be told, and for one that passes writes one to three sentences: what to look for,
+and where. The first approved is posted with that explanation first and the guide's words beneath as a
+quote (`> *The guide:*`), the model named in the "via" line. Those turned down are recorded in
+`AiCluePosts` with `RejectedReason` and no message, so they are not looked at again within `NoRepeatDays`.
+Each look claims one request from the day's whole allowance before it is made. When no look can be had
+— no free vision model (the request is given back), the allowance spent, the provider rate-limiting, or
+requests that fail — the first candidate not turned down is posted **unchecked**, as before the check (the
+user's choice); when every candidate looked at was turned down, nothing is posted that day
+(`ai.clue_of_the_day_all_rejected`), and `/ai clue-now` draws again.
 
 Off by default: a channel has to be chosen first (`Enabled` with no `TextChannelId` fails start-up
 validation). The schedule key must be present even while the feature is off, as every job's must.

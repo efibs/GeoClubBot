@@ -16,6 +16,7 @@ public class AiCluePostEntityConfiguration : IEntityTypeConfiguration<AiCluePost
         builder.Property(x => x.SourceUrl).IsRequired().HasMaxLength(2048);
         builder.Property(x => x.ChannelId).IsRequired();
         builder.Property(x => x.PostedAtUtc).IsRequired();
+        builder.Property(x => x.RejectedReason).HasMaxLength(AiCluePost.MaxRejectedReasonLength);
 
         builder.UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Ignore(x => x.DomainEvents);
