@@ -6,6 +6,8 @@ namespace UseCases.UseCases.AI.ClueOfTheDay;
 /// <summary>
 /// The clue as a post: shaped like an answer, so it is rendered and uploaded by the same code — the
 /// heading, the guide's own words of the picture, the picture as [1], and the guide cited beneath.
+/// A clue the vision check approved (#555) opens with the model's explanation, and the guide's words
+/// follow as a quote, so what the guide itself says stays apart from what was written of it.
 /// Pure, so the shape is pinned by a test.
 /// </summary>
 public static class ClueOfTheDayPost
@@ -13,7 +15,9 @@ public static class ClueOfTheDayPost
     /// <summary>Written instead of a model's name under the post; the formatter leaves the "via" line out when it is empty.</summary>
     public const string NoModel = "";
 
-    public static AiAnswer Build(KnowledgeHit clue, string headingTemplate, int maxCharacters)
+    /// <param name="explanation">The vision check's explanation of the clue; null for a clue posted unchecked.</param>
+    /// <param name="model">The model that wrote the explanation, named beneath the post as under an answer.</param>
+    public static AiAnswer Build(KnowledgeHit clue, string headingTemplate, int maxCharacters, string? explanation = null, string? model = null)
     {
         ArgumentNullException.ThrowIfNull(clue);
 
@@ -24,7 +28,11 @@ public static class ClueOfTheDayPost
         var words = Trim(clue.Text, maxCharacters);
 
         // Cited as [1], like a picture an answer attaches, so the embed and the source line read alike.
-        var text = string.IsNullOrWhiteSpace(heading) ? $"{words} [1]" : $"{heading}\n\n{words} [1]";
+        var hasExplanation = !string.IsNullOrWhiteSpace(explanation);
+        var body = hasExplanation
+            ? $"{explanation!.Trim()}\n\n{Quote(words)} [1]"
+            : $"{words} [1]";
+        var text = string.IsNullOrWhiteSpace(heading) ? body : $"{heading}\n\n{body}";
 
         var hasPicture = clue.Kind == KnowledgeChunkKind.Image && !string.IsNullOrWhiteSpace(clue.ImageUrl);
         var caption = PictureCaption.Of(clue.Text, clue.SectionPath, clue.Title);
@@ -33,12 +41,19 @@ public static class ClueOfTheDayPost
             text,
             hasPicture ? [new AiAnswerImage(1, clue.ImageUrl!, clue.SourceUrl, label, Caption: caption)] : [],
             [new AiAnswerSource(1, label, clue.SourceUrl, IsImage: hasPicture)],
-            NoModel,
+            hasExplanation && !string.IsNullOrWhiteSpace(model) ? model.Trim() : NoModel,
             ConversationId: 0,
             Depth: 0,
             IsLongThread: false,
             RetrievedSourceUrls: [clue.SourceUrl],
             CitedSourceUrls: [clue.SourceUrl]);
+    }
+
+    /// <summary>The guide's words as a Discord quote, every line of them, headed so they read as the guide's.</summary>
+    private static string Quote(string words)
+    {
+        var lines = words.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return string.Join('\n', new[] { "> *The guide:*" }.Concat(lines.Select(line => $"> {line}")));
     }
 
     /// <summary>The guide's words, whole up to the limit and cut at a sentence past it.</summary>

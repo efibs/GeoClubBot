@@ -15,6 +15,7 @@ using UseCases.Behaviors;
 using UseCases.OutputPorts.Discord;
 using UseCases.OutputPorts.GeoGuessr;
 using UseCases.OutputPorts.Repositories;
+using UseCases.UseCases.AI.ClueOfTheDay;
 using UseCases.UseCases.AI.Conversations;
 using UseCases.UseCases.AI.Retrieval;
 using UseCases.UseCases.AI.Review;
@@ -163,6 +164,7 @@ public sealed class MediatorTestHost : IDisposable
         // PlonkIt tells too marked, by a read of the substituted index.
         services.AddSingleton<MainGuideOverlap>();
         services.AddSingleton<ClueSampler>();
+        services.AddScoped<ClueOfTheDayCheck>();
 
         // Mirrors AiServices: the answer's tool calls run through the toolbox, against the substituted
         // index, embedder and species database, and the loop claims each further call from the budget.

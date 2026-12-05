@@ -11,13 +11,15 @@ using UseCases.OutputPorts.Repositories;
 using UseCases.UseCases.AI.ClueOfTheDay;
 using UseCases.UseCases.AI.Conversations;
 using UseCases.UseCases.AI.Retrieval;
+using Utilities;
 using Xunit;
 
 namespace GeoClubBot.Tests.AI;
 
 /// <summary>
 /// The clue of the day: a clue drawn as for "a clue I don't know yet", not one posted recently, posted
-/// like an answer and recorded whether or not the post went out.
+/// like an answer and recorded whether or not the post went out; with the vision check on (#555), the
+/// first candidate a model approves, posted with its explanation.
 /// </summary>
 public sealed class PostClueOfTheDayHandlerTests
 {
@@ -26,7 +28,19 @@ public sealed class PostClueOfTheDayHandlerTests
     private readonly IKnowledgeIndex _index = Substitute.For<IKnowledgeIndex>();
     private readonly IAiCluePostRepository _posts = Substitute.For<IAiCluePostRepository>();
     private readonly IAiChannelPublisher _publisher = Substitute.For<IAiChannelPublisher>();
-    private readonly AiClueOfTheDayConfiguration _settings = new() { Enabled = true, TextChannelId = Channel, Draws = 3 };
+    private const string Model = "vision/free";
+
+    private readonly IChatModelClient _chat = Substitute.For<IChatModelClient>();
+    private readonly IChatModelCatalog _catalog = Substitute.For<IChatModelCatalog>();
+    private readonly IImageRelay _relay = Substitute.For<IImageRelay>();
+    private readonly IAiBudgetRepository _budget = Substitute.For<IAiBudgetRepository>();
+    private readonly AiClueOfTheDayConfiguration _settings = new()
+    {
+        Enabled = true,
+        TextChannelId = Channel,
+        Draws = 3,
+        Check = new AiClueOfTheDayCheckConfiguration { Enabled = false }
+    };
     private readonly AiConfiguration _ai = new() { Active = true };
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 13, 17, 0, 0, TimeSpan.Zero));
     private readonly List<AiCluePost> _recorded = [];
@@ -36,6 +50,117 @@ public sealed class PostClueOfTheDayHandlerTests
         _posts.ReadChunkIdsPostedSinceAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(new HashSet<Guid>()));
         _posts.When(posts => posts.Add(Arg.Any<AiCluePost>())).Do(call => _recorded.Add(call.Arg<AiCluePost>()));
         _publisher.PostAsync(Arg.Any<ulong>(), Arg.Any<AiAnswer>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<ulong?>(777));
+        _catalog.ReadChainAsync(Arg.Any<ChatModelRequirements>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<string>>([Model]));
+        _budget.TryReserveRequestsAsync(Arg.Any<DateOnly>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(true));
+        _relay.ReadAsDataUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<string?>("data:image/png;base64,AAAA"));
+    }
+
+    private const string Approval = """
+        Picture: yes
+        Words: yes
+        Reason: none
+        Explanation: In Lạng Sơn, look for a white band painted at eye height on the poles.
+        """;
+
+    private const string Rejection = """
+        Picture: no
+        Words: yes
+        Reason: an arrow icon, no clue
+        Explanation: none
+        """;
+
+    [Fact]
+    public async Task Check_PostsTheFirstApprovedClue_WithItsExplanation_AboveTheGuidesWords()
+    {
+        _settings.Check.Enabled = true;
+        var icon = Clue("guide-a", "Description: snowy mountain ranges both to the south and north-west + small trees.");
+        var good = Clue("guide-b", "In Lạng Sơn the poles carry a white band at eye height, seen nowhere else.");
+        Draws(icon, good);
+        Replies(Rejection, Approval);
+
+        var result = await Handler().Handle(new PostClueOfTheDayCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.IsFailure ? result.Error.Message : null);
+        result.Value.SourceUrl.Should().Be(good.SourceUrl);
+        await _publisher.Received(1).PostAsync(Channel,
+            Arg.Is<AiAnswer>(answer =>
+                answer.Text.Contains("In Lạng Sơn, look for a white band painted at eye height on the poles.\n\n> *The guide:*\n> In Lạng Sơn the poles")
+                && answer.ModelUsed == Model
+                && answer.Images[0].ImageUrl == good.ImageUrl),
+            Arg.Any<CancellationToken>());
+
+        _recorded.Should().HaveCount(2);
+        _recorded[0].Should().BeEquivalentTo(new { ChunkId = icon.Id, MessageId = (ulong?)null, RejectedReason = "an arrow icon, no clue" });
+        _recorded[1].Should().BeEquivalentTo(new { ChunkId = good.Id, MessageId = (ulong?)777, RejectedReason = (string?)null });
+    }
+
+    [Fact]
+    public async Task Check_PostsNothing_WhenEveryCandidateLookedAtIsTurnedDown_UpToTheLimit()
+    {
+        _settings.Check.Enabled = true;
+        _settings.Check.MaxCandidates = 2;
+        Draws(
+            Clue("guide-a", "A first clue drawn, long enough to count as a clue of its own in the index."),
+            Clue("guide-b", "A second clue drawn, long enough to count as a clue of its own in the index."),
+            Clue("guide-c", "A third clue drawn, long enough to count as a clue of its own in the index."));
+        Replies(Rejection, Rejection, Approval);
+
+        var result = await Handler().Handle(new PostClueOfTheDayCommand(), CancellationToken.None);
+
+        result.Error.Code.Should().Be(ClueOfTheDayErrorCodes.AllRejected);
+        await _chat.ReceivedWithAnyArgs(2).CompleteAsync(default!, default);
+        await _publisher.DidNotReceiveWithAnyArgs().PostAsync(default, default!, default);
+        _recorded.Should().HaveCount(2).And.OnlyContain(post => post.RejectedReason != null && post.MessageId == null);
+    }
+
+    [Fact]
+    public async Task Check_PostsUnchecked_WhenNoVisionModelIsFree()
+    {
+        _settings.Check.Enabled = true;
+        var clue = Clue("guide-a", "In Lạng Sơn the poles carry a white band at eye height, seen nowhere else.");
+        Draws(clue);
+        _catalog.ReadChainAsync(Arg.Any<ChatModelRequirements>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<string>>([]));
+
+        var result = await Handler().Handle(new PostClueOfTheDayCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await _publisher.Received(1).PostAsync(Channel,
+            Arg.Is<AiAnswer>(answer => !answer.Text.Contains("The guide:") && answer.ModelUsed == ClueOfTheDayPost.NoModel),
+            Arg.Any<CancellationToken>());
+        await _budget.Received(1).ReleaseRequestsAsync(Arg.Any<DateOnly>(), 1, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Check_PostsUnchecked_WhenTheAllowanceIsSpent()
+    {
+        _settings.Check.Enabled = true;
+        Draws(Clue("guide-a", "In Lạng Sơn the poles carry a white band at eye height, seen nowhere else."));
+        _budget.TryReserveRequestsAsync(Arg.Any<DateOnly>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(false));
+
+        var result = await Handler().Handle(new PostClueOfTheDayCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await _chat.DidNotReceiveWithAnyArgs().CompleteAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Check_PostsACandidateNotTurnedDown_Unchecked_WhenTheOtherLooksFailed()
+    {
+        _settings.Check.Enabled = true;
+        _settings.Check.MaxCandidates = 2;
+        var icon = Clue("guide-a", "A first clue drawn, long enough to count as a clue of its own in the index.");
+        var other = Clue("guide-b", "A second clue drawn, long enough to count as a clue of its own in the index.");
+        Draws(icon, other);
+        _chat.CompleteAsync(Arg.Any<AiChatRequest>(), Arg.Any<CancellationToken>()).Returns(
+            Task.FromResult(Result<AiChatResponse>.Success(new AiChatResponse(Rejection, Model, new AiTokenUsage(10, 5)))),
+            Task.FromResult(Result<AiChatResponse>.Failure(Error.Unexpected("ai.request_failed", "Upstream failed."))));
+
+        var result = await Handler().Handle(new PostClueOfTheDayCommand(), CancellationToken.None);
+
+        result.Value.SourceUrl.Should().Be(other.SourceUrl);
+        _recorded.Select(post => post.ChunkId).Should().Equal(icon.Id, other.Id);
     }
 
     [Fact]
@@ -156,9 +281,20 @@ public sealed class PostClueOfTheDayHandlerTests
             retrieval,
             NullLogger<ClueSampler>.Instance);
 
+        var check = new ClueOfTheDayCheck(
+            _chat, _catalog, _relay, _budget, Options.Create(_ai), Options.Create(_settings), _clock, NullLogger<ClueOfTheDayCheck>.Instance);
+
         return new PostClueOfTheDayHandler(
-            sampler, _posts, _publisher, Options.Create(_settings), Options.Create(_ai), _clock, NullLogger<PostClueOfTheDayHandler>.Instance);
+            sampler, check, _posts, _publisher, Options.Create(_settings), Options.Create(_ai), _clock, NullLogger<PostClueOfTheDayHandler>.Instance);
     }
+
+    private void Replies(string first, params string[] rest) =>
+        _chat.CompleteAsync(Arg.Any<AiChatRequest>(), Arg.Any<CancellationToken>()).Returns(
+            Reply(first),
+            [.. rest.Select(Reply)]);
+
+    private static Task<Result<AiChatResponse>> Reply(string text) =>
+        Task.FromResult(Result<AiChatResponse>.Success(new AiChatResponse(text, Model, new AiTokenUsage(100, 50))));
 
     private void Draws(params KnowledgeHit[] clues) =>
         _index.SampleAsync(Arg.Any<KnowledgeSample>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<KnowledgeHit>>(clues));

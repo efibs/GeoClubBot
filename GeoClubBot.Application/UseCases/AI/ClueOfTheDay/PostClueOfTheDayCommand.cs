@@ -30,18 +30,27 @@ public static class ClueOfTheDayErrorCodes
     public const string NoChannel = "ai.clue_of_the_day_no_channel";
     public const string NothingToPost = "ai.clue_of_the_day_nothing_to_post";
     public const string NotPosted = "ai.clue_of_the_day_not_posted";
+    public const string AllRejected = "ai.clue_of_the_day_all_rejected";
 }
 
 /// <summary>
 /// Draws picture clues the way a question for "a clue I don't know yet" does (<see cref="ClueSampler"/>:
 /// random picture chunks of the guides other than PlonkIt, with words of their own, one per guide),
-/// takes the first not posted within <see cref="AiClueOfTheDayConfiguration.NoRepeatDays"/>, and posts
-/// it like an answer: the heading, the guide's words, the picture uploaded, the guide cited beneath.
-/// Costs no AI request. The post is recorded whether or not the message went out, so a failed post
-/// does not make the same clue the next day's.
+/// leaves out those posted (or turned down) within <see cref="AiClueOfTheDayConfiguration.NoRepeatDays"/>,
+/// and posts one like an answer: the heading, the guide's words, the picture uploaded, the guide cited
+/// beneath. The post is recorded whether or not the message went out, so a failed post does not make
+/// the same clue the next day's.
+///
+/// With <see cref="AiClueOfTheDayCheckConfiguration.Enabled"/>, a free vision model looks at the
+/// candidates one by one first (#555, <see cref="ClueOfTheDayCheck"/>), at most
+/// <see cref="AiClueOfTheDayCheckConfiguration.MaxCandidates"/>: the first it approves is posted with its
+/// explanation, and those it turns down are recorded so they are not looked at again soon. When no look
+/// could be had (no free vision model, the allowance spent, failed requests), a candidate not turned down
+/// is posted unchecked, as before the check; when every candidate looked at was turned down, nothing is.
 /// </summary>
 public sealed partial class PostClueOfTheDayHandler(
     ClueSampler clueSampler,
+    ClueOfTheDayCheck check,
     IAiCluePostRepository posts,
     IAiChannelPublisher publisher,
     IOptions<AiClueOfTheDayConfiguration> configuration,
@@ -80,8 +89,8 @@ public sealed partial class PostClueOfTheDayHandler(
         var drawn = await clueSampler.DrawAsync(Math.Max(1, settings.Draws), settings.ExcludeMainGuideClues, cancellationToken)
             .ConfigureAwait(false);
 
-        var clue = drawn.FirstOrDefault(hit => !hit.ChunkIds.Any(recent.Contains));
-        if (clue is null)
+        var candidates = drawn.Where(hit => !hit.ChunkIds.Any(recent.Contains)).ToList();
+        if (candidates.Count == 0)
         {
             LogNothingToPost(logger, drawn.Count, recent.Count);
             return Error.NotFound(ClueOfTheDayErrorCodes.NothingToPost,
@@ -90,7 +99,18 @@ public sealed partial class PostClueOfTheDayHandler(
                     : $"Every clue drawn was posted within the last {settings.NoRepeatDays} days; try again, or lower AI:ClueOfTheDay:NoRepeatDays.");
         }
 
-        var answer = ClueOfTheDayPost.Build(clue, settings.Heading, MaxClueCharacters);
+        var choice = settings.Check.Enabled
+            ? await ChooseCheckedAsync(candidates, channelId.Value, settings.Check.MaxCandidates, now, cancellationToken).ConfigureAwait(false)
+            : new Choice(candidates[0], null, null, 0);
+        if (choice.Clue is null)
+        {
+            LogAllRejected(logger, choice.Rejected);
+            return Error.NotFound(ClueOfTheDayErrorCodes.AllRejected,
+                $"The {choice.Rejected} clue(s) looked at were all turned down as no clue; try again for another draw.");
+        }
+
+        var clue = choice.Clue;
+        var answer = ClueOfTheDayPost.Build(clue, settings.Heading, MaxClueCharacters, choice.Explanation, choice.Model);
 
         var messageId = await publisher.PostAsync(channelId.Value, answer, cancellationToken).ConfigureAwait(false);
 
@@ -106,11 +126,78 @@ public sealed partial class PostClueOfTheDayHandler(
         return new CluePosted(messageId.Value, answer.Images.Count > 0 ? answer.Images[0].Title ?? string.Empty : string.Empty, clue.SourceUrl);
     }
 
+    /// <summary>
+    /// The first candidate the vision model approves, with its explanation. Those turned down are
+    /// recorded. Without any verdict to go by, the first candidate not turned down, unchecked.
+    /// </summary>
+    private async Task<Choice> ChooseCheckedAsync(
+        IReadOnlyList<KnowledgeHit> candidates,
+        ulong channelId,
+        int maxCandidates,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var rejected = new HashSet<Guid>();
+        var looked = 0;
+        var withoutVerdict = false;
+        foreach (var candidate in candidates)
+        {
+            if (looked >= Math.Max(1, maxCandidates))
+            {
+                break;
+            }
+
+            var outcome = await check.CheckAsync(candidate, cancellationToken).ConfigureAwait(false);
+            if (outcome.Kind == ClueCheckOutcomeKind.Unavailable)
+            {
+                withoutVerdict = true;
+                break;
+            }
+
+            looked++;
+            switch (outcome.Kind)
+            {
+                case ClueCheckOutcomeKind.Approved:
+                    return new Choice(candidate, outcome.Explanation, outcome.Model, rejected.Count);
+                case ClueCheckOutcomeKind.Rejected:
+                    rejected.Add(candidate.Id);
+                    posts.Add(AiCluePost.Rejected(candidate.Id, candidate.SourceUrl, channelId, outcome.Reason ?? string.Empty, now));
+                    break;
+                default:
+                    withoutVerdict = true;
+                    break;
+            }
+        }
+
+        if (!withoutVerdict)
+        {
+            return new Choice(null, null, null, rejected.Count);
+        }
+
+        var fallback = candidates.FirstOrDefault(candidate => !rejected.Contains(candidate.Id));
+        if (fallback is not null)
+        {
+            LogPostedUnchecked(logger, fallback.SourceUrl);
+        }
+
+        return new Choice(fallback, null, null, rejected.Count);
+    }
+
+    /// <param name="Clue">The clue to post; null when every candidate looked at was turned down.</param>
+    /// <param name="Explanation">The vision check's explanation; null for a clue posted unchecked.</param>
+    private sealed record Choice(KnowledgeHit? Clue, string? Explanation, string? Model, int Rejected);
+
     [LoggerMessage(LogLevel.Information, "Posted the clue of the day to channel {ChannelId}: {SourceUrl}")]
     static partial void LogPosted(ILogger logger, ulong channelId, string sourceUrl);
 
     [LoggerMessage(LogLevel.Warning, "The clue of the day could not be posted to channel {ChannelId} ({SourceUrl}); it is recorded so it is not drawn again soon.")]
     static partial void LogNotPosted(ILogger logger, ulong channelId, string sourceUrl);
+
+    [LoggerMessage(LogLevel.Warning, "No clue of the day to post: all {Rejected} looked at were turned down by the vision check.")]
+    static partial void LogAllRejected(ILogger logger, int rejected);
+
+    [LoggerMessage(LogLevel.Warning, "The clue of the day could not be checked by a vision model; posting {SourceUrl} unchecked.")]
+    static partial void LogPostedUnchecked(ILogger logger, string sourceUrl);
 
     [LoggerMessage(LogLevel.Warning, "No clue of the day to post: {Drawn} drawn, {Recent} posted recently.")]
     static partial void LogNothingToPost(ILogger logger, int drawn, int recent);
