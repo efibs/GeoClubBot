@@ -125,6 +125,57 @@ public sealed class CalculateAverageXpHandlerTests
     }
 
     [Fact]
+    public async Task Handle_LeavesOutAMemberWhoRejoined_UntilTheCurrentMembershipHasEnoughWeeks()
+    {
+        // Issue #554, Sany's snapshots in Dragon's Den: three from April/May, then one after rejoining
+        // on 25.11. The 02.12 report paired that one with the May snapshot, seven months earlier.
+        var joinedAt = new DateTimeOffset(2026, 11, 25, 18, 4, 24, TimeSpan.Zero);
+        var entries = new List<HistoryEntryProjection>
+        {
+            new("u1", Xp: 0,   Timestamp: new(2026, 12, 2, 0, 0, 0, TimeSpan.Zero), MemberNickname: "Sany", MemberJoinedAt: joinedAt, RuleXp: 0),
+            new("u1", Xp: 380, Timestamp: new(2026, 5, 4, 0, 0, 0, TimeSpan.Zero),  MemberNickname: "Sany", MemberJoinedAt: joinedAt),
+            new("u1", Xp: 240, Timestamp: new(2026, 4, 27, 0, 0, 0, TimeSpan.Zero), MemberNickname: "Sany", MemberJoinedAt: joinedAt),
+            new("u1", Xp: 100, Timestamp: new(2026, 4, 20, 0, 0, 0, TimeSpan.Zero), MemberNickname: "Sany", MemberJoinedAt: joinedAt)
+        };
+
+        _history.ReadHistoryEntryProjectionsByClubIdAsync(ClubId, Arg.Any<CancellationToken>())
+            .Returns(entries);
+        _excuses.ReadExcuseProjectionsAsync(Arg.Any<CancellationToken>())
+            .Returns([]);
+
+        var result = await CreateHandler().Handle(new CalculateAverageXpQuery(ClubId, 1), CancellationToken.None);
+
+        result.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_SkipsTheWeekAMemberJoined()
+    {
+        // Joined between the first two snapshots: 0 → 50 is the partial week they joined in, so only
+        // the full weeks after it count, (100 + 120) / 2 = 110.
+        var t0 = DateTimeOffset.UtcNow.AddDays(-30);
+        var joinedAt = t0.AddDays(3);
+        var entries = new List<HistoryEntryProjection>
+        {
+            new("u1", Xp: 0,   Timestamp: t0,             MemberNickname: "Player1", MemberJoinedAt: joinedAt),
+            new("u1", Xp: 50,  Timestamp: t0.AddDays(7),  MemberNickname: "Player1", MemberJoinedAt: joinedAt),
+            new("u1", Xp: 150, Timestamp: t0.AddDays(14), MemberNickname: "Player1", MemberJoinedAt: joinedAt),
+            new("u1", Xp: 270, Timestamp: t0.AddDays(21), MemberNickname: "Player1", MemberJoinedAt: joinedAt)
+        };
+
+        _history.ReadHistoryEntryProjectionsByClubIdAsync(ClubId, Arg.Any<CancellationToken>())
+            .Returns(entries);
+        _excuses.ReadExcuseProjectionsAsync(Arg.Any<CancellationToken>())
+            .Returns([]);
+
+        var full = await CreateHandler().Handle(new CalculateAverageXpQuery(ClubId, 2), CancellationToken.None);
+        var tooDeep = await CreateHandler().Handle(new CalculateAverageXpQuery(ClubId, 3), CancellationToken.None);
+
+        full.Should().ContainSingle().Which.AverageXp.Should().Be(110);
+        tooDeep.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Handle_SkipsUser_WhenFewerThanTwoEntries()
     {
         var entries = new List<HistoryEntryProjection>
