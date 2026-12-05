@@ -55,9 +55,9 @@ public sealed class RenderPlayerActivityHandlerTests
                 new ActivityCheckerConfigurationBuilder().WithMinXp(DefaultMinXp).BuildOptions())
             .Handle(new RenderPlayerActivityQuery(UserId, maxEntries, clubId), CancellationToken.None);
 
-    private void Member(Guid? clubId) =>
+    private void Member(Guid? clubId, DateTimeOffset? joinedAt = null) =>
         _clubMembers.ReadClubMemberByUserIdAsync(UserId, Arg.Any<CancellationToken>())
-            .Returns(new ClubMemberBuilder().WithUserId(UserId).WithNickname(Nickname).InClub(clubId).JoinedAt(Joined).Build());
+            .Returns(new ClubMemberBuilder().WithUserId(UserId).WithNickname(Nickname).InClub(clubId).JoinedAt(joinedAt ?? Joined).Build());
 
     private static ClubMemberHistoryEntry Snapshot(int week, int xp) =>
         ClubMemberHistoryEntry.Create(UserId, ClubId, xp, Joined.AddDays(7 * week));
@@ -101,28 +101,54 @@ public sealed class RenderPlayerActivityHandlerTests
     }
 
     [Fact]
-    public async Task TheJoinCountsAsAStartingPoint_SoOneSnapshotIsEnoughForABar()
+    public async Task TheWeekTheyJoinedIsNoBar_SoOneSnapshotIsNotEnough()
     {
+        // #554: it was drawn from a made-up 0 XP snapshot at the join, usually over a partial week.
         Member(ClubId);
         History(Snapshot(1, 70));
+
+        var result = await HandleAsync();
+
+        result.Error.Code.Should().Be("player_history.not_enough_history");
+        _renderer.DidNotReceiveWithAnyArgs().RenderHistory(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task ABarIsTheGainBetweenTwoSnapshotsSinceJoining()
+    {
+        Member(ClubId);
+        History(Snapshot(1, 70), Snapshot(2, 100));
 
         var chart = await HandleAsync();
 
         chart.Value.Plot.Should().BeSameAs(_chart);
         chart.Value.Nickname.Should().Be(Nickname);
-        _values.Should().Equal(70);
-        _timestamps.Should().Equal(Joined, Joined.AddDays(7));
+        _values.Should().Equal(30);
+        _timestamps.Should().Equal(Joined.AddDays(7), Joined.AddDays(14));
+    }
+
+    [Fact]
+    public async Task AMemberWhoRejoined_IsShownOnlyTheirCurrentMembership()
+    {
+        // #554: the snapshots of an earlier membership of the club are kept.
+        Member(ClubId, joinedAt: Joined.AddDays(7 * 9.5));
+        History(Snapshot(0, 240), Snapshot(1, 380), Snapshot(10, 0), Snapshot(11, 100), Snapshot(12, 160));
+
+        await HandleAsync(clubId: ClubId);
+
+        _values.Should().Equal(100, 60);
+        _timestamps.Should().Equal(Joined.AddDays(70), Joined.AddDays(77), Joined.AddDays(84));
     }
 
     [Fact]
     public async Task BarsAreTheGainsBetweenSnapshots_InTimeOrder()
     {
         Member(ClubId);
-        History(Snapshot(2, 100), Snapshot(1, 40));
+        History(Snapshot(3, 150), Snapshot(1, 40), Snapshot(2, 100));
 
         await HandleAsync();
 
-        _values.Should().Equal(40, 60);
+        _values.Should().Equal(60, 50);
     }
 
     [Fact]
@@ -141,7 +167,7 @@ public sealed class RenderPlayerActivityHandlerTests
     public async Task TargetIsTheMembersClubMinimum()
     {
         Member(ClubId);
-        History(Snapshot(1, 70));
+        History(Snapshot(1, 70), Snapshot(2, 100));
 
         await HandleAsync();
 
@@ -154,7 +180,7 @@ public sealed class RenderPlayerActivityHandlerTests
         var otherClub = Guid.NewGuid();
         Member(otherClub);
         _history.ReadHistoryEntriesByUserIdAsync(UserId, otherClub, Arg.Any<CancellationToken>())
-            .Returns([Snapshot(1, 70)]);
+            .Returns([Snapshot(1, 70), Snapshot(2, 100)]);
 
         await HandleAsync();
 
@@ -164,13 +190,14 @@ public sealed class RenderPlayerActivityHandlerTests
     [Fact]
     public async Task FormerMember_CanStillBeLookedUpInTheirOldClub()
     {
-        Member(clubId: null);
+        // Their join time belongs to no membership of that club, so its history is shown as recorded.
+        Member(clubId: null, joinedAt: Joined.AddDays(100));
         History(Snapshot(1, 70), Snapshot(2, 100));
 
         var chart = await HandleAsync(clubId: ClubId);
 
         chart.Value.Plot.Should().BeSameAs(_chart);
-        _values.Should().Equal(70, 30);
+        _values.Should().Equal(30);
         _target.Should().Be(DefaultMinXp);
     }
 }

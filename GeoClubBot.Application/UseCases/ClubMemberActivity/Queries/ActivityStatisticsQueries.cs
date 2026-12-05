@@ -25,16 +25,25 @@ public sealed class ActivityStatisticsHandlers(
             return null;
         }
 
-        var entries = await history.ReadHistoryEntriesAsync(club.ClubId, cancellationToken).ConfigureAwait(false);
+        // Current members only, each with the snapshots of their current membership (#554).
+        var entries = await history
+            .ReadHistoryEntryProjectionsByClubIdAsync(club.ClubId, cancellationToken)
+            .ConfigureAwait(false);
 
-        // Per member, average the XP *gained* between consecutive history snapshots. That gain
-        // sequence telescopes (its sum is the newest snapshot), so the snapshots must be taken in
-        // chronological order — ReadHistoryEntriesAsync returns them unordered, so order here.
+        // Per member, average the XP *gained* between consecutive snapshots, in chronological order.
+        // The interval in which they joined has no snapshot before it, so it never counts, and a
+        // member with a single snapshot has no gains yet and is left out.
         var averagePointsEarned = entries
             .GroupBy(e => e.UserId)
-            .Select(g => g.OrderBy(e => e.Timestamp).Select(e => e.Xp).ToList())
+            .Select(g => MembershipHistory
+                .SinceJoined(g, e => e.Timestamp, g.First().MemberJoinedAt)
+                .OrderBy(e => e.Timestamp)
+                .Select(e => e.Xp)
+                .ToList())
+            .Where(xpSnapshots => xpSnapshots.Count >= 2)
             .Select(xpSnapshots => xpSnapshots
-                .Zip(xpSnapshots.Prepend(0), (a, b) => a - b)
+                .Skip(1)
+                .Zip(xpSnapshots, (a, b) => a - b)
                 .Average())
             .Order()
             .ToList();
@@ -72,9 +81,12 @@ public sealed class ActivityStatisticsHandlers(
             return PlayerStatisticsErrors.NotInAClub(nickname);
         }
 
-        var entries = await history
+        var allEntries = await history
             .ReadHistoryEntriesByUserIdAsync(request.UserId, clubId, cancellationToken)
             .ConfigureAwait(false);
+
+        // Only the current membership counts (#554).
+        var entries = MembershipHistory.SinceJoined(allEntries, e => e.Timestamp, clubMember.JoinedAt);
 
         if (entries.Count == 0)
         {

@@ -41,7 +41,7 @@ public static class PlayerHistoryErrors
 
     public static Error NotEnoughHistory(string nickname) =>
         Error.NotFound("player_history.not_enough_history",
-            $"There is no history of the player '{nickname}' in that club yet: it is recorded by the weekly activity check.");
+            $"There is not enough history of the player '{nickname}' in that club yet: each bar is the XP between two weekly activity checks, and the week in which they joined is not shown.");
 }
 
 public sealed class RenderPlayerActivityHandler(
@@ -93,9 +93,12 @@ public sealed class RenderPlayerActivityHandler(
             .ReadHistoryEntriesByUserIdAsync(request.UserId, clubId, cancellationToken)
             .ConfigureAwait(false);
 
-        playersHistoryEntries = playersHistoryEntries
-            .Prepend(ClubMemberHistoryEntry.Create(member.UserId, member.ClubId ?? clubId, 0, member.JoinedAt))
-            .ToList();
+        // In their current club only the current membership counts, and the partial week in which they
+        // joined is no bar (#554). A club they left is shown as it was recorded.
+        if (member.ClubId == clubId)
+        {
+            playersHistoryEntries = MembershipHistory.SinceJoined(playersHistoryEntries, e => e.Timestamp, member.JoinedAt);
+        }
 
         if (playersHistoryEntries.Count < 2)
         {

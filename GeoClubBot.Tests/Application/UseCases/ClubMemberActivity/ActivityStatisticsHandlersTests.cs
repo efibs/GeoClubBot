@@ -2,6 +2,7 @@ using Entities;
 using FluentAssertions;
 using GeoClubBot.Tests.TestBuilders;
 using NSubstitute;
+using UseCases.OutputPorts.Projections;
 using UseCases.OutputPorts.Repositories;
 using UseCases.UseCases.ClubMemberActivity;
 using Utilities;
@@ -27,13 +28,20 @@ public sealed class ActivityStatisticsHandlersTests
     private static ClubMemberHistoryEntry Entry(string userId, int week, int xp) =>
         ClubMemberHistoryEntry.Create(userId, ClubId, xp, Start.AddDays(7 * week));
 
+    private static HistoryEntryProjection Projection(string userId, int week, int xp, DateTimeOffset? joinedAt = null) =>
+        new(userId, xp, Start.AddDays(7 * week), userId, joinedAt ?? Start);
+
+    private void ClubHistoryIs(params HistoryEntryProjection[] entries) =>
+        _history.ReadHistoryEntryProjectionsByClubIdAsync(ClubId, Arg.Any<CancellationToken>())
+            .Returns([.. entries]);
+
     private void ClubExists() =>
         _clubs.ReadClubByIdAsync(ClubId, Arg.Any<CancellationToken>())
             .Returns(global::Entities.Club.Create(ClubId, "Main", 1));
 
-    private void MemberExists(Guid? clubId) =>
+    private void MemberExists(Guid? clubId, DateTimeOffset? joinedAt = null) =>
         _clubMembers.ReadClubMemberByUserIdAsync(UserId, Arg.Any<CancellationToken>())
-            .Returns(new ClubMemberBuilder().WithUserId(UserId).WithNickname(Nickname).InClub(clubId).Build());
+            .Returns(new ClubMemberBuilder().WithUserId(UserId).WithNickname(Nickname).InClub(clubId).JoinedAt(joinedAt ?? Start).Build());
 
     private void PlayerHistoryIs(params ClubMemberHistoryEntry[] entries) =>
         _history.ReadHistoryEntriesByUserIdAsync(UserId, ClubId, Arg.Any<CancellationToken>())
@@ -55,7 +63,7 @@ public sealed class ActivityStatisticsHandlersTests
     public async Task Club_WithoutHistory_HasNoStatistics()
     {
         ClubExists();
-        _history.ReadHistoryEntriesAsync(ClubId, Arg.Any<CancellationToken>()).Returns([]);
+        ClubHistoryIs();
 
         var stats = await CreateHandler().Handle(new ClubStatisticsQuery(), CancellationToken.None);
 
@@ -68,14 +76,12 @@ public sealed class ActivityStatisticsHandlersTests
         ClubExists();
         // Unordered on purpose, like the repository: gains only telescope in chronological order.
         // Averages per member, sorted: 10, 20, 30, 40, 50.
-        _history.ReadHistoryEntriesAsync(ClubId, Arg.Any<CancellationToken>()).Returns(
-        [
-            Entry("a", 1, 20), Entry("a", 0, 10),
-            Entry("b", 0, 20), Entry("b", 1, 40),
-            Entry("c", 1, 60), Entry("c", 0, 30),
-            Entry("d", 0, 40), Entry("d", 1, 80),
-            Entry("e", 1, 100), Entry("e", 0, 50)
-        ]);
+        ClubHistoryIs(
+            Projection("a", 1, 20), Projection("a", 0, 10), Projection("a", 2, 30),
+            Projection("b", 0, 20), Projection("b", 1, 40), Projection("b", 2, 60),
+            Projection("c", 1, 60), Projection("c", 0, 30), Projection("c", 2, 90),
+            Projection("d", 0, 40), Projection("d", 1, 80), Projection("d", 2, 120),
+            Projection("e", 1, 100), Projection("e", 0, 50), Projection("e", 2, 150));
 
         var stats = await CreateHandler().Handle(new ClubStatisticsQuery(), CancellationToken.None);
 
@@ -86,12 +92,7 @@ public sealed class ActivityStatisticsHandlersTests
     public async Task Club_TakesTheSnapshotsInChronologicalOrder()
     {
         ClubExists();
-        _history.ReadHistoryEntriesAsync(ClubId, Arg.Any<CancellationToken>()).Returns(
-        [
-            Entry("a", 2, 90),
-            Entry("a", 0, 30),
-            Entry("a", 1, 60)
-        ]);
+        ClubHistoryIs(Projection("a", 2, 90), Projection("a", 0, 30), Projection("a", 1, 70));
 
         var stats = await CreateHandler().Handle(new ClubStatisticsQuery(), CancellationToken.None);
 
@@ -99,10 +100,36 @@ public sealed class ActivityStatisticsHandlersTests
     }
 
     [Fact]
+    public async Task Club_LeavesOutAMembersSingleSnapshot_AsTheWeekTheyJoinedIsNoGain()
+    {
+        ClubExists();
+        ClubHistoryIs(Projection("a", 0, 10), Projection("a", 1, 30), Projection("new", 1, 500));
+
+        var stats = await CreateHandler().Handle(new ClubStatisticsQuery(), CancellationToken.None);
+
+        stats.Should().Be(new ClubStatistics("Main", 20, 20, 20, 20, 20, 20));
+    }
+
+    [Fact]
+    public async Task Club_CountsOnlyTheCurrentMembership_OfAMemberWhoRejoined()
+    {
+        // #554: the snapshots of an earlier membership stay in the club's history.
+        ClubExists();
+        var rejoined = Start.AddDays(7 * 9.5);
+        ClubHistoryIs(
+            Projection("a", 0, 240, rejoined), Projection("a", 1, 380, rejoined),
+            Projection("a", 10, 0, rejoined), Projection("a", 11, 100, rejoined), Projection("a", 12, 300, rejoined));
+
+        var stats = await CreateHandler().Handle(new ClubStatisticsQuery(), CancellationToken.None);
+
+        stats!.AverageAveragePoints.Should().Be(150);
+    }
+
+    [Fact]
     public async Task Club_ReadsTheHistoryOfTheMainClub()
     {
         ClubExists();
-        _history.ReadHistoryEntriesAsync(ClubId, Arg.Any<CancellationToken>()).Returns([Entry("a", 0, 10)]);
+        ClubHistoryIs(Projection("a", 0, 10), Projection("a", 1, 20));
 
         var stats = await CreateHandler().Handle(new ClubStatisticsQuery(), CancellationToken.None);
 
@@ -169,5 +196,18 @@ public sealed class ActivityStatisticsHandlersTests
         var stats = await CreateHandler().Handle(new PlayerStatisticsQuery(UserId), CancellationToken.None);
 
         stats.Value.Should().Be(new PlayerStatistics(Nickname, Start, 4, 25, 10, 10, 20, 30, 40));
+    }
+
+    [Fact]
+    public async Task Player_WhoRejoined_HasOnlyTheGainsOfTheCurrentMembership()
+    {
+        // #554: Sany's April snapshots in the club were compared with the one after rejoining.
+        var rejoined = Start.AddDays(7 * 9.5);
+        MemberExists(ClubId, rejoined);
+        PlayerHistoryIs(Entry("a", 0, 240), Entry("a", 1, 380), Entry("a", 10, 0), Entry("a", 11, 100), Entry("a", 12, 160));
+
+        var stats = await CreateHandler().Handle(new PlayerStatisticsQuery(UserId), CancellationToken.None);
+
+        stats.Value.Should().Be(new PlayerStatistics(Nickname, Start.AddDays(70), 2, 80, 60, 100, 60, 60, 100));
     }
 }

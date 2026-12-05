@@ -14,15 +14,6 @@ public class EfHistoryRepository(GeoClubBotDbContext dbContext) : IHistoryReposi
         return entries.ToList();
     }
 
-    public async Task<List<ClubMemberHistoryEntry>> ReadHistoryEntriesAsync(Guid clubId, CancellationToken cancellationToken = default)
-    {
-        return await dbContext.ClubMemberHistoryEntries
-            .Where(e => e.ClubId == clubId)
-            .AsNoTracking()
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-    }
-
     public async Task<List<ClubMemberHistoryEntry>> ReadHistoryEntriesByUserIdAsync(string userId, Guid clubId, CancellationToken cancellationToken = default)
     {
         return await dbContext.ClubMemberHistoryEntries
