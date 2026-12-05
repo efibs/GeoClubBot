@@ -28,6 +28,13 @@ public static partial class OpenRouterFailureClassifier
 
     private const string UpstreamRateLimitPhrase = "rate-limited upstream";
 
+    /// <summary>
+    /// What a provider says when it will not serve the region this bot runs in. Measured on 2026-12-05,
+    /// from the provider "Stealth" behind <c>stealth/tinsel-alpha</c>: every request from the bot's host,
+    /// with or without other models after it, and a text that names the provider but not the model.
+    /// </summary>
+    private const string RegionGatePhrase = "not available in your region";
+
     /// <summary>Classifies an error response body, as Refit hands it over. Anything unparseable is <see cref="OpenRouterFailureKind.Other"/>.</summary>
     public static OpenRouterFailure Classify(string? body)
     {
@@ -66,6 +73,15 @@ public static partial class OpenRouterFailureClassifier
             || Contains(ReadString(metadata, "failed_routing_step"), AgenticHarnessRoutingStep))
         {
             return new OpenRouterFailure(OpenRouterFailureKind.AgenticHarnessGate, NamedModel(message) ?? NamedModel(raw));
+        }
+
+        if (Contains(raw, RegionGatePhrase) || Contains(message, RegionGatePhrase))
+        {
+            // Names no model, only the provider; the chat client finds the model by its provider.
+            return new OpenRouterFailure(OpenRouterFailureKind.RegionGate, NamedModel(raw) ?? NamedModel(message))
+            {
+                ProviderName = ReadString(metadata, "provider_name")
+            };
         }
 
         if (string.Equals(ReadString(metadata, "limit_source"), UpstreamSharedPoolLimitSource, StringComparison.OrdinalIgnoreCase)
@@ -115,13 +131,19 @@ public enum OpenRouterFailureKind
     AgenticHarnessGate,
 
     /// <summary>The model's upstream provider is out of the capacity it shares among free users.</summary>
-    UpstreamRateLimit
+    UpstreamRateLimit,
+
+    /// <summary>The model's provider does not serve the region this bot runs in, so it never will.</summary>
+    RegionGate
 }
 
 /// <param name="NamedModelId">The model the provider's message names, or null when it names none.</param>
 public sealed record OpenRouterFailure(OpenRouterFailureKind Kind, string? NamedModelId)
 {
     public static readonly OpenRouterFailure Other = new(OpenRouterFailureKind.Other, null);
+
+    /// <summary>The provider that answered with the error, when the body says; how a region gate is traced to its model.</summary>
+    public string? ProviderName { get; init; }
 
     /// <summary>Whether the message names the chain's head — the model the request sent as its <c>model</c>.</summary>
     public bool NamesHead(IReadOnlyList<string> chain) =>
