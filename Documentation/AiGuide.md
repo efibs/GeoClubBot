@@ -345,7 +345,7 @@ a Cyrillic place name or a Greek sign is untouched: those are words of their own
 without spaces (Chinese, Japanese, Korean, Thai, Lao, Khmer, Burmese) never count, since "JR東日本" runs
 Latin letters into them as a matter of course.
 
-Two failures look like a refused request or our own rate limit, but belong to one model. The response
+Three failures look like a refused request or our own rate limit, but belong to one model. The response
 body tells them apart (`OpenRouterFailureClassifier`):
 - **403 "only available on agentic harnesses".** OpenRouter reserves some free models (the Inkling
   models, October 2026) for coding agents. When the error names the chain's first model, that model is
@@ -355,6 +355,15 @@ body tells them apart (`OpenRouterFailureClassifier`):
   "rate-limited upstream"). The pool is shared by every free user; this is not our key's allowance.
   Only the first model is demoted, the retry goes to other models, and the resilience pipeline does not
   wait out the window for it.
+- **403 "This model is not available in your region"** (#557). `stealth/tinsel-alpha`, a free model of
+  unstated size, refused the bot's host on every request in December 2026. OpenRouter fails over to the
+  models after it, so the 403 is the *last* model's error — the earlier ones sit in `previous_errors`,
+  and a model filtered out before trying (an agentic-harness gate) leaves no entry at all, so neither
+  the text nor the position names the model. The error names its provider (`metadata.provider_name`),
+  so the client reads each chain model's public endpoints and keeps out, until restart, every model
+  served by that provider alone (logged at Warning). The request counts as a failed chain
+  (`ai.chat_request_failed`), and untried models are asked. Read as a refused request it ended the
+  answer instead.
 
 A third belongs to one model and looks like nothing at all: **a completion that opens and never ends**
 (`ai.model_timed_out`). OpenRouter answers a chat request at once — status and headers — and keeps the
@@ -1770,6 +1779,8 @@ runs re-embed them.
 | Run summary: "left for a later run because their site refused requests" | The host rate-limited, refused us with 401/403, or the circuit breaker opened. The sources keep their place for the next run |
 | A slide deck is indexed but has no pictures | Google refused to export it (413), or it is larger than `MaxDeckExportBytes`. Its text is indexed |
 | Log: "AI model … or refused to serve this bot, and is excluded until restart", after a 403 | A free model reserved for agentic harnesses refused the bot. Add it to `AI:OpenRouter:BlockedModelIds` |
+| Log: "AI model … is not available in this bot's region (provider …) and is excluded until restart" | The model's only provider refuses the bot's region. Add it to `AI:OpenRouter:BlockedModelIds` |
+| Log: "AI provider … does not serve this bot's region, but no model of the chain … is served by it alone" | A region refusal whose model could not be found (endpoints unreadable, or shared with other providers). The answer is retried with other models; nothing is excluded |
 | Log: "Read the provider health of N AI model(s) …; below the uptime bar: …" | Informational. The models named are left out of chains until a later refresh finds them healthy |
 | Log: "Could not read the provider health of AI model …" | The endpoints read failed; the model counts as healthy. Harmless unless it happens for every model |
 | Log: "Query planner gave no answer within 20 s …" | The model heading the chain is slow. Prefer a faster model (`PreferredModelPrefixes`) or turn the planner off |

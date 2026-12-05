@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -45,6 +46,14 @@ public partial class RefitChatModelClient(
 
     /// <summary>Response bodies are logged for diagnosis, so cap what a failing provider can write to the log.</summary>
     private const int MaxLoggedBodyLength = 500;
+
+    /// <summary>
+    /// Models whose provider said it does not serve this bot's region, kept until restart. Learned here,
+    /// where the error is read, and handed to the catalog through <see cref="RefusingModelIds"/>.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, byte> _regionGated = new(StringComparer.OrdinalIgnoreCase);
+
+    public IReadOnlyCollection<string> RefusingModelIds => [.. _regionGated.Keys];
 
     private IOpenRouterApi CreateApi(string clientName = HttpClientName) =>
         RestService.ForGenerated<IOpenRouterApi>(httpClientFactory.CreateClient(clientName), OpenRouterJsonContext.Default);
@@ -124,6 +133,11 @@ public partial class RefitChatModelClient(
                 }
 
                 var inBand = OpenRouterFailureClassifier.Classify(error.Message, error.Metadata);
+                if (inBand.Kind == OpenRouterFailureKind.RegionGate)
+                {
+                    return await ExcludeRegionGatedAsync(inBand, request.ModelChain, cancellationToken).ConfigureAwait(false);
+                }
+
                 return ToModelFailure(inBand, request.ModelChain)
                        ?? Error.Unexpected(ChatErrorCodes.RequestFailed,
                            "The AI provider rejected the request. Please try again in a moment.");
@@ -165,6 +179,11 @@ public partial class RefitChatModelClient(
                 // The status code alone cannot tell a refused request or our own exhausted allowance from
                 // one model's trouble; the body can. See OpenRouterFailureClassifier.
                 var failure = OpenRouterFailureClassifier.Classify(ex.Content);
+                if (failure.Kind == OpenRouterFailureKind.RegionGate)
+                {
+                    return await ExcludeRegionGatedAsync(failure, request.ModelChain, cancellationToken).ConfigureAwait(false);
+                }
+
                 if (ToModelFailure(failure, request.ModelChain) is { } modelFailure)
                 {
                     return modelFailure;
@@ -223,8 +242,7 @@ public partial class RefitChatModelClient(
         string modelId,
         CancellationToken cancellationToken = default)
     {
-        var slash = modelId.IndexOf('/', StringComparison.Ordinal);
-        if (slash <= 0 || slash == modelId.Length - 1)
+        if (!TrySplitModelId(modelId, out var author, out var slug))
         {
             // The endpoints route needs an author and a slug; an id without both cannot be looked up.
             return Error.Validation("ai.model_health_unavailable", $"'{modelId}' is not an author/slug model id.");
@@ -233,7 +251,7 @@ public partial class RefitChatModelClient(
         try
         {
             var response = await CreateApi(HealthHttpClientName)
-                .ReadModelEndpointsAsync(modelId[..slash], modelId[(slash + 1)..], cancellationToken)
+                .ReadModelEndpointsAsync(author, slug, cancellationToken)
                 .ConfigureAwait(false);
 
             // The best endpoint, because the provider routes to whichever serves: one healthy endpoint is
@@ -260,6 +278,111 @@ public partial class RefitChatModelClient(
             return Error.Unexpected("ai.model_health_unavailable",
                 $"Could not reach the AI provider to read the provider health of {modelId}.");
         }
+    }
+
+    /// <summary>
+    /// Keeps the models behind a region gate out until restart, and reports the request as failed. The
+    /// provider answers with the error of the last model it tried, after failing over through the rest
+    /// — on 2026-12-05 gemma was rate-limited upstream and <c>stealth/tinsel-alpha</c> refused the region
+    /// — so every model of the chain failed, and models not yet asked may well answer. Reported as
+    /// refused, it ended the answer instead, and the gated model kept its place in every chain.
+    ///
+    /// The error names the provider, not the model, and its position says nothing either: a model the
+    /// provider filters out before trying (an agentic-harness gate) leaves no trace in the error. So the
+    /// model is found by its provider: each model of the chain served by that provider alone. A model
+    /// with other providers, or whose endpoints cannot be read, is left alone — keeping a model out
+    /// until restart is too lasting a verdict to pin on a guess.
+    /// </summary>
+    private async Task<Error> ExcludeRegionGatedAsync(
+        OpenRouterFailure failure,
+        IReadOnlyList<string> chain,
+        CancellationToken cancellationToken)
+    {
+        var gated = failure.NamedModelId is { } named && chain.Contains(named, StringComparer.OrdinalIgnoreCase)
+            ? [named]
+            : await FindModelsServedOnlyByAsync(failure.ProviderName, chain, cancellationToken).ConfigureAwait(false);
+
+        foreach (var modelId in gated)
+        {
+            if (_regionGated.TryAdd(modelId, 0))
+            {
+                LogModelRegionGated(logger, modelId, failure.ProviderName ?? "(unnamed)");
+            }
+        }
+
+        if (gated.Count == 0)
+        {
+            LogRegionGateUntraced(logger, failure.ProviderName ?? "(unnamed)", string.Join(", ", chain));
+        }
+
+        return Error.Unexpected(ChatErrorCodes.RequestFailed, "The AI provider could not answer that right now.");
+    }
+
+    /// <summary>The models of the chain every endpoint of which is the named provider's. Reads cost no chat request.</summary>
+    private async Task<IReadOnlyList<string>> FindModelsServedOnlyByAsync(
+        string? providerName,
+        IReadOnlyList<string> chain,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(providerName))
+        {
+            return [];
+        }
+
+        var found = new List<string>();
+        foreach (var modelId in chain.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var providers = await ReadEndpointProvidersAsync(modelId, cancellationToken).ConfigureAwait(false);
+            if (providers is { Count: > 0 }
+                && providers.All(provider => string.Equals(provider, providerName, StringComparison.OrdinalIgnoreCase)))
+            {
+                found.Add(modelId);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The provider of each of a model's endpoints, or null when they cannot be read.</summary>
+    private async Task<IReadOnlyList<string?>?> ReadEndpointProvidersAsync(string modelId, CancellationToken cancellationToken)
+    {
+        if (!TrySplitModelId(modelId, out var author, out var slug))
+        {
+            return null;
+        }
+
+        try
+        {
+            var response = await CreateApi(HealthHttpClientName)
+                .ReadModelEndpointsAsync(author, slug, cancellationToken)
+                .ConfigureAwait(false);
+
+            return response.Data?.Endpoints?.Select(endpoint => endpoint.ProviderName).ToList();
+        }
+        catch (ApiException ex)
+        {
+            LogHealthFailed(logger, modelId, (int)ex.StatusCode, Describe(ex));
+            return null;
+        }
+        catch (ApiRequestException ex)
+        {
+            LogHealthFailed(logger, modelId, 0, ex.InnerException?.Message ?? ex.Message);
+            return null;
+        }
+    }
+
+    private static bool TrySplitModelId(string modelId, out string author, out string slug)
+    {
+        var slash = modelId.IndexOf('/', StringComparison.Ordinal);
+        if (slash <= 0 || slash == modelId.Length - 1)
+        {
+            author = slug = string.Empty;
+            return false;
+        }
+
+        author = modelId[..slash];
+        slug = modelId[(slash + 1)..];
+        return true;
     }
 
     /// <summary>
@@ -522,6 +645,14 @@ public partial class RefitChatModelClient(
     [LoggerMessage(LogLevel.Information,
         "AI provider reported {Kind} without naming the head of the chain (it named {Model}); treating it as a failed request.")]
     static partial void LogModelFailureNotAtHead(ILogger logger, string model, string kind);
+
+    [LoggerMessage(LogLevel.Warning,
+        "AI model {ModelId} is not available in this bot's region (provider {Provider}) and is excluded until restart. Add it to AI:OpenRouter:BlockedModelIds to keep it out for good.")]
+    static partial void LogModelRegionGated(ILogger logger, string modelId, string provider);
+
+    [LoggerMessage(LogLevel.Warning,
+        "AI provider {Provider} does not serve this bot's region, but no model of the chain [{Chain}] is served by it alone; treating it as a failed request.")]
+    static partial void LogRegionGateUntraced(ILogger logger, string provider, string chain);
 
     [LoggerMessage(LogLevel.Debug, "Read provider health of AI model {Model}: {UptimePercent}% uptime over the last day.")]
     static partial void LogHealthRead(ILogger logger, string model, double? uptimePercent);

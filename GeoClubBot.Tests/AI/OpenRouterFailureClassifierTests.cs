@@ -18,6 +18,26 @@ public sealed class OpenRouterFailureClassifierTests
         {"error": {"message": "Provider returned error", "code": 429, "metadata": {"raw": "google/gemma-4-31b-it:free is temporarily rate-limited upstream. Please retry shortly, or add your own key to accumulate your rate limits: https://openrouter.ai/settings/integrations", "provider_name": "Google AI Studio", "is_byok": false, "provider_error_code": "429", "limit_source": "upstream_provider_shared_pool"}}, "user_id": "user_x"}
         """;
 
+    /// <summary>
+    /// Production, 2026-12-05 (#557): gemma rate-limited upstream, then stealth/tinsel-alpha refusing the
+    /// bot's region. The error is the last model's; the earlier one only sits in <c>previous_errors</c>.
+    /// </summary>
+    internal const string RegionGatedStealth = """
+        {"error":{"message":"Provider returned error","code":403,"metadata":{"raw":"This model is not available in your region.","provider_name":"Stealth","is_byok":false,"previous_errors":[{"code":429,"message":"Provider returned error","provider_name":"Google AI Studio","raw":"google/gemma-4-31b-it:free is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok"}]}},"user_id":"user_x"}
+        """;
+
+    [Fact]
+    public void Classify_RecognisesARegionGate_AndTheProviderBehindIt()
+    {
+        var failure = OpenRouterFailureClassifier.Classify(RegionGatedStealth);
+
+        failure.Kind.Should().Be(OpenRouterFailureKind.RegionGate);
+        failure.ProviderName.Should().Be("Stealth");
+        failure.NamedModelId.Should().BeNull("the provider's text names no model");
+        OpenRouterFailureClassifier.IsUpstreamRateLimit(RegionGatedStealth)
+            .Should().BeFalse("the upstream limit was an earlier model's, and our window is no reason to wait");
+    }
+
     [Fact]
     public void Classify_RecognisesAModelReservedForAgenticHarnesses_AndTheModelItNames()
     {

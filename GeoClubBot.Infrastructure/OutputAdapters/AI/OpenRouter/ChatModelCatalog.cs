@@ -255,7 +255,7 @@ public partial class ChatModelCatalog(
             roster.Models.Count(model => model.SupportsImageInput),
             roster.RefreshedAtUtc,
             roster.Source,
-            [.. _learnedUnfit.Keys.Order(StringComparer.OrdinalIgnoreCase)]);
+            [.. _learnedUnfit.Keys.Union(client.RefusingModelIds, StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)]);
     }
 
     private ChatModelSelectionOptions BuildSelectionOptions()
@@ -269,6 +269,8 @@ public partial class ChatModelCatalog(
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         blocked.UnionWith(_learnedUnfit.Keys);
+        // Models the client learned refuse this bot's region: as lasting as an unfit answer.
+        blocked.UnionWith(client.RefusingModelIds);
 
         return new ChatModelSelectionOptions
         {
