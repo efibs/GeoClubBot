@@ -138,6 +138,18 @@ public sealed class ChatModelCatalogTests
     }
 
     [Fact]
+    public async Task ReadChain_LeavesOutModelsTheClientLearnedRefuseThisBotsRegion()
+    {
+        // #557: stealth/tinsel-alpha answers this bot's region with 403 on every request.
+        var (catalog, client, _) = CreateCatalog();
+        await RefreshWithAsync(catalog, client, [Model("stealth/tinsel-alpha", contextLength: 1_048_576), Model("real/model")]);
+        client.RefusingModelIds.Returns(["stealth/tinsel-alpha"]);
+
+        (await catalog.ReadChainAsync(new ChatModelRequirements())).Should().NotContain("stealth/tinsel-alpha");
+        catalog.ReadStatus().LearnedUnfitModelIds.Should().Equal("stealth/tinsel-alpha");
+    }
+
+    [Fact]
     public void ReportUnfit_IgnoresTheFallbackRouter()
     {
         // The router is not a model; "excluding" it would only clutter /ai status.

@@ -8,7 +8,6 @@ using System.Text.Json.Serialization;
 using Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using SkiaSharp;
 using UseCases.OutputPorts.AI;
 using Utilities;
 
@@ -55,9 +54,6 @@ public sealed partial class PlantNetPlantIdentifier(
         with(StringComparer.OrdinalIgnoreCase),
         "image/webp", "image/gif", "image/bmp"
     ];
-
-    /// <summary>The quality a converted picture is sent at: what Pl@ntNet recommends.</summary>
-    private const int JpegQuality = 90;
 
     /// <summary>Pictures Pl@ntNet takes per identification.</summary>
     private const int MaxPictures = 5;
@@ -293,33 +289,12 @@ public sealed partial class PlantNetPlantIdentifier(
 
         if (ConvertedContentTypes.Contains(contentType))
         {
-            return ToJpeg(buffer.ToArray()) is { } jpeg
+            return PictureTranscoder.ToJpeg(buffer.ToArray()) is { } jpeg
                 ? new Picture(jpeg, "image/jpeg")
                 : Error.Validation(PlantIdentificationErrorCodes.ImageUnusable, $"The '{contentType}' picture could not be read.");
         }
 
         return new Picture(buffer.ToArray(), contentType == "image/jpg" ? "image/jpeg" : contentType.ToLowerInvariant());
-    }
-
-    /// <summary>The picture as a JPEG, or null when it cannot be read: a WebP, GIF (its first frame) or BMP Discord served.</summary>
-    internal static byte[]? ToJpeg(byte[] picture)
-    {
-        try
-        {
-            using var bitmap = SKBitmap.Decode(picture);
-            if (bitmap is null)
-            {
-                return null;
-            }
-
-            using var image = SKImage.FromBitmap(bitmap);
-            using var encoded = image.Encode(SKEncodedImageFormat.Jpeg, JpegQuality);
-            return encoded?.ToArray();
-        }
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
-        {
-            return null;
-        }
     }
 
     /// <summary>

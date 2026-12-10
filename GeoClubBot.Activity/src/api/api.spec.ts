@@ -48,6 +48,25 @@ describe('api client', () => {
     });
   });
 
+  it('shows the validation errors of a ProblemDetails body that has no detail', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 400,
+        json: async () => ({
+          title: 'One or more validation errors occurred.',
+          errors: { From: ['The From field is required.'], To: ['The To field is required.'] },
+        }),
+      }),
+    );
+
+    await expect(fetchMe()).rejects.toMatchObject({
+      message: 'The From field is required. The To field is required.',
+      status: 400,
+    });
+  });
+
   it('falls back to a generic message when the error body is not ProblemDetails', async () => {
     vi.stubGlobal(
       'fetch',

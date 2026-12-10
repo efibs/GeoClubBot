@@ -157,8 +157,22 @@ public sealed partial class FileSystemImageRelay(
         }
 
         var content = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-        return $"data:{RelayedImageUrl.ContentTypeFor(extension)};base64,{Convert.ToBase64String(content)}";
+        var contentType = RelayedImageUrl.ContentTypeFor(extension);
+
+        // OpenRouter's free embedding model answers a WebP with 422 "input rejected by content safety
+        // screening", and the same picture as a JPEG with its vector (measured 2026-12-10). Every relayed
+        // PlonkIt picture is a WebP, so each was refused on every run. The file on disk stays as it was.
+        if (string.Equals(extension, WebPExtension, StringComparison.OrdinalIgnoreCase)
+            && PictureTranscoder.ToJpeg(content) is { } jpeg)
+        {
+            content = jpeg;
+            contentType = "image/jpeg";
+        }
+
+        return $"data:{contentType};base64,{Convert.ToBase64String(content)}";
     }
+
+    private const string WebPExtension = ".webp";
 
     public async Task<ImageRelayReachability> CheckPublicReachabilityAsync(CancellationToken cancellationToken = default)
     {

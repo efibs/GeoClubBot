@@ -572,6 +572,86 @@ public sealed class QdrantKnowledgeIndex(QdrantClient client, IKnowledgeCollecti
             .ThenBy(source => source.SourceKey, StringComparer.Ordinal)];
     }
 
+    public async Task<IReadOnlyList<IndexedPicture>> ReadPicturesMissingVectorsAsync(
+        string sourceType,
+        string sourceKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await CollectionExistsAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return [];
+        }
+
+        // As ReadSourcesMissingImageVectorsAsync: no image vector is exactly "this picture never made it in".
+        var filter = BuildFilter(country: null, sourceType, ingestRun: null, sourceKey, KnowledgeChunkKind.Image)!;
+        filter.MustNot.Add(new Condition { HasVector = new HasVectorCondition { HasVector = ImageVectorName } });
+
+        var payloadSelector = new WithPayloadSelector
+        {
+            Include = new PayloadIncludeSelector { Fields = { "imageUrl" } }
+        };
+
+        var pictures = new List<IndexedPicture>();
+        var offset = default(PointId);
+        do
+        {
+            var page = await client.ScrollAsync(
+                collectionName: ActiveCollection,
+                filter: filter,
+                limit: ScrollPageSize,
+                payloadSelector: payloadSelector,
+                vectorsSelector: false,
+                offset: offset,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+
+            foreach (var point in page.Result)
+            {
+                var imageUrl = ReadString(point.Payload, "imageUrl");
+                if (Guid.TryParse(point.Id?.Uuid, out var id) && imageUrl.Length > 0)
+                {
+                    pictures.Add(new IndexedPicture(id, imageUrl));
+                }
+            }
+
+            offset = page.NextPageOffset;
+        }
+        while (offset is not null);
+
+        return pictures;
+    }
+
+    public async Task WriteImageVectorsAsync(IReadOnlyList<PictureVector> vectors, CancellationToken cancellationToken = default)
+    {
+        if (vectors.Count == 0)
+        {
+            return;
+        }
+
+        // Only points still there, as in WriteCaptionsAsync: Qdrant refuses a vector for an id it does not hold.
+        var existing = (await client.RetrieveAsync(
+                ActiveCollection,
+                [.. vectors.Select(vector => new PointId { Uuid = vector.Id.ToString() })],
+                withPayload: false,
+                withVectors: false,
+                cancellationToken: cancellationToken).ConfigureAwait(false))
+            .Select(point => Guid.TryParse(point.Id?.Uuid, out var id) ? id : Guid.Empty)
+            .ToHashSet();
+
+        var updates = vectors
+            .Where(vector => existing.Contains(vector.Id))
+            .Select(vector => new PointVectors
+            {
+                Id = new PointId { Uuid = vector.Id.ToString() },
+                Vectors = new Dictionary<string, float[]> { [ImageVectorName] = vector.Vector.ToArray() }
+            })
+            .ToList();
+
+        if (updates.Count > 0)
+        {
+            await client.UpdateVectorsAsync(ActiveCollection, updates, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     public async Task<IReadOnlyList<KnowledgeHit>> ReadPicturesWantingCaptionAsync(
         int version,
         int limit,

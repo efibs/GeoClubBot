@@ -18,6 +18,12 @@ public interface IChatModelClient
     /// model whether or not anything behind it is answering, and this is where that shows.
     /// </summary>
     Task<Result<ChatModelHealth>> ReadModelHealthAsync(string modelId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Models the provider has said will never serve this bot — not offered in the region it runs in —
+    /// learned from failed requests and kept until restart. The catalog leaves them out of every chain.
+    /// </summary>
+    IReadOnlyCollection<string> RefusingModelIds => [];
 }
 
 /// <param name="UptimeLastDayPercent">

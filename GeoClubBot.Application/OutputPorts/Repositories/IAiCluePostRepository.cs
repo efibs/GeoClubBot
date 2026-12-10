@@ -4,7 +4,7 @@ namespace UseCases.OutputPorts.Repositories;
 
 public interface IAiCluePostRepository
 {
-    /// <summary>The chunks posted as a clue of the day since <paramref name="sinceUtc"/>, which are not posted again yet.</summary>
+    /// <summary>The chunks posted as a clue of the day, or turned down by its check, since <paramref name="sinceUtc"/>: not drawn again yet.</summary>
     Task<HashSet<Guid>> ReadChunkIdsPostedSinceAsync(DateTimeOffset sinceUtc, CancellationToken cancellationToken = default);
 
     void Add(AiCluePost post);

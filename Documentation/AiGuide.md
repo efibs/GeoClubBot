@@ -183,6 +183,9 @@ worth knowing:
 | `AI:ClueOfTheDay:ExcludeMainGuideClues` | true | Leave out clues PlonkIt has a tip like |
 | `AI:ClueOfTheDay:Draws` | 8 | Clues drawn per post to choose from |
 | `AI:ClueOfTheDay:Heading` | `🧭 **Clue of the day** — from *{{guide}}*` | What the post opens with |
+| `AI:ClueOfTheDay:Check:Enabled` | true | A free vision model looks at each candidate first: turns down pictures that are no clue, writes an explanation for one that is (#555) |
+| `AI:ClueOfTheDay:Check:MaxCandidates` | 5 | Candidates looked at per post, one request each from the day's whole allowance; all turned down → nothing posted |
+| `AI:ClueOfTheDay:Check:TimeoutSeconds` / `Reasoning` / `MaxReplyTokens` | 90 / `low` / 8000 | As for the quiz's ratings |
 | `AI:Quiz:Enabled` | true | `/ai quiz`: a rated guide picture with four answers; everyone guesses once and scores points |
 | `AI:Quiz:Draws` | 24 | Pictures drawn from the index when no rated one fits, to rate some on the spot |
 | `AI:Quiz:OnlyInAllowedChannels` | true | Keep the quiz to `AI:AllowedChannelIds` when that list is set |
@@ -345,7 +348,7 @@ a Cyrillic place name or a Greek sign is untouched: those are words of their own
 without spaces (Chinese, Japanese, Korean, Thai, Lao, Khmer, Burmese) never count, since "JR東日本" runs
 Latin letters into them as a matter of course.
 
-Two failures look like a refused request or our own rate limit, but belong to one model. The response
+Three failures look like a refused request or our own rate limit, but belong to one model. The response
 body tells them apart (`OpenRouterFailureClassifier`):
 - **403 "only available on agentic harnesses".** OpenRouter reserves some free models (the Inkling
   models, October 2026) for coding agents. When the error names the chain's first model, that model is
@@ -355,6 +358,15 @@ body tells them apart (`OpenRouterFailureClassifier`):
   "rate-limited upstream"). The pool is shared by every free user; this is not our key's allowance.
   Only the first model is demoted, the retry goes to other models, and the resilience pipeline does not
   wait out the window for it.
+- **403 "This model is not available in your region"** (#557). `stealth/tinsel-alpha`, a free model of
+  unstated size, refused the bot's host on every request in December 2026. OpenRouter fails over to the
+  models after it, so the 403 is the *last* model's error — the earlier ones sit in `previous_errors`,
+  and a model filtered out before trying (an agentic-harness gate) leaves no entry at all, so neither
+  the text nor the position names the model. The error names its provider (`metadata.provider_name`),
+  so the client reads each chain model's public endpoints and keeps out, until restart, every model
+  served by that provider alone (logged at Warning). The request counts as a failed chain
+  (`ai.chat_request_failed`), and untried models are asked. Read as a refused request it ended the
+  answer instead.
 
 A third belongs to one model and looks like nothing at all: **a completion that opens and never ends**
 (`ai.model_timed_out`). OpenRouter answers a chat request at once — status and headers — and keeps the
@@ -1013,7 +1025,25 @@ guide's title, the guide's own words of the picture (cut at a sentence past 900 
 as **[1]**, uploaded from the relay exactly as an answer's pictures are, and the guide cited beneath. The
 posting goes through `IAiChannelPublisher` → `DiscordAiChannelPublisher`, which reuses the gateway's
 answer-posting code without a message to reply to. The post is recorded whether or not the message went
-out, so a failed post does not make the same clue the next day's. Costs no AI request.
+out, so a failed post does not make the same clue the next day's.
+
+**The vision check (#555).** Drawn by their words alone, the posts showed whatever picture came with them:
+a bar-chart icon, an orange triangle, an arrow, a difficulty badge, a heat map of where a roof ornament is
+found with no roof in sight; and the guide's words copied as they stood rested on what only the guide
+held ("double the size of a normal one", a village described without its name, which only the heading
+gave). With `Check:Enabled`, `ClueOfTheDayCheck` shows a free vision model each candidate in turn, at most
+`Check:MaxCandidates` — the picture (inline from the relay), the country, the guide's headings and words
+(prompt and checks in `ClueOfTheDayCheckPrompt`, pure). It answers whether the picture shows the clue as a
+player would see it (not an icon, shape, badge, chart, map alone, title card or text) and whether a clue
+that stands alone can be told, and for one that passes writes one to three sentences: what to look for,
+and where. The first approved is posted with that explanation first and the guide's words beneath as a
+quote (`> *The guide:*`), the model named in the "via" line. Those turned down are recorded in
+`AiCluePosts` with `RejectedReason` and no message, so they are not looked at again within `NoRepeatDays`.
+Each look claims one request from the day's whole allowance before it is made. When no look can be had
+— no free vision model (the request is given back), the allowance spent, the provider rate-limiting, or
+requests that fail — the first candidate not turned down is posted **unchecked**, as before the check (the
+user's choice); when every candidate looked at was turned down, nothing is posted that day
+(`ai.clue_of_the_day_all_rejected`), and `/ai clue-now` draws again.
 
 Off by default: a channel has to be chosen first (`Enabled` with no `TextChannelId` fails start-up
 validation). The schedule key must be present even while the feature is off, as every job's must.
@@ -1641,13 +1671,19 @@ rather than stored: Discord will not render one either. Only formats *known* to 
 away (`.svg`, `.svgz`, `.avif`, `.bmp`, `.ico`, `.tif`, `.heic`, `.pdf`); an extensionless URL is
 still tried, because plenty of hosts serve ordinary JPEGs from one.
 
+A relayed **WebP** is sent as a JPEG (`FileSystemImageRelay.ReadAsDataUrlAsync`; the stored file and its
+URL stay WebP). `nvidia/nemotron-3.5-embed-8b:free` answers a WebP with 422 "input rejected by content
+safety screening" and the same picture as a JPEG with its vector (measured 2026-12-10). Every relayed
+PlonkIt picture is a WebP, so before this each was refused on every run: the refusals took about 800 of
+the day's requests for five days, and 58 PlonkIt guides were re-indexed every night.
+
 The rest are embedded in groups, and a group's failure is judged by its cause:
 
 | What happened | What ingestion does |
 |---|---|
 | The provider rejected the group and named the image at fault | Drops that image and re-sends the rest in one more request |
 | The provider rejected the group without naming anything | Halves it until the image at fault is found; indexes the rest, and that image without its picture |
-| More than three images rejected in one source | Stops narrowing — that reads as the provider refusing images in general — and comes back for them next run |
+| More than three images rejected in one source | Stops narrowing — that reads as the provider refusing images in general — and indexes the rest without their pictures until the source is next due by its schedule (a refusal recurs, so coming back at once only repeated it every run) |
 | The provider failed, timed out, or the allowance ran out | Keeps what succeeded and comes back for the rest next run |
 | Still rate-limited after waiting | Keeps what succeeded, comes back for the rest, and ends the run |
 
@@ -1663,6 +1699,11 @@ re-indexes everything into a new collection, so an outage is met by changing
 `AI:OpenRouter:EmbeddingModelId` (production moved to the 8B model, 4096 wide, on 2026-11-21).
 
 A source that is "coming back" is due again immediately instead of waiting out `ReingestAfterDays`.
+When its content is unchanged, only the owed pictures are embedded: the index is asked which of its
+image chunks have no image vector (`ReadPicturesMissingVectorsAsync`), and the vectors are written onto
+those points (`WriteImageVectorsAsync`). The text is not embedded again, which for a guide of 467
+chunks saves fifteen requests. A picture refused for good earlier is among them and is refused again,
+at a request or two.
 
 Sources indexed before this behaviour existed may have lost their images for good: a failed batch
 used to leave the source recorded as fully indexed, and unchanged content is never embedded again.
@@ -1673,7 +1714,7 @@ Recover them once with:
 ```
 
 It asks the index which image chunks have no image vector, queues their sources, and lets the normal
-runs re-embed them.
+runs embed their pictures.
 
 ---
 
@@ -1770,6 +1811,8 @@ runs re-embed them.
 | Run summary: "left for a later run because their site refused requests" | The host rate-limited, refused us with 401/403, or the circuit breaker opened. The sources keep their place for the next run |
 | A slide deck is indexed but has no pictures | Google refused to export it (413), or it is larger than `MaxDeckExportBytes`. Its text is indexed |
 | Log: "AI model … or refused to serve this bot, and is excluded until restart", after a 403 | A free model reserved for agentic harnesses refused the bot. Add it to `AI:OpenRouter:BlockedModelIds` |
+| Log: "AI model … is not available in this bot's region (provider …) and is excluded until restart" | The model's only provider refuses the bot's region. Add it to `AI:OpenRouter:BlockedModelIds` |
+| Log: "AI provider … does not serve this bot's region, but no model of the chain … is served by it alone" | A region refusal whose model could not be found (endpoints unreadable, or shared with other providers). The answer is retried with other models; nothing is excluded |
 | Log: "Read the provider health of N AI model(s) …; below the uptime bar: …" | Informational. The models named are left out of chains until a later refresh finds them healthy |
 | Log: "Could not read the provider health of AI model …" | The endpoints read failed; the model counts as healthy. Harmless unless it happens for every model |
 | Log: "Query planner gave no answer within 20 s …" | The model heading the chain is slow. Prefer a faster model (`PreferredModelPrefixes`) or turn the planner off |

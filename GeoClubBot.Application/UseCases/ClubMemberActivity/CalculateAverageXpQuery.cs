@@ -7,7 +7,8 @@ namespace UseCases.UseCases.ClubMemberActivity;
 
 /// <summary>
 /// Each current member's average rule XP over their last <see cref="HistoryDepth"/> un-excused weekly
-/// intervals. Members with fewer intervals are left out.
+/// intervals of their current membership, the one in which they joined excluded
+/// (<see cref="MembershipHistory"/>). Members with fewer intervals are left out.
 /// </summary>
 public sealed record CalculateAverageXpQuery(Guid ClubId, int HistoryDepth) : IQuery<List<ClubMemberAverageXp>>;
 
@@ -27,9 +28,13 @@ public sealed class CalculateAverageXpHandler(
             .GroupBy(e => e.UserId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
+        // Only the current membership counts: every entry of a user carries the same JoinedAt.
         var entriesByUser = historyEntries
             .GroupBy(e => e.UserId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(e => e.Timestamp).ToList());
+            .ToDictionary(g => g.Key, g => MembershipHistory
+                .SinceJoined(g, e => e.Timestamp, g.First().MemberJoinedAt)
+                .OrderByDescending(e => e.Timestamp)
+                .ToList());
 
         var results = new List<ClubMemberAverageXp>();
 

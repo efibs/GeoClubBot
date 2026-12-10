@@ -310,6 +310,47 @@ public sealed class QdrantKnowledgeIndexIntegrationTests(QdrantFixture fixture)
     }
 
     [Fact]
+    public async Task WriteImageVectors_FillsInOneDocumentsMissingPictures_AndLeavesTheRestAlone()
+    {
+        // A source owed only its pictures gets them without its text being written again (no new run,
+        // so no sweep), and an id no longer in the index is skipped rather than refused.
+        var index = await CreateIndexAsync();
+
+        var embedded = Chunk("embedded", KnowledgeChunkKind.Image, imageUrl: "https://relay/ok.png", sourceKey: "kenya");
+        var lost = Chunk("lost", KnowledgeChunkKind.Image, imageUrl: "https://relay/lost.png", sourceKey: "kenya");
+        var elsewhere = Chunk("elsewhere", KnowledgeChunkKind.Image, imageUrl: "https://relay/other.png", sourceKey: "tunisia");
+
+        await index.UpsertAsync(
+        [
+            new KnowledgePoint(Chunk("prose", KnowledgeChunkKind.Text, sourceKey: "kenya"), Axis(0)),
+            new KnowledgePoint(embedded, Axis(1), Axis(2)),
+            new KnowledgePoint(lost, Axis(3)),
+            new KnowledgePoint(elsewhere, Axis(4))
+        ], "run-1");
+
+        var missing = await index.ReadPicturesMissingVectorsAsync("plonkit", "kenya");
+
+        missing.Should().Equal(new IndexedPicture(lost.PointId, "https://relay/lost.png"));
+
+        await index.WriteImageVectorsAsync(
+        [
+            new PictureVector(lost.PointId, Axis(7)),
+            new PictureVector(Guid.NewGuid(), Axis(8))
+        ]);
+
+        (await index.ReadPicturesMissingVectorsAsync("plonkit", "kenya")).Should().BeEmpty();
+
+        var byPixels = await index.SearchAsync(new KnowledgeQuery { ImageVector = Axis(7), Limit = 1 });
+        byPixels.Should().ContainSingle().Which.Id.Should().Be(lost.PointId);
+
+        var byText = await index.SearchAsync(new KnowledgeQuery { TextVector = Axis(3), Limit = 1 });
+        byText.Should().ContainSingle().Which.Id.Should().Be(lost.PointId, "the text vector is untouched");
+
+        (await index.SweepAsync("plonkit", "kenya", "run-1")).Should().Be(0, "the point still belongs to its run");
+        (await index.CountAsync()).Should().Be(4, "a vector for an unknown id creates nothing");
+    }
+
+    [Fact]
     public async Task ReadPicturesWantingCaption_FindsBareHeadedPictures_WithoutADescriptionOfTheCurrentVersion()
     {
         // The flag is written with the point; the version decides whether an older description still counts.

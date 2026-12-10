@@ -52,7 +52,7 @@ jobs:
 
       - name: Coverage report
         if: always()
-        uses: danielpalme/ReportGenerator-GitHub-Action@70c37c4d588cff5bf9cf190830c6f01dfcfb884b # 5.6.1
+        uses: danielpalme/ReportGenerator-GitHub-Action@bda4c92e3cde8c572c3ab830ed5caf08ed157460 # 5.6.2
         with:
           reports: ./TestResults/unit/**/coverage.cobertura.xml
           targetdir: ./TestResults/unit/coveragereport
@@ -108,7 +108,7 @@ jobs:
 
       - name: Coverage report
         if: always()
-        uses: danielpalme/ReportGenerator-GitHub-Action@70c37c4d588cff5bf9cf190830c6f01dfcfb884b # 5.6.1
+        uses: danielpalme/ReportGenerator-GitHub-Action@bda4c92e3cde8c572c3ab830ed5caf08ed157460 # 5.6.2
         with:
           reports: ./TestResults/integration/**/coverage.cobertura.xml
           targetdir: ./TestResults/integration/coveragereport
@@ -130,7 +130,10 @@ jobs:
   # and Playwright E2E (the config bypasses the Discord SDK and mocks the API per-test).
   frontend-tests:
     name: Frontend tests (Vitest + Playwright)
-    runs-on: ubuntu-latest
+    # Pinned: on ubuntu-latest's 26.04 image `playwright install --with-deps` asks apt for font
+    # packages 26.04 no longer has (fonts-wqy-zenhei, fonts-freefont-ttf, …) and the job fails.
+    # Move back to ubuntu-latest once Playwright supports 26.04.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: GeoClubBot.Activity
@@ -138,7 +141,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm

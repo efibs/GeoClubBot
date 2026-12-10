@@ -128,20 +128,18 @@ public sealed class ClubMemberActivityUseCaseIntegrationTests(PostgresFixture fi
     {
         var mainClubId = Guid.NewGuid();
 
-        // Five members, one history snapshot each → each member's average equals its single XP
-        // value (order-independent, unlike the multi-entry case). Seeded unsorted on purpose so
-        // the handler's Order() is what produces the ascending [20, 30, 40, 50, 200] sequence.
-        var memberXps = new[] { 50, 20, 200, 40, 30 };
+        // Five members, two snapshots each → each member's average is its single weekly gain.
+        // Seeded unsorted on purpose so the handler's Order() is what produces the ascending
+        // [20, 30, 40, 50, 200] sequence.
+        var memberGains = new[] { 50, 20, 200, 40, 30 };
         await using (var seed = fixture.CreateDbContext())
         {
             seed.Add(Club.Create(mainClubId, "Main", 1));
-            foreach (var xp in memberXps)
+            foreach (var gain in memberGains)
             {
-                var userId = NewUserId();
-                var user = GeoGuessrUser.Create(userId, NewNickname());
-                seed.Add(user);
-                seed.Add(ClubMember.Create(user, mainClubId, xp, joinedAt: DateTimeOffset.UtcNow.AddMonths(-3)));
-                seed.Add(ClubMemberHistoryEntry.Create(userId, mainClubId, xp, DateTimeOffset.UtcNow.AddDays(-5)));
+                var userId = AddMember(seed, mainClubId, latestXp: 1000 + gain);
+                seed.Add(ClubMemberHistoryEntry.Create(userId, mainClubId, 1000, DateTimeOffset.UtcNow.AddDays(-12)));
+                seed.Add(ClubMemberHistoryEntry.Create(userId, mainClubId, 1000 + gain, DateTimeOffset.UtcNow.AddDays(-5)));
             }
             await seed.SaveChangesAsync();
         }
@@ -170,22 +168,35 @@ public sealed class ClubMemberActivityUseCaseIntegrationTests(PostgresFixture fi
         {
             seed.Add(Club.Create(mainClubId, "Main", 1));
 
-            // Member A: snapshots 100 → 120 → 150 over time ⇒ gains 100, 20, 30 ⇒ average 50.
-            // Seeded newest-first so the result is only correct if the handler orders by timestamp
-            // rather than storage order. (avg 50 ≠ min-of-gains 20, which also kills Average→Min.)
+            // Member A: snapshots 100 → 120 → 150 over time ⇒ gains 20, 30 ⇒ average 25.
+            // Seeded out of order so the result is only correct if the handler orders by timestamp
+            // rather than storage order.
             var memberA = AddMember(seed, mainClubId, latestXp: 150);
             seed.Add(ClubMemberHistoryEntry.Create(memberA, mainClubId, xp: 150, now.AddDays(-10)));
             seed.Add(ClubMemberHistoryEntry.Create(memberA, mainClubId, xp: 100, now.AddDays(-30)));
             seed.Add(ClubMemberHistoryEntry.Create(memberA, mainClubId, xp: 120, now.AddDays(-20)));
 
-            // Member B: 200 → 260 ⇒ gains 200, 60 ⇒ average 130.
+            // Member B: 200 → 260 ⇒ gain 60.
             var memberB = AddMember(seed, mainClubId, latestXp: 260);
             seed.Add(ClubMemberHistoryEntry.Create(memberB, mainClubId, xp: 260, now.AddDays(-5)));
             seed.Add(ClubMemberHistoryEntry.Create(memberB, mainClubId, xp: 200, now.AddDays(-15)));
 
-            // Member C: a single snapshot ⇒ average 90.
+            // Member C: a single snapshot, the week they joined in ⇒ no gain yet, left out.
             var memberC = AddMember(seed, mainClubId, latestXp: 90);
             seed.Add(ClubMemberHistoryEntry.Create(memberC, mainClubId, xp: 90, now.AddDays(-8)));
+
+            // Member D left the club: their snapshots stay, but they are no member any more.
+            var memberD = AddMember(seed, clubId: null, latestXp: 0);
+            seed.Add(ClubMemberHistoryEntry.Create(memberD, mainClubId, xp: 0, now.AddDays(-20)));
+            seed.Add(ClubMemberHistoryEntry.Create(memberD, mainClubId, xp: 1000, now.AddDays(-10)));
+
+            // Member E rejoined 25 days ago (#554): only 0 → 40 → 100 counts ⇒ gains 40, 60 ⇒ 50.
+            var memberE = AddMember(seed, mainClubId, latestXp: 100, joinedAt: now.AddDays(-25));
+            seed.Add(ClubMemberHistoryEntry.Create(memberE, mainClubId, xp: 500, now.AddDays(-200)));
+            seed.Add(ClubMemberHistoryEntry.Create(memberE, mainClubId, xp: 900, now.AddDays(-193)));
+            seed.Add(ClubMemberHistoryEntry.Create(memberE, mainClubId, xp: 0, now.AddDays(-21)));
+            seed.Add(ClubMemberHistoryEntry.Create(memberE, mainClubId, xp: 40, now.AddDays(-14)));
+            seed.Add(ClubMemberHistoryEntry.Create(memberE, mainClubId, xp: 100, now.AddDays(-7)));
 
             await seed.SaveChangesAsync();
         }
@@ -193,22 +204,22 @@ public sealed class ClubMemberActivityUseCaseIntegrationTests(PostgresFixture fi
         using var host = CreateHost(mainClubId);
         var stats = await host.SendAsync(new ClubStatisticsQuery());
 
-        // Per-member averages sorted: [50, 90, 130]. These hold only when each member's snapshots
-        // are summed in chronological order.
+        // Per-member averages sorted: [25, 50, 60]. These hold only when each member's snapshots
+        // are taken in chronological order and only within their current membership.
         stats.Should().NotBeNull();
-        stats!.MinAveragePoints.Should().Be(50);
-        stats.MedianAveragePoints.Should().Be(90);
-        stats.MaxAveragePoints.Should().Be(130);
-        stats.AverageAveragePoints.Should().Be(90);                      // (50 + 90 + 130) / 3
+        stats!.MinAveragePoints.Should().Be(25);
+        stats.MedianAveragePoints.Should().Be(50);
+        stats.MaxAveragePoints.Should().Be(60);
+        stats.AverageAveragePoints.Should().Be(45);                      // (25 + 50 + 60) / 3
     }
 
     /// <summary>Seeds a club member (with a linked user) and returns its user id.</summary>
-    private static string AddMember(GeoClubBotDbContext seed, Guid clubId, int latestXp)
+    private static string AddMember(GeoClubBotDbContext seed, Guid? clubId, int latestXp, DateTimeOffset? joinedAt = null)
     {
         var userId = NewUserId();
         var user = GeoGuessrUser.Create(userId, NewNickname());
         seed.Add(user);
-        seed.Add(ClubMember.Create(user, clubId, xp: latestXp, joinedAt: DateTimeOffset.UtcNow.AddMonths(-3)));
+        seed.Add(ClubMember.Create(user, clubId, xp: latestXp, joinedAt: joinedAt ?? DateTimeOffset.UtcNow.AddMonths(-3)));
         return userId;
     }
 

@@ -19,6 +19,7 @@ using Qdrant.Client;
 using UseCases.OutputPorts.AI;
 using UseCases.OutputPorts.AI.Ingestion;
 using UseCases.OutputPorts.Discord;
+using UseCases.UseCases.AI.ClueOfTheDay;
 using UseCases.UseCases.AI.Conversations;
 using UseCases.UseCases.AI.Quiz;
 using UseCases.UseCases.AI.Retrieval;
@@ -348,5 +349,8 @@ public static class AiServices
         // clues drawn at random for those that name nothing to look for.
         services.AddSingleton<MainGuideOverlap>();
         services.AddSingleton<ClueSampler>();
+
+        // The clue of the day's look at each candidate (#555): scoped, as it claims from the allowance.
+        services.AddScoped<ClueOfTheDayCheck>();
     }
 }

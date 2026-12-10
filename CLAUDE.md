@@ -386,7 +386,10 @@ API + Discord (controllers, slash command modules)
   `POST /api/predict` of GeoNN's `play.py` on a GPU machine) reads each round's panorama as the game showed
   it, and its likeliest countries tell the model how plainly the round showed its country, never a source. The **clue of the day** (`AI:ClueOfTheDay`, off until a channel
   is set; `AiClueOfTheDayJob` on `AI:ClueOfTheDaySchedule`/`TimeZone`, `/ai clue-now`) posts one
-  `ClueSampler` draw not posted within `NoRepeatDays` (`AiCluePosts`) as an `AiAnswer`
+  `ClueSampler` draw not posted within `NoRepeatDays` (`AiCluePosts`), the first a free vision model approves
+(`ClueOfTheDayCheck` + `ClueOfTheDayCheckPrompt`, pure, #555: no icon, shape or map alone; it writes an
+explanation posted above the guide's quoted words; rejections recorded with `RejectedReason`; at most
+`Check:MaxCandidates`; posted unchecked when no model or allowance), as an `AiAnswer`
   (`ClueOfTheDayPost`, pure) through `IAiChannelPublisher` → `DiscordAiChannelPublisher`, which reuses
   `AiConversationGateway.PostAsync` without a message to reply to. Weak retrievals (`WeakRetrieval`, pure:
   nothing found, nothing from the one country the question names, nothing cited) are recorded as asked in
@@ -441,7 +444,10 @@ API + Discord (controllers, slash command modules)
   provider uptime (public `/models/{id}/endpoints`, read through the separate `OpenRouterHealth` client
   with no circuit breaker) is below `MinProviderUptimePercent`. `OpenRouterFailureClassifier` reads
   error bodies: a 403 "agentic harness" on the head is `ModelGated` (excluded until restart), an
-  upstream shared-pool 429 is `ModelRateLimited` (head demoted, never waited out). Model citations are
+  upstream shared-pool 429 is `ModelRateLimited` (head demoted, never waited out). A 403 "not available in your
+  region" names only the provider (#557): the client finds the chain model served by that provider alone
+  (public endpoints route), keeps it out until restart (`IChatModelClient.RefusingModelIds`, read by the
+  catalog) and reports `RequestFailed`, so untried models are asked. Model citations are
   rewritten by `CitationResolver` into one `[n]` numbering, pictures included; each cited excerpt's
   pictures are a gallery of their own in `AiAnswerFormatter` (Discord merges embeds sharing a link into
   one of at most four, so galleries are told apart by `?_=n` before the fragment), titled by the

@@ -180,6 +180,7 @@ public partial class ActivityModule
 
             if (result.IsFailure)
             {
+                await RespondAsync(FriendlyMessageFor(result.Error), ephemeral: true).ConfigureAwait(false);
                 return;
             }
 

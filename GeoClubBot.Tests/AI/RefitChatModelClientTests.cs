@@ -406,6 +406,59 @@ public sealed class RefitChatModelClientTests
     }
 
     [Fact]
+    public async Task Complete_ReportsARegionGate_AsAFailedChain_AndKeepsTheModelBehindItOut()
+    {
+        // #557: reported as refused, the answer ended although untried models would have answered, and
+        // the gated model kept its place in every chain. The error names only the provider.
+        var handler = new RoutingHandler(OpenRouterFailureClassifierTests.RegionGatedStealth, HttpStatusCode.Forbidden)
+        {
+            ["/api/v1/models/google/gemma-4-31b-it%3Afree/endpoints"] =
+                """{"data": {"endpoints": [{"provider_name": "Google AI Studio"}]}}""",
+            ["/api/v1/models/stealth/tinsel-alpha/endpoints"] =
+                """{"data": {"endpoints": [{"provider_name": "Stealth"}]}}""",
+            ["/api/v1/models/c/shared/endpoints"] =
+                """{"data": {"endpoints": [{"provider_name": "Stealth"}, {"provider_name": "Other"}]}}"""
+        };
+        var client = CreateClient(handler);
+
+        var result = await client.CompleteAsync(new AiChatRequest(
+            ["google/gemma-4-31b-it:free", "stealth/tinsel-alpha", "c/shared"], [AiChatMessage.User("hi")]));
+
+        result.Error.Code.Should().Be(ChatErrorCodes.RequestFailed, "every model failed, and others may answer");
+        client.RefusingModelIds.Should().Equal(["stealth/tinsel-alpha"],
+            "a model another provider also serves did not necessarily refuse");
+    }
+
+    [Fact]
+    public async Task Complete_ReportsARegionGate_ReportedInBand()
+    {
+        var handler = new RoutingHandler("""
+            {"error": {"code": 403, "message": "Provider returned error", "metadata": {"raw": "This model is not available in your region.", "provider_name": "Stealth"}}}
+            """)
+        {
+            ["/api/v1/models/stealth/tinsel-alpha/endpoints"] = """{"data": {"endpoints": [{"provider_name": "Stealth"}]}}"""
+        };
+        var client = CreateClient(handler);
+
+        var result = await client.CompleteAsync(new AiChatRequest(["stealth/tinsel-alpha", "b/model"], [AiChatMessage.User("hi")]));
+
+        result.Error.Code.Should().Be(ChatErrorCodes.RequestFailed);
+        client.RefusingModelIds.Should().Equal("stealth/tinsel-alpha");
+    }
+
+    [Fact]
+    public async Task Complete_KeepsNoModelOut_WhenTheRegionGateCannotBeTracedToOne()
+    {
+        // Endpoints that cannot be read (404 here) are no evidence: excluding until restart needs proof.
+        var client = CreateClient(new RoutingHandler(OpenRouterFailureClassifierTests.RegionGatedStealth, HttpStatusCode.Forbidden));
+
+        var result = await client.CompleteAsync(new AiChatRequest(["a/model", "b/model"], [AiChatMessage.User("hi")]));
+
+        result.Error.Code.Should().Be(ChatErrorCodes.RequestFailed);
+        client.RefusingModelIds.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Complete_StillReportsAPlainForbidden_AsARefusedRequest()
     {
         var client = CreateClient(new CapturingHandler("""{"error": {"message": "Key limit exceeded", "code": 403}}""", HttpStatusCode.Forbidden));
@@ -668,6 +721,41 @@ public sealed class RefitChatModelClientTests
                 // while building its ApiException instead of surfacing the status code.
                 RequestMessage = request
             };
+        }
+    }
+
+    /// <summary>
+    /// Answers a chat completion with one body and each endpoints route with its own, or 404 when it
+    /// has none — the provider's answer for a model it does not know.
+    /// </summary>
+    private sealed class RoutingHandler(string completionBody, HttpStatusCode completionStatus = HttpStatusCode.OK)
+        : HttpMessageHandler, IEnumerable<KeyValuePair<string, string>>
+    {
+        private readonly Dictionary<string, string> _endpoints = new(StringComparer.Ordinal);
+
+        public string this[string path]
+        {
+            set => _endpoints[path] = value;
+        }
+
+        public IEnumerator<KeyValuePair<string, string>> GetEnumerator() => _endpoints.GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var (status, body) = path.EndsWith("/chat/completions", StringComparison.Ordinal)
+                ? (completionStatus, completionBody)
+                : _endpoints.TryGetValue(path, out var found)
+                    ? (HttpStatusCode.OK, found)
+                    : (HttpStatusCode.NotFound, """{"error":{"message":"Not Found","code":404}}""");
+
+            return Task.FromResult(new HttpResponseMessage(status)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+                RequestMessage = request
+            });
         }
     }
 

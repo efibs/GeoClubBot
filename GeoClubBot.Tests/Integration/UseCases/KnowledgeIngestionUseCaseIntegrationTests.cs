@@ -428,6 +428,68 @@ public sealed class KnowledgeIngestionUseCaseIntegrationTests(PostgresFixture fi
     }
 
     [Fact]
+    public async Task Ingest_EmbedsOnlyThePicturesStillOwed_WhenTheContentIsUnchanged()
+    {
+        // A source owed its pictures used to be written again in full: every chunk's text embedded again,
+        // a request per 32 chunks, before the pictures were even tried. Only the pictures are owed.
+        await ResetSourcesAsync();
+
+        using var host = CreateHost();
+        var key = NewKey();
+        ArrangeCatalog(host, Descriptor(key));
+        await host.SendAsync(new SyncSourceCatalogsCommand());
+
+        var providerDown = true;
+        var index = ArrangeExtraction(
+            host,
+            WhenEmbeddingImages(images => providerDown ? Unavailable("The embedding provider failed (HTTP 502)") : EmbedEverything(images)),
+            Chunk("t", "text only"),
+            Chunk("a", "caption a", imageUrl: "https://i.imgur.com/a.png"),
+            Chunk("b", "caption b, the same picture", imageUrl: "https://i.imgur.com/a.png"),
+            Chunk("c", "caption c", imageUrl: "https://i.imgur.com/c.png"));
+
+        await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
+        (await ReadSourceAsync(key))!.ImagesDeferred.Should().BeTrue();
+
+        // What the index would answer: the three pictures were written without a vector.
+        var owed = LastWrite(index)
+            .Where(point => point.Chunk.ImageUrl is not null)
+            .Select(point => new IndexedPicture(point.Chunk.PointId, point.Chunk.ImageUrl!))
+            .ToList();
+        index.ReadPicturesMissingVectorsAsync("plonkit", key, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<IndexedPicture>>(owed));
+
+        index.ClearReceivedCalls();
+        host.Mock<IEmbedder>().ClearReceivedCalls();
+        providerDown = false;
+
+        var result = await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
+
+        result.Value.Ingested.Should().Be(1);
+        await index.DidNotReceive().UpsertAsync(
+            Arg.Any<IReadOnlyList<KnowledgePoint>>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await index.DidNotReceive().SweepAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+
+        host.Mock<IEmbedder>().ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(IEmbedder.EmbedAsync))
+            .SelectMany(call => (IReadOnlyList<EmbeddingInput>)call.GetArguments()[0]!)
+            .Should().OnlyContain(input => input is ImageEmbeddingInput, "the unchanged text is not embedded again");
+        ImageCalls(host).Should().ContainSingle()
+            .Which.Select(image => image.ImageUrl).Should().BeEquivalentTo("https://i.imgur.com/a.png", "https://i.imgur.com/c.png");
+
+        await index.Received(1).WriteImageVectorsAsync(
+            Arg.Is<IReadOnlyList<PictureVector>>(vectors =>
+                vectors.Select(vector => vector.Id).ToHashSet().SetEquals(owed.Select(picture => picture.Id))),
+            Arg.Any<CancellationToken>());
+
+        var stored = await ReadSourceAsync(key);
+        stored!.ImagesDeferred.Should().BeFalse();
+        stored.ImageCount.Should().Be(2);
+        stored.IsDueForIngest(DateTimeOffset.UtcNow, TimeSpan.FromDays(14)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Ingest_KeepsTheOtherBatches_WhenOneBatchOfImagesFails()
     {
         // Production lost 164 images at once: the first failed batch ended image embedding for the whole
@@ -568,10 +630,12 @@ public sealed class KnowledgeIngestionUseCaseIntegrationTests(PostgresFixture fi
     }
 
     [Fact]
-    public async Task Ingest_StopsNarrowing_WhenTheProviderRejectsImagesInGeneral()
+    public async Task Ingest_StopsNarrowing_AndWaitsForTheSchedule_WhenTheProviderRejectsImagesInGeneral()
     {
         // Every image rejected reads as the provider refusing images, not as sixteen broken pictures.
         // Narrowing that down one request at a time would take thirty-one requests to learn nothing.
+        // Nor does the source come straight back: the refusal recurs, and coming back for it re-indexed
+        // 58 guides on every run for days, about 800 of the day's requests each time.
         await ResetSourcesAsync();
 
         using var host = CreateHost();
@@ -587,8 +651,11 @@ public sealed class KnowledgeIngestionUseCaseIntegrationTests(PostgresFixture fi
         await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
 
         ImageCalls(host).Count.Should().BeLessThan(31);
-        (await ReadSourceAsync(key))!.ImagesDeferred
-            .Should().BeTrue("a refusal of images in general may pass, so the source comes back for them");
+
+        var stored = await ReadSourceAsync(key);
+        stored!.ImagesDeferred.Should().BeFalse("a refusal is the provider's verdict, and it would give it again");
+        stored.IsDueForIngest(DateTimeOffset.UtcNow, TimeSpan.FromDays(14))
+            .Should().BeFalse("the pictures are tried again when the source is next due by its schedule");
     }
 
     [Fact]
@@ -865,31 +932,37 @@ public sealed class KnowledgeIngestionUseCaseIntegrationTests(PostgresFixture fi
         await ResetTodaysBudgetAsync();
 
         // An allowance of one covers the text and leaves nothing for the image.
+        var key = NewKey();
+        var picture = Chunk("a", "caption", imageUrl: "https://i.imgur.com/a.png");
         using (var lean = CreateHost(dailyBudget: 1))
         {
-            ArrangeCatalog(lean, Descriptor(NewKey()));
+            ArrangeCatalog(lean, Descriptor(key));
             await lean.SendAsync(new SyncSourceCatalogsCommand());
-            ArrangeExtraction(lean, Chunk("a", "caption", imageUrl: "https://i.imgur.com/a.png"));
+            ArrangeExtraction(lean, picture);
 
             await lean.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
         }
 
         // A later run with room to spare must pick the source back up, without waiting out the
-        // normal re-ingest interval and without anyone forcing a rebuild.
+        // normal re-ingest interval and without anyone forcing a rebuild — and embed only the picture,
+        // since the text is already in.
         await ResetTodaysBudgetAsync();
 
         using var host = CreateHost(dailyBudget: 100);
-        var index = ArrangeExtraction(host, Chunk("a", "caption", imageUrl: "https://i.imgur.com/a.png"));
+        var index = ArrangeExtraction(host, picture);
+        index.ReadPicturesMissingVectorsAsync("plonkit", key, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<IndexedPicture>>(
+                [new IndexedPicture(PointIdOf(key, picture), picture.ImageUrl!)]));
 
         await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
 
-        var written = index.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == nameof(IKnowledgeIndex.UpsertAsync))
-            .Select(call => (IReadOnlyList<KnowledgePoint>)call.GetArguments()[0]!)
-            .LastOrDefault();
-
-        written.Should().NotBeNull("the source must be re-indexed once the allowance allows its images");
-        written.Should().OnlyContain(point => point.ImageVector != null);
+        await index.Received(1).WriteImageVectorsAsync(
+            Arg.Is<IReadOnlyList<PictureVector>>(vectors =>
+                vectors.Count == 1 && vectors[0].Id == PointIdOf(key, picture)),
+            Arg.Any<CancellationToken>());
+        await index.DidNotReceive().UpsertAsync(
+            Arg.Any<IReadOnlyList<KnowledgePoint>>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        (await ReadSourceAsync(key))!.ImagesDeferred.Should().BeFalse();
     }
 
     [Fact]
@@ -974,10 +1047,21 @@ public sealed class KnowledgeIngestionUseCaseIntegrationTests(PostgresFixture fi
         queued.IsDueForIngest(DateTimeOffset.UtcNow, TimeSpan.FromDays(14)).Should().BeTrue();
         (await ReadSourceAsync(intact))!.ImagesDeferred.Should().BeFalse();
 
-        // And the next run really re-embeds it, rather than finding its content unchanged and moving on.
+        // And the next run really embeds its pictures, rather than finding its content unchanged and moving on.
+        var lost = new IndexedPicture(Guid.NewGuid(), "https://i.imgur.com/lost.png");
+        index.ReadPicturesMissingVectorsAsync("plonkit", damaged, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<IndexedPicture>>([lost]));
+
         var rerun = await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
+
         rerun.Value.Unchanged.Should().Be(0);
-        (await ReadSourceAsync(damaged))!.LastIngestedAtUtc.Should().BeAfter(queued.LastIngestedAtUtc!.Value);
+        await index.Received(1).WriteImageVectorsAsync(
+            Arg.Is<IReadOnlyList<PictureVector>>(vectors => vectors.Count == 1 && vectors[0].Id == lost.Id),
+            Arg.Any<CancellationToken>());
+
+        var backfilled = await ReadSourceAsync(damaged);
+        backfilled!.ImagesDeferred.Should().BeFalse();
+        backfilled.ImageCount.Should().Be(queued.ImageCount + 1);
     }
 
     [Fact]
