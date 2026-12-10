@@ -1,3 +1,4 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.Logging;
 
@@ -13,8 +14,9 @@ public partial class UnhandledExceptionBehavior<TRequest, TResponse>(ILogger<Unh
         {
             return await next(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not ValidationException)
         {
+            // A rejected request is the caller's to report (the Discord module, the HTTP handler), not a fault.
             LogUnhandledException(logger, exception, typeof(TRequest).Name);
             throw;
         }

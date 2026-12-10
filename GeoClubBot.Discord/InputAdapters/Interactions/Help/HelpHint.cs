@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Reflection;
+using Discord.Interactions;
 
 namespace GeoClubBot.Discord.InputAdapters.Interactions.Help;
 
@@ -17,12 +18,30 @@ public static class HelpHint
             if (type.GetCustomAttribute<HelpFeatureAttribute>() is { } declaration
                 && Described.Value.TryGetValue(declaration.Key, out var feature))
             {
-                return $"-# `/help` → {feature.Emoji} {feature.Title} explains these commands.";
+                return Line(feature);
             }
         }
 
         return null;
     }
+
+    /// <summary>The same line for a loaded module, read from its attributes and those of the modules it is nested in.</summary>
+    public static string? For(ModuleInfo? module)
+    {
+        for (var current = module; current is not null; current = current.Parent)
+        {
+            if (current.Attributes.OfType<HelpFeatureAttribute>().FirstOrDefault() is { } declaration
+                && Described.Value.TryGetValue(declaration.Key, out var feature))
+            {
+                return Line(feature);
+            }
+        }
+
+        return null;
+    }
+
+    private static string Line(HelpFeatureAttribute feature) =>
+        $"-# `/help` → {feature.Emoji} {feature.Title} explains these commands.";
 
     private static readonly Lazy<FrozenDictionary<string, HelpFeatureAttribute>> Described = new(() =>
         typeof(HelpHint).Assembly.GetTypes()
