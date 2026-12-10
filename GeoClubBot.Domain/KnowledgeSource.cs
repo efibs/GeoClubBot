@@ -345,6 +345,21 @@ public class KnowledgeSource : BaseEntity
     public bool IsIndexedWith(string? embeddingModel) =>
         embeddingModel is null || string.Equals(EmbeddingModel, embeddingModel, StringComparison.Ordinal);
 
+    /// <summary>
+    /// Records an attempt that found the content unchanged and embedded only the pictures it owed.
+    /// </summary>
+    /// <param name="embeddedImages">Pictures embedded this time, added to those already indexed.</param>
+    /// <param name="imagesStillDeferred">Whether some are still owed for a reason that may pass.</param>
+    public void MarkImagesBackfilled(int embeddedImages, DateTimeOffset nowUtc, bool imagesStillDeferred)
+    {
+        Status = KnowledgeSourceStatus.Ingested;
+        StatusReason = null;
+        ConsecutiveFailures = 0;
+        ImageCount += embeddedImages;
+        ImagesDeferred = imagesStillDeferred;
+        LastAttemptedAtUtc = nowUtc;
+    }
+
     /// <summary>Records an attempt that found nothing new, so re-ingest cadence still advances.</summary>
     public void MarkUnchanged(DateTimeOffset nowUtc)
     {

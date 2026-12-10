@@ -6,6 +6,7 @@ using Infrastructure.OutputAdapters.AI.ImageRelay;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using SkiaSharp;
 using UseCases.OutputPorts.AI;
 using Xunit;
 
@@ -132,6 +133,45 @@ public sealed class FileSystemImageRelayTests : IDisposable
         var inline = await relay.ReadAsDataUrlAsync(stored.Value);
 
         inline.Should().Be($"data:image/png;base64,{Convert.ToBase64String(PngBytes)}");
+    }
+
+    [Fact]
+    public async Task ReadAsDataUrl_HandsAWebPOverAsAJpeg_AndKeepsTheStoredFile()
+    {
+        // OpenRouter's free embedding model refuses a WebP (422 "content safety screening") and takes the
+        // same picture as a JPEG: every relayed PlonkIt picture was refused on every run until this.
+        var relay = Create();
+        var webP = EncodeWebP();
+        var stored = await relay.StoreAsync(webP, "image/webp");
+
+        var inline = await relay.ReadAsDataUrlAsync(stored.Value);
+
+        inline.Should().StartWith("data:image/jpeg;base64,");
+        using var sent = SKBitmap.Decode(Convert.FromBase64String(inline!["data:image/jpeg;base64,".Length..]));
+        sent.Width.Should().Be(8);
+        sent.GetPixel(7, 7).Red.Should().BeGreaterThan(240, "a transparent corner is white, as on a page, not black");
+        sent.GetPixel(0, 0).Blue.Should().BeGreaterThan(200);
+
+        stored.Value.Should().EndWith(".webp", "the stored picture and its URL stay as they were");
+        Directory.GetFiles(_directory, "*.webp", SearchOption.AllDirectories).Single()
+            .Should().Match(path => File.ReadAllBytes(path).SequenceEqual(webP));
+    }
+
+    /// <summary>An 8×8 WebP, blue but for a transparent bottom-right quarter.</summary>
+    private static byte[] EncodeWebP()
+    {
+        using var bitmap = new SKBitmap(8, 8, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+        for (var x = 0; x < 8; x++)
+        {
+            for (var y = 0; y < 8; y++)
+            {
+                bitmap.SetPixel(x, y, x >= 4 && y >= 4 ? SKColors.Transparent : SKColors.Blue);
+            }
+        }
+
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(SKEncodedImageFormat.Webp, 100);
+        return encoded.ToArray();
     }
 
     [Fact]

@@ -1671,13 +1671,19 @@ rather than stored: Discord will not render one either. Only formats *known* to 
 away (`.svg`, `.svgz`, `.avif`, `.bmp`, `.ico`, `.tif`, `.heic`, `.pdf`); an extensionless URL is
 still tried, because plenty of hosts serve ordinary JPEGs from one.
 
+A relayed **WebP** is sent as a JPEG (`FileSystemImageRelay.ReadAsDataUrlAsync`; the stored file and its
+URL stay WebP). `nvidia/nemotron-3.5-embed-8b:free` answers a WebP with 422 "input rejected by content
+safety screening" and the same picture as a JPEG with its vector (measured 2026-12-10). Every relayed
+PlonkIt picture is a WebP, so before this each was refused on every run: the refusals took about 800 of
+the day's requests for five days, and 58 PlonkIt guides were re-indexed every night.
+
 The rest are embedded in groups, and a group's failure is judged by its cause:
 
 | What happened | What ingestion does |
 |---|---|
 | The provider rejected the group and named the image at fault | Drops that image and re-sends the rest in one more request |
 | The provider rejected the group without naming anything | Halves it until the image at fault is found; indexes the rest, and that image without its picture |
-| More than three images rejected in one source | Stops narrowing — that reads as the provider refusing images in general — and comes back for them next run |
+| More than three images rejected in one source | Stops narrowing — that reads as the provider refusing images in general — and indexes the rest without their pictures until the source is next due by its schedule (a refusal recurs, so coming back at once only repeated it every run) |
 | The provider failed, timed out, or the allowance ran out | Keeps what succeeded and comes back for the rest next run |
 | Still rate-limited after waiting | Keeps what succeeded, comes back for the rest, and ends the run |
 
@@ -1693,6 +1699,11 @@ re-indexes everything into a new collection, so an outage is met by changing
 `AI:OpenRouter:EmbeddingModelId` (production moved to the 8B model, 4096 wide, on 2026-11-21).
 
 A source that is "coming back" is due again immediately instead of waiting out `ReingestAfterDays`.
+When its content is unchanged, only the owed pictures are embedded: the index is asked which of its
+image chunks have no image vector (`ReadPicturesMissingVectorsAsync`), and the vectors are written onto
+those points (`WriteImageVectorsAsync`). The text is not embedded again, which for a guide of 467
+chunks saves fifteen requests. A picture refused for good earlier is among them and is refused again,
+at a request or two.
 
 Sources indexed before this behaviour existed may have lost their images for good: a failed batch
 used to leave the source recorded as fully indexed, and unchanged content is never embedded again.
@@ -1703,7 +1714,7 @@ Recover them once with:
 ```
 
 It asks the index which image chunks have no image vector, queues their sources, and lets the normal
-runs re-embed them.
+runs embed their pictures.
 
 ---
 
