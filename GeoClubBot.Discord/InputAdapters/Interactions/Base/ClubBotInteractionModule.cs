@@ -2,6 +2,7 @@ using Discord.Interactions;
 using Entities;
 using FluentValidation;
 using GeoClubBot.Discord.InputAdapters.Interactions.Help;
+using GeoClubBot.Discord.Services;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using UseCases.UseCases.GeoGuessrAccountLinking;
@@ -46,15 +47,14 @@ public abstract partial class ClubBotInteractionModule(ISender mediator, ILogger
                 Logger, GetType().Name, body.Method.Name,
                 string.Join("; ", validationEx.Errors.Select(e => e.ErrorMessage)));
 
-            var message = string.Join("\n", validationEx.Errors.Select(e => $"• {e.ErrorMessage}"));
-            await TrySendFollowupAsync(WithHelpHint(message)).ConfigureAwait(false);
+            await TrySendFollowupAsync(WithHelpHint(InteractionFailureReply.ForException(validationEx))).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             LogSlashCommandFailed(Logger, ex, GetType().Name, body.Method.Name);
 
             var message = failureMessage
-                ?? "Something went wrong. Please try again later. If the issue persists, contact an admin.";
+                ?? InteractionFailureReply.GenericMessage;
             await TrySendFollowupAsync(WithHelpHint(message)).ConfigureAwait(false);
         }
     }
