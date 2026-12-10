@@ -58,7 +58,8 @@ public interface IImageRelay
     /// <summary>
     /// A relayed image as a <c>data:</c> URL, so the AI provider receives the bytes instead of fetching
     /// them back from this host. Null when <paramref name="imageUrl"/> is not a relayed image or its file
-    /// is no longer on disk.
+    /// is no longer on disk. A WebP is handed over as a JPEG, which every provider reads; the stored
+    /// file and its URL stay WebP.
     ///
     /// Sending the bytes removes the one thing indexing needed this host to be for the provider: reachable
     /// at the moment the job runs. Through a home tunnel in the early morning it intermittently was not,

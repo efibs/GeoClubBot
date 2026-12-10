@@ -251,10 +251,14 @@ public sealed partial class IngestKnowledgeSourcesHandler(
 
         if (!force
             && string.Equals(source.ContentHash, contentHash, StringComparison.Ordinal)
-            && !source.NeedsImageBackfill
             // The same content embedded with another model is in that model's collection, not this one.
             && source.IsIndexedWith(embeddingModel))
         {
+            if (source.NeedsImageBackfill)
+            {
+                return await BackfillImagesAsync(source, settings, now, cancellationToken).ConfigureAwait(false);
+            }
+
             source.MarkUnchanged(now);
             return Outcome.Unchanged;
         }
@@ -447,7 +451,8 @@ public sealed partial class IngestKnowledgeSourcesHandler(
             return textVectors.Error;
         }
 
-        var images = await EmbedImagesAsync(chunks, settings, cancellationToken).ConfigureAwait(false);
+        var images = await EmbedImagesAsync(chunks.Select(chunk => chunk.ImageUrl).OfType<string>(), settings, cancellationToken)
+            .ConfigureAwait(false);
 
         var points = new List<KnowledgePoint>(chunks.Count);
         for (var index = 0; index < chunks.Count; index++)
@@ -490,6 +495,44 @@ public sealed partial class IngestKnowledgeSourcesHandler(
         await knowledgeIndex.UpsertAsync(points, ingestRun, cancellationToken).ConfigureAwait(false);
 
         return new WriteResult(points.Count, images.Vectors.Count, images.Deferred, images.RateLimited);
+    }
+
+    /// <summary>
+    /// Embeds only the pictures an unchanged source still owes, onto the points already in the index.
+    ///
+    /// Writing the whole source again re-embedded every chunk's text for nothing — a request per 32
+    /// chunks, and a guide of 467 chunks is fifteen — before even reaching the pictures. The index is
+    /// asked which pictures lack a vector, since the registry only knows that some do. A picture refused
+    /// for good before is among them and is refused again, which is what tells a lasting refusal from a
+    /// passing one at no more than a request or two.
+    /// </summary>
+    private async Task<Outcome> BackfillImagesAsync(
+        KnowledgeSource source,
+        AiIngestionConfiguration settings,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var missing = await knowledgeIndex
+            .ReadPicturesMissingVectorsAsync(source.SourceType, source.NaturalKey, cancellationToken)
+            .ConfigureAwait(false);
+
+        var images = await EmbedImagesAsync(missing.Select(picture => picture.ImageUrl), settings, cancellationToken)
+            .ConfigureAwait(false);
+
+        // Every point showing a picture gets its vector: a guide often illustrates several tips with one.
+        var vectors = missing
+            .Where(picture => images.Vectors.ContainsKey(picture.ImageUrl))
+            .Select(picture => new PictureVector(picture.Id, images.Vectors[picture.ImageUrl]))
+            .ToList();
+
+        await knowledgeIndex.WriteImageVectorsAsync(vectors, cancellationToken).ConfigureAwait(false);
+
+        source.MarkImagesBackfilled(images.Vectors.Count, now, images.Deferred);
+        LogImagesBackfilled(logger, source.SourceType, source.NaturalKey, images.Vectors.Count,
+            missing.Select(picture => picture.ImageUrl).Distinct(StringComparer.Ordinal).Count());
+
+        // The allowance ran out part-way: every source after this one needs requests too.
+        return images.OutOfBudget ? Outcome.OutOfBudget : Outcome.Ingested(0, images.RateLimited);
     }
 
     /// <summary>
@@ -607,7 +650,7 @@ public sealed partial class IngestKnowledgeSourcesHandler(
     /// Relayed images travel inline, so the provider never has to fetch them back from this host.
     /// </summary>
     private async Task<ImageEmbeddingState> EmbedImagesAsync(
-        IReadOnlyList<ExtractedChunk> chunks,
+        IEnumerable<string> imageUrls,
         AiIngestionConfiguration settings,
         CancellationToken cancellationToken)
     {
@@ -624,7 +667,7 @@ public sealed partial class IngestKnowledgeSourcesHandler(
         var group = new List<ImageInput>();
         var groupBytes = 0L;
 
-        foreach (var imageUrl in chunks.Select(chunk => chunk.ImageUrl).OfType<string>().Distinct(StringComparer.Ordinal))
+        foreach (var imageUrl in imageUrls.Distinct(StringComparer.Ordinal))
         {
             var image = await PrepareImageAsync(imageUrl, cancellationToken).ConfigureAwait(false);
 
@@ -684,7 +727,7 @@ public sealed partial class IngestKnowledgeSourcesHandler(
 
         if (state.RejectingImagesInGeneral)
         {
-            state.Defer();
+            // Not deferred: see RejectImage.
             return;
         }
 
@@ -782,6 +825,12 @@ public sealed partial class IngestKnowledgeSourcesHandler(
     /// it would be refused the same way. Past a handful in one source it stops counting them
     /// individually: that reads as the provider refusing images in general, and narrowing that down
     /// one request at a time would spend the day's allowance learning nothing.
+    ///
+    /// Pictures left untried then are not deferred either. A refusal is the provider's verdict, and it
+    /// gives the same one tomorrow: deferring made the source due again at once, so the same guides were
+    /// re-indexed and refused on every run — 58 PlonkIt guides whose WebP pictures took about 800 of
+    /// the day's requests for five days running, leaving new sources a few dozen. They are tried again
+    /// when the source next comes due by its schedule, or sooner with <c>/ai source-retry</c>.
     /// </summary>
     private void RejectImage(ImageInput image, Error error, ImageEmbeddingState state)
     {
@@ -789,7 +838,6 @@ public sealed partial class IngestKnowledgeSourcesHandler(
         {
             LogImagesRejectedInGeneral(logger, MaxIsolatedImageRejections, error.Message);
             state.RejectingImagesInGeneral = true;
-            state.Defer();
             return;
         }
 
@@ -889,10 +937,14 @@ public sealed partial class IngestKnowledgeSourcesHandler(
 
         public void Defer() => Deferred = true;
 
+        /// <summary>The day's allowance ran out before every picture was embedded.</summary>
+        public bool OutOfBudget { get; private set; }
+
         public void StopForBudget()
         {
             Deferred = true;
             MustStop = true;
+            OutOfBudget = true;
         }
 
         public void StopForRateLimit()
@@ -1058,6 +1110,10 @@ public sealed partial class IngestKnowledgeSourcesHandler(
         "Skipped {SourceType}:{NaturalKey} ({Code}): {Reason} Not retried unless an admin asks with /ai source-retry.")]
     static partial void LogSourceSkipped(ILogger logger, string sourceType, string naturalKey, string code, string reason);
 
+    [LoggerMessage(LogLevel.Information,
+        "Embedded {Embedded} of the {Missing} picture(s) {SourceType}:{NaturalKey} still owed; its text is unchanged and was not embedded again.")]
+    static partial void LogImagesBackfilled(ILogger logger, string sourceType, string naturalKey, int embedded, int missing);
+
     [LoggerMessage(LogLevel.Warning,
         "{SourceType}:{NaturalKey} is unavailable ({Code}): {Reason} Check {Checks} in a row; checked again in {RecheckDays} day(s).")]
     static partial void LogSourceUnavailable(
@@ -1086,7 +1142,7 @@ public sealed partial class IngestKnowledgeSourcesHandler(
     static partial void LogImageRejected(ILogger logger, string imageUrl, string reason);
 
     [LoggerMessage(LogLevel.Warning,
-        "The embedding provider rejected more than {Limit} image(s) in one source; postponing the rest to a later run ({Reason}).")]
+        "The embedding provider rejected more than {Limit} image(s) in one source; indexing the rest without their pictures until the source is next due ({Reason}).")]
     static partial void LogImagesRejectedInGeneral(ILogger logger, int limit, string reason);
 
     [LoggerMessage(LogLevel.Warning,

@@ -377,6 +377,23 @@ public interface IKnowledgeIndex
     Task<IReadOnlyList<IndexedSourceKey>> ReadSourcesMissingImageVectorsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// One document's pictures that carry no image vector, with the picture each shows: what a source
+    /// owed only its pictures still needs, so they can be embedded without writing the text again.
+    /// Empty when the document holds none, or is not in the index.
+    /// </summary>
+    Task<IReadOnlyList<IndexedPicture>> ReadPicturesMissingVectorsAsync(
+        string sourceType,
+        string sourceKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Writes image vectors onto pictures already in the index. Nothing else about the point changes:
+    /// not its text vector, its payload, nor the ingest run a later sweep goes by. An id no longer in the
+    /// index is skipped.
+    /// </summary>
+    Task WriteImageVectorsAsync(IReadOnlyList<PictureVector> vectors, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Pictures that want a description (<see cref="KnowledgeChunk.WantsCaption"/>) and have none of
     /// generation <paramref name="version"/> or later, at most <paramref name="limit"/> of them, in no
     /// particular order and without a score. A picture whose description is empty counts as described:
@@ -406,6 +423,12 @@ public interface IKnowledgeIndex
         string sourceKey,
         CancellationToken cancellationToken = default);
 }
+
+/// <summary>A picture in the index: on which point, and the picture as stored (a relayed one's own URL).</summary>
+public sealed record IndexedPicture(Guid Id, string ImageUrl);
+
+/// <summary>An image vector for the picture on one point.</summary>
+public sealed record PictureVector(Guid Id, ReadOnlyMemory<float> Vector);
 
 /// <summary>A description as the index holds it: on which point, and of which picture.</summary>
 public sealed record StoredPictureCaption(Guid Id, string? ImageUrl, GeneratedCaption Caption);
