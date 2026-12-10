@@ -1,0 +1,17 @@
+﻿Content:
+📝 **Release notes draft** **0.26.0 → 0.26.2** — listed from the changes' titles, because the AI request failed. Edit or regenerate it before publishing.
+Members see nothing until it is published in <#1002>.
+-# Drafted on request.
+
+Embed (#F59E0B): 🆕 What's new in version 0.26.2
+Here's what changed in this update.
+
+### 🛠️ Changes
+- Fix reminders
+
+-# [Technical details on GitHub](https://github.com/efibs/GeoClubBot/compare/0.26.0...0.26.2)
+
+[📣 Publish] Success release-notes-publish:0
+[✏️ Edit] Primary release-notes-edit:0
+[🔄 Regenerate] Secondary release-notes-regenerate:0
+[🗑️ Discard] Danger release-notes-discard:0

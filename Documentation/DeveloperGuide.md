@@ -249,6 +249,16 @@ already contains. Anything that reaches `master` another way — a hotfix PR int
 squashed release, a release branch carrying extra changes — conflicts with every later release
 that touches the same lines, and a squash back-merge into `dev` does not fix that.
 
+The tag is also the bot's version: the release workflow builds the image with
+`BOT_VERSION=<tag>` (the dev image with `dev-<sha>`), which the Dockerfile stamps into the API
+assembly (`AssemblyMetadata("BotVersion")`, read by `AssemblyBotBuildInfo`). `/help` shows it, and
+with `ReleaseNotes:Enabled` the first start of a new **stable** tag drafts release notes for
+members from the pull requests and issues since the last notes (#573). So write pull request
+titles, and the issues they close, so a member could understand what changed: they are what the
+AI reads. Dependency bumps are only counted, and a `Release x.y.z` pull request is ignored.
+Pre-release tags (`1.0.0-rc.1`) and builds without a version announce nothing; their changes
+go into the next stable release's notes.
+
 This is enforced, not just a convention: the **Release guard** check
 (`.github/workflows/release-guard.yml`) is required by the `master` ruleset and fails any pull
 request that would leave `master` different from `dev`, and the ruleset allows only merge

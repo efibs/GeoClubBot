@@ -73,6 +73,8 @@ public class GeoClubBotDbContext : DbContext
 
     public DbSet<AiFeedbackTurn> AiFeedbackTurns { get; set; }
 
+    public DbSet<ReleaseAnnouncement> ReleaseAnnouncements { get; set; }
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
         base.OnConfiguring(optionsBuilder);

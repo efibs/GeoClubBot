@@ -70,4 +70,21 @@ public class ComponentIds
 
     /// <summary>Turns a <c>/help</c> page: <c>help-page:{featureKey}:{page}</c>.</summary>
     public const string HelpPageButtonId = "help-page";
+
+    /// <summary>Publishes release notes for members: <c>release-notes-publish:{id}</c>.</summary>
+    public const string ReleaseNotesPublishButtonId = "release-notes-publish";
+
+    /// <summary>Opens the form to edit release notes: <c>release-notes-edit:{id}</c>.</summary>
+    public const string ReleaseNotesEditButtonId = "release-notes-edit";
+
+    /// <summary>Has the AI write release notes again: <c>release-notes-regenerate:{id}</c>.</summary>
+    public const string ReleaseNotesRegenerateButtonId = "release-notes-regenerate";
+
+    /// <summary>Throws release notes away: <c>release-notes-discard:{id}</c>.</summary>
+    public const string ReleaseNotesDiscardButtonId = "release-notes-discard";
+
+    /// <summary>The form editing release notes: <c>release-notes-edit-modal:{id}</c>.</summary>
+    public const string ReleaseNotesEditModalId = "release-notes-edit-modal";
+
+    public const string ReleaseNotesTextInputId = "release-notes-text";
 }

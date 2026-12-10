@@ -50,6 +50,12 @@ jobs:
             type=raw,value=dev
             type=sha,prefix=dev-,format=short
 
+      # What the bot reports as its version (/help): dev-<short sha>. Not a release, so it never
+      # drafts release notes (#573).
+      - name: Name the build
+        id: version
+        run: echo "value=dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
       # Registries (mcr.microsoft.com in particular) intermittently answer "not found"
       # for a digest that is actually present, which fails an otherwise-good build.
       # Attempt once, and if that was the reason, retry after a short backoff.
@@ -63,6 +69,8 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            BOT_VERSION=${{ steps.version.outputs.value }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: true
@@ -81,6 +89,8 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            BOT_VERSION=${{ steps.version.outputs.value }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: true

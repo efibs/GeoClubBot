@@ -27,6 +27,7 @@ using UseCases.UseCases.ClubMemberActivity;
 using UseCases.UseCases.ClubMemberActivity.ActivityCheckPhases;
 using UseCases.UseCases.ClubMembers;
 using UseCases.UseCases.MemberPrivateChannels;
+using UseCases.UseCases.ReleaseNotes;
 
 namespace GeoClubBot.Tests.Integration.UseCases;
 
@@ -189,6 +190,11 @@ public sealed class MediatorTestHost : IDisposable
 
         // Mirrors GeoGuessrSocketModule: the club chat forward's form and send share who may forward where.
         services.AddScoped<ClubChatForwardingAccess>();
+
+        // Mirrors ReleaseNotesModule: the release notes' handlers share who may approve, the AI writer and drafting.
+        services.AddScoped<ReleaseNotesAccess>();
+        services.AddScoped<ReleaseNotesWriter>();
+        services.AddScoped<ReleaseNotesDrafting>();
     }
 
     private static void RegisterConfigurationOptions(IServiceCollection services, IConfiguration configuration)

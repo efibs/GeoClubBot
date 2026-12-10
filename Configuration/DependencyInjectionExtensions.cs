@@ -88,6 +88,11 @@ public static class DependencyInjectionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<ReleaseNotesConfiguration>()
+            .Bind(config.GetSection(ReleaseNotesConfiguration.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         services.AddOptions<SwapSuggestionsConfiguration>()
             .Bind(config.GetSection(SwapSuggestionsConfiguration.SectionName))
             .ValidateDataAnnotations()

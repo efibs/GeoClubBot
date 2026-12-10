@@ -508,6 +508,23 @@ explanation posted above the guide's quoted words; rejections recorded with `Rej
   JSON schema (no extra keys, times ending in `Z`), so the DTOs pin every name and `updatedAt` is a UTC
   `DateTime`. There is no CORS middleware: the action sets `Access-Control-Allow-Origin: *` itself,
   because the middleware only answers requests carrying `Origin` and a CDN copy would lack it.
+- **Release notes** (optional, `ReleaseNotes:Enabled`, #573): images carry their tag as `BOT_VERSION`
+  (`IBotBuildInfo`; `/help`'s footer shows it). On the first start of a new **stable** SemVer version
+  (`ReleaseNotesStartupService`, 30 s after Discord is ready, then `ReleaseNotesJob` every 30 min)
+  `PrepareReleaseNotesCommand` drafts notes from the last notes published or discarded (else the previous
+  tag) up to the running version: `GitHubReleaseHistoryReader` reads the public repo's `/compare`, each
+  squash commit's pull request (`(#n)`) and the issues it closes (60 reads/h without `GitHubToken`; each
+  pull request cached 6 h, so a big range is read over several hours), `ReleaseChangeSet` folds dependency
+  bumps into a count and drops `Release x.y.z`, and the AI writes intro + New / Improved / Fixed / Behind the
+  scenes (`ReleaseNotesPrompt`, one request; commands and turned-off features from `IBotFeatureDirectory`,
+  read off the bot manual). A failed attempt waits 30 min, doubling to 8 h; after `PlainDraftAfterHours`
+  (24), or at once with the AI off, the draft lists the changes' titles (`ReleaseNotesText.TitleList`).
+  Nothing reaches members unapproved: the draft goes to `DraftChannelId` with Publish / Edit (form) /
+  Regenerate / Discard, each checked by `ReleaseNotesAccess` (admins + `AdminRoleIds`). Publishing posts the
+  embed in `ChannelId` (pinging `PingRoleId` only), commands made clickable by `ReleaseNotesFormatter`.
+  Discard skips the versions for good; a newer version's draft replaces an open one and covers its changes
+  (`ReleaseAnnouncements`, one row per draft). `/release-notes-admin draft [from] [to]` drafts on demand
+  or redoes a range. All of it runs under the static `ReleaseNotesLock`.
 - **Observability**: OpenTelemetry traces + metrics (custom meters like `HandlerMetrics`). The OTLP exporter is opt-in via the `OpenTelemetry:Endpoint` config key; absent that, telemetry stays in-process. Wired in `Program.cs`. The image sets `DOTNET_EnableCrashReport=1`: a crash writes .NET 11's
   crash report (every thread's managed stack, modules, signal) to stderr, so it shows in `docker logs`.
 

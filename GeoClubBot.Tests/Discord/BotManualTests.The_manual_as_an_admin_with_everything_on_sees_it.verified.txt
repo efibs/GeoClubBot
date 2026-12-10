@@ -30,6 +30,8 @@ I help run the club: activity, reminders, stats, challenges and more. Pick a fea
 **📢 Club chat forwarding** — Send a Discord message on to the clubs' chats in GeoGuessr.
 **🔒 Private channels** — Each linked member's own channel, sorted into a category per club.
 -# `/private-channels-admin`
+**🆕 Release notes** — What's new in each version of the bot, drafted by the AI and approved by an admin.
+-# `/release-notes-admin`
 
 -- /help or /manual · only what you can use is shown
 
@@ -437,3 +439,15 @@ Each linked member's own channel, sorted into a category per club.
 
 **`/private-channels-admin reconcile`** — Move every private channel into its club's category, recreate missing ones and fix permissions
 - `dry-run` *(optional, default on)* — Only report what would change
+
+# 🆕 Release notes
+What's new in each version of the bot, drafted by the AI and approved by an admin.
+-# 🛡️ For admins only.
+
+### How it works
+When a new version of the bot starts for the first time, I draft release notes for members from what changed since the last notes, and post the draft in the admins' channel. Nothing reaches members until an admin presses **Publish**. **Edit** changes the text, **Regenerate** has the AI write it again, **Discard** skips these notes for good.
+
+**`/release-notes-admin draft`** — Draft release notes now, for the running version or the versions you name
+- `from` *(optional)* — The release to count from, e.g. 0.26.0 (default: where the last notes ended)
+- `to` *(optional)* — The release to announce, e.g. 0.27.0 (default: the running version)
+Without versions, the notes cover everything since the last ones published or discarded, up to the running version, and replace a draft still waiting. Name `from` and `to` (release tags like `0.26.0`) to redo older notes. The draft is posted in the admins' channel for approval, as usual.

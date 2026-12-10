@@ -1,0 +1,7 @@
+﻿Content:
+✅ Release notes **0.26.1 → 0.26.2** published in <#1002> by <@42> <t:1796925600:R>.
+
+Embed (#6B7280): 🆕 What's new in version 0.26.2
+Hand-written.
+
+-# [Technical details on GitHub](https://github.com/efibs/GeoClubBot/compare/0.26.1...0.26.2)

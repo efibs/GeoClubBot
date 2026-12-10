@@ -20,7 +20,8 @@ public static class HelpFormatter
 
     /// <param name="features">What the member may see, from <see cref="BotManual.For"/>.</param>
     /// <param name="commandIds">Top-level command name → its id in this server, for clickable mentions; a missing one is shown as code.</param>
-    public static HelpMessage Overview(IReadOnlyList<ManualFeature> features, IReadOnlyDictionary<string, ulong> commandIds)
+    /// <param name="version">The running bot's version for the footer (#573); null when the build knows none.</param>
+    public static HelpMessage Overview(IReadOnlyList<ManualFeature> features, IReadOnlyDictionary<string, ulong> commandIds, string? version = null)
     {
         var text = new StringBuilder()
             .AppendLine("I help run the club: activity, reminders, stats, challenges and more. Pick a feature below to see its commands.")
@@ -52,7 +53,9 @@ public static class HelpFormatter
             .WithTitle("🌍 GeoClubBot manual")
             .WithColor(HelpColor)
             .WithDescription(Fit(text.ToString()))
-            .WithFooter("/help or /manual · only what you can use is shown")
+            .WithFooter(string.IsNullOrWhiteSpace(version)
+                ? "/help or /manual · only what you can use is shown"
+                : $"/help or /manual · only what you can use is shown · version {version}")
             .Build();
 
         return new HelpMessage(embed, Components(features, OverviewKey, page: 0, pageCount: 1));

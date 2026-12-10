@@ -1,0 +1,10 @@
+﻿This update brings random draws for game nights and a smarter clue of the day!
+
+### ✨ New
+- /random draws countries, numbers, dice, members and teams.
+
+### 🛠️ Improved
+- The clue of the day is checked by AI first and comes with a short explanation.
+
+### 📦 Behind the scenes
+- Updated dependencies and made small technical improvements.
