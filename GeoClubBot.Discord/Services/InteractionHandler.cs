@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using Configuration;
+using Discord;
 using Discord.Interactions;
 using Discord.WebSocket;
 using GeoClubBot.Discord.InputAdapters.Interactions;
+using GeoClubBot.Discord.InputAdapters.Interactions.Help;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -21,6 +23,7 @@ public partial class InteractionHandler
 
         client.Ready += CreateSlashCommandsAsync;
         client.InteractionCreated += HandleInteractionAsync;
+        interactionService.InteractionExecuted += ReportFailureAsync;
     }
 
     private async Task CreateSlashCommandsAsync()
@@ -74,21 +77,11 @@ public partial class InteractionHandler
             // Execute the command
             var result = await _interactionService.ExecuteCommandAsync(ctx, _serviceProvider).ConfigureAwait(false);
 
-            // If the execution failed
+            // Commands run asynchronously, so this only fails when the interaction never reached one;
+            // a command's own failure is answered by ReportFailureAsync.
             if (!result.IsSuccess)
             {
                 activity?.SetStatus(ActivityStatusCode.Error, result.ErrorReason);
-                LogSlashCommandFailed(result.ErrorReason);
-
-                // A precondition (e.g. RequireUserPermission on an admin subcommand) stops the command
-                // before it can answer, which Discord would show as "The application did not respond".
-                if (result.Error == InteractionCommandError.UnmetPrecondition
-                    && interaction is not SocketAutocompleteInteraction
-                    && !interaction.HasResponded)
-                {
-                    await interaction.RespondAsync("You don't have permission to use this command.", ephemeral: true)
-                        .ConfigureAwait(false);
-                }
             }
         }
         catch (Exception ex)
@@ -96,6 +89,62 @@ public partial class InteractionHandler
             activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
             activity?.AddException(ex);
             LogFailedToHandleInteraction(_logger, ex);
+        }
+    }
+
+    /// <summary>
+    /// Tells the member why a command, button or form failed (#568). Without this a thrown exception, a
+    /// value that could not be read or an unmet precondition shows only as "The application did not
+    /// respond", and the reason only in the logs.
+    /// </summary>
+    private async Task ReportFailureAsync(ICommandInfo? command, IInteractionContext context, IResult result)
+    {
+        if (result.IsSuccess)
+        {
+            return;
+        }
+
+        var commandName = command?.Name ?? "unknown";
+        if (InteractionFailureReply.IsMembersMistake(result))
+        {
+            LogInteractionRejected(commandName, result.ErrorReason);
+        }
+        else if (result is ExecuteResult { Exception: { } exception })
+        {
+            LogInteractionThrew(_logger, exception, commandName);
+        }
+        else
+        {
+            LogSlashCommandFailed(result.ErrorReason);
+        }
+
+        var interaction = context.Interaction;
+        if (interaction is IAutocompleteInteraction || InteractionFailureReply.For(result) is not { } message)
+        {
+            return;
+        }
+
+        if (HelpHint.For(command?.Module) is { } hint)
+        {
+            message = $"{message}\n{hint}";
+        }
+
+        try
+        {
+            if (interaction.HasResponded)
+            {
+                await interaction.FollowupAsync(message, ephemeral: true, allowedMentions: AllowedMentions.None)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                await interaction.RespondAsync(message, ephemeral: true, allowedMentions: AllowedMentions.None)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            LogFailureReplyFailed(_logger, ex, commandName);
         }
     }
 
@@ -118,6 +167,15 @@ public partial class InteractionHandler
 
     [LoggerMessage(LogLevel.Error, "Slash command failed: {reason}")]
     partial void LogSlashCommandFailed(string reason);
+
+    [LoggerMessage(LogLevel.Information, "Interaction {command} rejected: {reason}")]
+    partial void LogInteractionRejected(string command, string reason);
+
+    [LoggerMessage(LogLevel.Error, "Interaction {command} threw")]
+    static partial void LogInteractionThrew(ILogger<InteractionHandler> logger, Exception ex, string command);
+
+    [LoggerMessage(LogLevel.Error, "Failed to tell the member why interaction {command} failed")]
+    static partial void LogFailureReplyFailed(ILogger<InteractionHandler> logger, Exception ex, string command);
 
     [LoggerMessage(LogLevel.Information, "Slash commands registered")]
     static partial void LogSlashCommandsRegistered(ILogger<InteractionHandler> logger);

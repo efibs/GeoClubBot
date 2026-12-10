@@ -37,8 +37,12 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   if (!response.ok) {
     let message = `Request failed (${response.status}).`;
     try {
-      const problem = (await response.json()) as { detail?: string; title?: string };
-      message = problem.detail ?? problem.title ?? message;
+      const problem = (await response.json()) as {
+        detail?: string;
+        title?: string;
+        errors?: Record<string, string[]>;
+      };
+      message = problem.detail || validationErrors(problem.errors) || problem.title || message;
     } catch {
       // Not a ProblemDetails body — keep the generic message.
     }
@@ -49,6 +53,12 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     return undefined as T;
   }
   return (await response.json()) as T;
+}
+
+/** The messages of a ValidationProblemDetails' `errors` (e.g. ASP.NET's model binding), joined; null when none. */
+function validationErrors(errors: Record<string, string[]> | undefined): string | null {
+  const messages = [...new Set(Object.values(errors ?? {}).flat())];
+  return messages.length > 0 ? messages.join(' ') : null;
 }
 
 /** Narrows an unknown thrown value to a display message, falling back to `fallback`. */
