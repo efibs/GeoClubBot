@@ -314,6 +314,20 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Adding_an_excuse_too_far_back_says_why_in_the_problem_detail()
+    {
+        await SeedMemberAsync();
+        var from = DateTimeOffset.UtcNow.AddYears(-6);
+
+        var response = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/admin/excuses",
+            new AddExcuseRequest(_memberUserId, from, from.AddDays(7)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await response.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>();
+        problem!.Detail.Should().Be("Excuse start must be within the last 5 years.");
+    }
+
+    [Fact]
     public async Task Link_request_completion_requires_the_right_otp_and_links_the_account()
     {
         // OTPs are exactly 18 characters (see CompleteAccountLinkingCommandValidator).

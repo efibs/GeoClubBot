@@ -39,6 +39,10 @@ public partial class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logg
             {
                 Status = statusCode,
                 Title = title,
+                // The dashboard shows detail, so say what was wrong rather than only "Validation failed" (#568).
+                Detail = string.Join(" ", fluentValidationException.Errors
+                    .Select(e => e.ErrorMessage)
+                    .Distinct(StringComparer.Ordinal)),
                 Type = $"https://httpstatuses.com/{statusCode}",
                 Instance = httpContext.Request.Path
             };
