@@ -58,6 +58,18 @@ public sealed class BotManualTests
         features.Count.Should().BeLessThanOrEqualTo(24, "the menu holds 25 options, one of them the overview");
     }
 
+    [Theory]
+    [InlineData("0.27.0", "/help or /manual · only what you can use is shown · version 0.27.0")]
+    [InlineData(null, "/help or /manual · only what you can use is shown")]
+    [InlineData("", "/help or /manual · only what you can use is shown")]
+    public async Task The_overview_names_the_running_version_when_the_build_knows_it(string? version, string footer)
+    {
+        // #573: images are stamped with BOT_VERSION; a local build knows none.
+        var features = (await RealManualAsync()).For(_ => true, _ => true);
+
+        HelpFormatter.Overview(features, NoIds, version).Embed.Footer?.Text.Should().Be(footer);
+    }
+
     [Fact]
     public async Task A_member_sees_no_admin_command_and_no_feature_that_is_off()
     {

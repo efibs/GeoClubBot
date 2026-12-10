@@ -17,7 +17,7 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261205225643_AddAiCluePostRejectedReason";
+    public override string LastMigrationId => "20261210215917_AddReleaseAnnouncements";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1229,6 +1229,93 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("MissionClaims");
+            });
+
+        modelBuilder.Entity("Entities.ReleaseAnnouncement", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset?>("DecidedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<decimal?>("DecidedByDiscordUserId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.Property<decimal?>("DraftChannelId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.Property<decimal?>("DraftMessageId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.Property<DateTimeOffset?>("DraftedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("FailedAiAttempts")
+                    .HasColumnType("integer");
+
+                b.Property<string>("FromVersion")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<decimal?>("LastEditedByDiscordUserId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.Property<string>("LastError")
+                    .HasMaxLength(1024)
+                    .HasColumnType("character varying(1024)");
+
+                b.Property<string>("Model")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<DateTimeOffset?>("NextAiAttemptAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<decimal?>("PublishedChannelId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.Property<decimal?>("PublishedMessageId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.Property<string>("ReplacedByVersion")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<bool>("RequestedByAdmin")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)");
+
+                b.Property<string>("Text")
+                    .HasMaxLength(4096)
+                    .HasColumnType("character varying(4096)");
+
+                b.Property<string>("ToVersion")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<string>("WrittenBy")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ToVersion");
+
+                b.ToTable("ReleaseAnnouncements");
             });
 
         modelBuilder.Entity("Entities.AiFeedbackTurn", b =>

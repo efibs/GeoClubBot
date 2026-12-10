@@ -17,12 +17,15 @@ public static class DiscordAdaptersModule
         services.AddHostedService<MissedReminderCatchUpService>();
         services.AddHostedService<UserJoinedService>();
         services.AddHostedService<UserLeftService>();
+        services.AddHostedService<ReleaseNotesStartupService>();
 
         services.AddTransient<IActivityStatusMessageFormatter, DiscordActivityStatusMessageFormatter>();
         services.AddTransient<IActivityStatusMessageSender, DiscordActivityStatusMessageSender>();
         services.AddTransient<IDiscordStatusUpdater, DiscordDiscordStatusUpdater>();
         services.AddTransient<IDiscordMessageAccess, DiscordDiscordMessageAccess>();
         services.AddTransient<IAiQuizMessages, DiscordAiQuizMessages>();
+        services.AddTransient<IReleaseNotesMessages, DiscordReleaseNotesMessages>();
+        services.AddTransient<IBotFeatureDirectory, DiscordBotFeatureDirectory>();
         services.AddTransient<IDiscordServerRolesAccess, DiscordDiscordServerRolesAccess>();
         services.AddTransient<IDiscordMemberPermissionAccess, DiscordDiscordMemberPermissionAccess>();
         services.AddTransient<IDiscordGuildMembershipAccess, DiscordGuildMembershipAccess>();

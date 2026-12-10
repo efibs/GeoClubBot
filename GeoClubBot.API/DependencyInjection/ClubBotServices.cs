@@ -25,6 +25,7 @@ public static class ClubBotServices
         services.AddGeoGuessrIntegrationModule();
         services.AddRenderingModule();
         services.AddClubMembersModule();
+        services.AddReleaseNotesModule();
         services.AddQuartzModule();
         services.AddAiServicesIfConfigured(configuration);
     }

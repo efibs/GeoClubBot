@@ -2,6 +2,7 @@ using Constants;
 using Discord;
 using Discord.Interactions;
 using Microsoft.Extensions.Logging;
+using UseCases.OutputPorts.Releases;
 
 namespace GeoClubBot.Discord.InputAdapters.Interactions.Help;
 
@@ -12,7 +13,7 @@ namespace GeoClubBot.Discord.InputAdapters.Interactions.Help;
 /// </summary>
 [NotInManual]
 [CommandContextType(InteractionContextType.Guild)]
-public sealed partial class HelpModule(IBotManual manual, ILogger<HelpModule> logger)
+public sealed partial class HelpModule(IBotManual manual, IBotBuildInfo buildInfo, ILogger<HelpModule> logger)
     : InteractionModuleBase<SocketInteractionContext>
 {
     private const string FeatureDescription = "Go straight to one feature's commands";
@@ -94,7 +95,7 @@ public sealed partial class HelpModule(IBotManual manual, ILogger<HelpModule> lo
         var ids = await manual.CommandIdsAsync(Context.Guild).ConfigureAwait(false);
 
         return key == HelpFormatter.OverviewKey
-            ? HelpFormatter.Overview(features, ids)
+            ? HelpFormatter.Overview(features, ids, buildInfo.Version)
             : HelpFormatter.Feature(features, key, page, ids);
     }
 

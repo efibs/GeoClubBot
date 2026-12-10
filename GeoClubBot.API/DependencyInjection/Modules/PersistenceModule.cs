@@ -52,6 +52,7 @@ public static class PersistenceModule
         services.AddTransient<IAiConversationRepository, EfAiConversationRepository>();
         services.AddTransient<IAiFeedbackRepository, EfAiFeedbackRepository>();
         services.AddTransient<IKnowledgeSourceRepository, EfKnowledgeSourceRepository>();
+        services.AddTransient<IReleaseAnnouncementRepository, EfReleaseAnnouncementRepository>();
 
         var connectionString = configuration.GetConnectionString(ConfigKeys.PostgresConnectionString)!;
         services.AddDbContext<GeoClubBotDbContext>(options =>

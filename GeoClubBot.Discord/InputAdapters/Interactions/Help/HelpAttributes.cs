@@ -88,5 +88,6 @@ public enum HelpToggle
     ClubChatForwarding,
     SelfRoles,
     MissionBoardNotifications,
-    RandomDraws
+    RandomDraws,
+    ReleaseNotes
 }
