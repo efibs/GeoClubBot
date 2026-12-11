@@ -45,6 +45,7 @@ public static class PersistenceModule
         services.AddTransient<IAiCluePostRepository, EfAiCluePostRepository>();
         services.AddTransient<IAiQuizItemRepository, EfAiQuizItemRepository>();
         services.AddTransient<IAiQuizRoundRepository, EfAiQuizRoundRepository>();
+        services.AddTransient<IAiQuizReportRepository, EfAiQuizReportRepository>();
         services.AddTransient<IAiRetrievalGapRepository, EfAiRetrievalGapRepository>();
         services.AddTransient<IClubChatForwardRepository, EfClubChatForwardRepository>();
         services.AddTransient<IHistoryRepository, EfHistoryRepository>();

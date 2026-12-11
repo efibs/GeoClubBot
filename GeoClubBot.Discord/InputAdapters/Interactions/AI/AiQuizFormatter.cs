@@ -3,6 +3,7 @@ using System.Text;
 using Constants;
 using Discord;
 using Entities;
+using UseCases.OutputPorts.Discord;
 using UseCases.OutputPorts.Repositories;
 using UseCases.UseCases.AI.Quiz;
 
@@ -137,6 +138,7 @@ public static class AiQuizFormatter
         }
 
         actions.WithButton("Another", AgainId(round.AskedCountry, round.LesserKnownOnly, round.AskedDifficulty), ButtonStyle.Primary, new Emoji("▶️"));
+        actions.WithButton("Report", ReportId(round.Id), ButtonStyle.Secondary, new Emoji("🚩"));
 
         return new ComponentBuilder().AddRow(answers).AddRow(actions).Build();
     }
@@ -172,6 +174,95 @@ public static class AiQuizFormatter
     /// <summary>A pick button's id: <c>ai-quiz-pick:{roundId}:{option}</c>.</summary>
     public static string PickId(Guid roundId, int option) =>
         $"{ComponentIds.AiQuizPickButtonId}:{roundId:N}:{option.ToString(CultureInfo.InvariantCulture)}";
+
+    /// <summary>The report button's id: <c>ai-quiz-report:{roundId}</c>.</summary>
+    public static string ReportId(Guid roundId) => $"{ComponentIds.AiQuizReportButtonId}:{roundId:N}";
+
+    /// <summary>The reasons a member may give for a report (#582), as buttons under a private message.</summary>
+    public static MessageComponent ReportReasons(Guid roundId)
+    {
+        var row = new ActionRowBuilder();
+        foreach (var reason in Enum.GetValues<AiQuizReportReason>())
+        {
+            row.WithButton(new ButtonBuilder()
+                .WithLabel(ReasonLabel(reason))
+                .WithCustomId($"{ComponentIds.AiQuizReportReasonButtonId}:{roundId:N}:{((int)reason).ToString(CultureInfo.InvariantCulture)}")
+                .WithStyle(ButtonStyle.Secondary));
+        }
+
+        return new ComponentBuilder().AddRow(row).Build();
+    }
+
+    /// <summary>Reads a reason button's id after <c>ai-quiz-report-reason:</c>; null when it is none.</summary>
+    public static (Guid RoundId, AiQuizReportReason Reason)? ReadReportReason(string roundId, string reason) =>
+        Guid.TryParseExact(roundId, "N", out var id)
+        && int.TryParse(reason, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+        && Enum.IsDefined((AiQuizReportReason)value)
+            ? (id, (AiQuizReportReason)value)
+            : null;
+
+    public static string ReasonLabel(AiQuizReportReason reason) => reason switch
+    {
+        AiQuizReportReason.GivesAnswerAway => "Gives the answer away",
+        AiQuizReportReason.WrongAnswer => "Wrong answer",
+        AiQuizReportReason.TooEasy => "Too easy",
+        _ => "Unclear"
+    };
+
+    /// <summary>What the reporter is told.</summary>
+    public static string ReportThanks(QuizReportOutcome outcome, AiQuizReportReason reason)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+
+        var thanks = $"🚩 Thanks: reported as *{ReasonLabel(reason).ToLowerInvariant()}*.";
+        return outcome.Retired
+            ? $"{thanks} The question is retired and won't be asked again."
+            : $"{thanks} {outcome.Reports.ToString(CultureInfo.InvariantCulture)} of {outcome.MembersToRetire.ToString(CultureInfo.InvariantCulture)} reports needed to retire it; an admin will look at it.";
+    }
+
+    /// <summary>A report as the admins see it (#582): the question, its answer, who reported it and why.</summary>
+    public static string ReportNotice(QuizReportNotice notice)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+
+        var round = notice.Round;
+        var builder = new StringBuilder();
+        builder.Append("🚩 **Quiz report** · ").Append(ReasonLabel(notice.Report.Reason)).Append(" · by <@")
+            .Append(notice.Report.UserId.ToString(CultureInfo.InvariantCulture)).Append('>')
+            .AppendLine(notice.Report.ByAdmin ? " (admin)" : string.Empty);
+        builder.Append("**").Append(Ask(round)).Append("** ").Append(DifficultyLabel(round.Difficulty)).AppendLine();
+        builder.Append("✅ ").Append(Escape(round.CorrectOption)).Append(" · ❌ ")
+            .AppendJoin(", ", round.Options.Where((_, index) => index != round.CorrectIndex).Select(Escape)).AppendLine();
+        builder.Append("-# ").Append(Escape(round.Guide));
+        if (!string.IsNullOrWhiteSpace(round.Section))
+        {
+            builder.Append(" › ").Append(Escape(round.Section));
+        }
+
+        builder.Append(" · <").Append(round.SourceUrl).AppendLine(">");
+        builder.Append(notice.Retired ? "**Retired**: it won't be asked again." : "Still asked")
+            .Append(" · ").Append(notice.Reports.ToString(CultureInfo.InvariantCulture))
+            .Append(notice.Reports == 1 ? " report" : " reports");
+        return builder.ToString();
+    }
+
+    /// <summary>The admins' button under a report or a review: retire, or reinstate a retired question.</summary>
+    public static MessageComponent RetireButtons(Guid chunkId, AiQuizQuestionKind kind, bool retired) =>
+        new ComponentBuilder()
+            .WithButton(
+                retired ? "Reinstate" : "Retire",
+                $"{(retired ? ComponentIds.AiQuizReinstateButtonId : ComponentIds.AiQuizRetireButtonId)}:{chunkId:N}:{((int)kind).ToString(CultureInfo.InvariantCulture)}",
+                retired ? ButtonStyle.Success : ButtonStyle.Danger,
+                new Emoji(retired ? "♻️" : "🗑️"))
+            .Build();
+
+    /// <summary>Reads a retire or reinstate button's id after its prefix; null when it is none.</summary>
+    public static (Guid ChunkId, AiQuizQuestionKind Kind)? ReadQuestionId(string chunkId, string kind) =>
+        Guid.TryParseExact(chunkId, "N", out var id)
+        && int.TryParse(kind, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+        && Enum.IsDefined((AiQuizQuestionKind)value)
+            ? (id, (AiQuizQuestionKind)value)
+            : null;
 
     /// <summary>The reveal button's id: <c>ai-quiz-reveal:{roundId}</c>.</summary>
     public static string RevealId(Guid roundId) => $"{ComponentIds.AiQuizRevealButtonId}:{roundId:N}";

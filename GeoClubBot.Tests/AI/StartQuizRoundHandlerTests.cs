@@ -36,6 +36,7 @@ public sealed class StartQuizRoundHandlerTests
     private readonly IKnowledgeIndex _index = Substitute.For<IKnowledgeIndex>();
     private readonly IAiQuizItemRepository _items = Substitute.For<IAiQuizItemRepository>();
     private readonly IAiQuizRoundRepository _rounds = Substitute.For<IAiQuizRoundRepository>();
+    private readonly IAiQuizReportRepository _reports = Substitute.For<IAiQuizReportRepository>();
     private readonly IChatModelClient _chat = Substitute.For<IChatModelClient>();
     private readonly IChatModelCatalog _catalog = Substitute.For<IChatModelCatalog>();
     private readonly IImageRelay _relay = Substitute.For<IImageRelay>();
@@ -62,6 +63,8 @@ public sealed class StartQuizRoundHandlerTests
         _rounds.ReadTalliesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyDictionary<AiQuizQuestionKind, QuizTally>>(new Dictionary<AiQuizQuestionKind, QuizTally>()));
         _places.ReadAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<KnownPlace>>([]));
+        _reports.ReadRetiredAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyCollection<(Guid ChunkId, AiQuizQuestionKind Kind)>>([]));
 
         _catalog.ReadChainAsync(Arg.Any<ChatModelRequirements>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<string>>([Model]));
@@ -70,6 +73,21 @@ public sealed class StartQuizRoundHandlerTests
         _relay.ReadAsDataUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<string?>("data:image/png;base64,AAAA"));
         _chat.CompleteAsync(Arg.Any<AiChatRequest>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<AiChatResponse>.Success(new AiChatResponse(Rating, Model, new AiTokenUsage(100, 50)))));
+    }
+
+    [Fact]
+    public async Task ARetiredQuestion_IsNeverAsked_EvenWhenThePictureIsDrawn()
+    {
+        Rated(AiQuizQuestionKind.Country, "Estonia", AiQuizDifficulty.Easy);
+        var picture = _chunks.Single();
+        _reports.ReadRetiredAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyCollection<(Guid ChunkId, AiQuizQuestionKind Kind)>>([(picture.Id, AiQuizQuestionKind.Country)]));
+        _settings.OnTheSpotRatings = 0;
+
+        var result = await Handler().Handle(Command(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(QuizErrorCodes.NotReady);
     }
 
     [Fact]
@@ -318,7 +336,7 @@ public sealed class StartQuizRoundHandlerTests
         var rater = new QuizPictureRater(_chat, _catalog, _relay, _budget, _items, _rounds, new KnownPlaceDirectory(_places), Options.Create(_ai),
             Options.Create(_settings), TimeProvider.System, NullLogger<QuizPictureRater>.Instance);
 
-        return new StartQuizRoundHandler(_index, _items, _rounds, rater, new QuizPictureDraw(_index, _items, countries, rater), overlap, countries, Options.Create(_settings), Options.Create(_ai),
+        return new StartQuizRoundHandler(_index, _items, _rounds, _reports, rater, new QuizPictureDraw(_index, _items, countries, rater), overlap, countries, Options.Create(_settings), Options.Create(_ai),
             TimeProvider.System, NullLogger<StartQuizRoundHandler>.Instance);
     }
 }

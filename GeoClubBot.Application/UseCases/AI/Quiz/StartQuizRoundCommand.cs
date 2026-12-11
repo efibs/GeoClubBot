@@ -34,6 +34,7 @@ public static class QuizErrorCodes
     public const string AlreadyGuessed = "ai.quiz_already_guessed";
     public const string AlreadyRevealed = "ai.quiz_already_revealed";
     public const string NotYoursToReveal = "ai.quiz_not_yours_to_reveal";
+    public const string AlreadyReported = "ai.quiz_already_reported";
 }
 
 /// <summary>
@@ -48,6 +49,7 @@ public sealed partial class StartQuizRoundHandler(
     IKnowledgeIndex knowledgeIndex,
     IAiQuizItemRepository items,
     IAiQuizRoundRepository rounds,
+    IAiQuizReportRepository reports,
     QuizPictureRater rater,
     QuizPictureDraw pictureDraw,
     MainGuideOverlap mainGuide,
@@ -152,10 +154,12 @@ public sealed partial class StartQuizRoundHandler(
             var fresh = drawn.Where(item => !stale.Contains(item.ChunkId)).Select(item => byId[item.ChunkId]).ToList();
             fresh = await KeepLesserKnownAsync(fresh, lesserKnownOnly, cancellationToken).ConfigureAwait(false);
 
+            // The draw leaves out pictures whose every question is retired; one of a picture's questions may still be (#582).
+            var retired = await reports.ReadRetiredAsync([.. drawn.Select(item => item.ChunkId)], cancellationToken).ConfigureAwait(false);
             foreach (var item in drawn)
             {
                 var hit = fresh.FirstOrDefault(candidate => candidate.Id == item.ChunkId);
-                if (hit is not null && wanted.QuestionOf(item, kinds) is { } question)
+                if (hit is not null && wanted.QuestionOf(item, kinds, retired) is { } question)
                 {
                     return (hit, question);
                 }
@@ -212,9 +216,11 @@ public sealed partial class StartQuizRoundHandler(
 
             if (outcome.Item is { } item)
             {
+                // Rated again after a version change, a picture keeps the questions retired before (#582).
+                var retired = await reports.ReadRetiredAsync([item.ChunkId], cancellationToken).ConfigureAwait(false);
                 foreach (var kinds in wanted.KindGroups)
                 {
-                    if (wanted.QuestionOf(item, kinds) is { } question)
+                    if (wanted.QuestionOf(item, kinds, retired) is { } question)
                     {
                         return (picture, question);
                     }
@@ -302,9 +308,15 @@ public sealed partial class StartQuizRoundHandler(
     /// <param name="KindGroups">The kinds of question asked, a group at a time: each group drawn together, the next only when it has none.</param>
     private sealed record QuizWanted(IReadOnlyList<IReadOnlyList<AiQuizQuestionKind>> KindGroups, IReadOnlyList<AiQuizDifficulty> Difficulties)
     {
-        /// <summary>The item's first question of one of the kinds, at a difficulty wanted; null when it has none.</summary>
-        public AiQuizItemQuestion? QuestionOf(AiQuizItem item, IReadOnlyList<AiQuizQuestionKind> kinds) =>
-            kinds.Select(item.QuestionOf).FirstOrDefault(question => question is not null && Difficulties.Contains(question.Difficulty));
+        /// <summary>The item's first question of one of the kinds, at a difficulty wanted and not retired; null when it has none.</summary>
+        public AiQuizItemQuestion? QuestionOf(
+            AiQuizItem item,
+            IReadOnlyList<AiQuizQuestionKind> kinds,
+            IReadOnlyCollection<(Guid ChunkId, AiQuizQuestionKind Kind)> retired) =>
+            kinds.Select(item.QuestionOf).FirstOrDefault(question =>
+                question is not null
+                && Difficulties.Contains(question.Difficulty)
+                && !retired.Contains((item.ChunkId, question.Kind)));
     }
 
     [LoggerMessage(LogLevel.Information, "Quiz: asking {SourceUrl} as a {Kind} question ({Difficulty}) for {Country}.")]

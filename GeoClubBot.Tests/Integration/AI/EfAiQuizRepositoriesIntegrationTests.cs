@@ -142,6 +142,54 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
     }
 
     [Fact]
+    public async Task RetiredQuestions_AreNeverDrawn_AndReportsAreKeptOnePerMember()
+    {
+        var country = $"country-{Guid.NewGuid():N}";
+        var kept = Item(country, AiQuizQuestionKind.Country, AiQuizDifficulty.Easy);
+        var retired = Item(country, AiQuizQuestionKind.Country, AiQuizDifficulty.Easy);
+        var round = RoundOf(retired.ChunkId);
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var items = new EfAiQuizItemRepository(dbContext);
+            await items.ReplaceAsync(kept);
+            await items.ReplaceAsync(retired);
+            new EfAiQuizRoundRepository(dbContext).Add(round);
+            var reports = new EfAiQuizReportRepository(dbContext);
+            reports.Add(AiQuizReport.Create(round, 7, false, AiQuizReportReason.GivesAnswerAway, QuizRounds.AskedAt));
+            reports.Add(AiQuizReport.Create(round, 8, false, AiQuizReportReason.Unclear, QuizRounds.AskedAt));
+            reports.Retire(AiQuizRetiredQuestion.Create(retired.ChunkId, AiQuizQuestionKind.Country, 8, AiQuizReportReason.Unclear, QuizRounds.AskedAt));
+            await dbContext.SaveChangesAsync();
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var drawn = await new EfAiQuizItemRepository(dbContext)
+                .DrawAsync(new QuizItemDraw([AiQuizQuestionKind.Country], [AiQuizDifficulty.Easy], 1, [country]), 10);
+            drawn.Select(item => item.ChunkId).Should().Equal(kept.ChunkId);
+
+            var reports = new EfAiQuizReportRepository(dbContext);
+            (await reports.ReadAsync(retired.ChunkId, AiQuizQuestionKind.Country)).Select(report => report.UserId).Should().Equal(7UL, 8UL);
+            (await reports.ReadRetiredAsync([kept.ChunkId, retired.ChunkId])).Should().Equal((retired.ChunkId, AiQuizQuestionKind.Country));
+
+            reports.Add(AiQuizReport.Create(round, 7, false, AiQuizReportReason.TooEasy, QuizRounds.AskedAt));
+            var twice = async () => await dbContext.SaveChangesAsync();
+            await twice.Should().ThrowAsync<DbUpdateException>("a member reports a question once");
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var reports = new EfAiQuizReportRepository(dbContext);
+            reports.Reinstate((await reports.ReadRetiredAsync(retired.ChunkId, AiQuizQuestionKind.Country))!);
+            await dbContext.SaveChangesAsync();
+
+            var drawn = await new EfAiQuizItemRepository(dbContext)
+                .DrawAsync(new QuizItemDraw([AiQuizQuestionKind.Country], [AiQuizDifficulty.Easy], 1, [country]), 10);
+            drawn.Should().HaveCount(2, "a reinstated question is asked again");
+        }
+    }
+
+    [Fact]
     public async Task Streaks_AreTheLatestGuessesRun_AndTheLongest()
     {
         var member = (ulong)Random.Shared.NextInt64(1, long.MaxValue);

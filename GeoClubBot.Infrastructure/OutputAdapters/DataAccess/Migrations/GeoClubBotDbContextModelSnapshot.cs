@@ -17,7 +17,7 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211202126_AddQuizAnswerStreaks";
+    public override string LastMigrationId => "20261211202714_AddQuizReports";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -399,6 +399,73 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Kind", "Difficulty");
 
                 b.ToTable("AiQuizItemQuestions");
+            });
+
+        modelBuilder.Entity("Entities.AiQuizReport", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<bool>("ByAdmin")
+                    .HasColumnType("boolean");
+
+                b.Property<Guid>("ChunkId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset?>("DismissedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
+                b.Property<DateTimeOffset>("ReportedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("RoundId")
+                    .HasColumnType("uuid");
+
+                b.Property<decimal>("UserId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ReportedAtUtc");
+
+                b.HasIndex("ChunkId", "Kind", "UserId")
+                    .IsUnique();
+
+                b.ToTable("AiQuizReports");
+            });
+
+        modelBuilder.Entity("Entities.AiQuizRetiredQuestion", b =>
+            {
+                b.Property<Guid>("ChunkId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Kind")
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
+                b.Property<DateTimeOffset>("RetiredAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<decimal>("RetiredByUserId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.HasKey("ChunkId", "Kind");
+
+                b.ToTable("AiQuizRetiredQuestions");
             });
 
         modelBuilder.Entity("Entities.AiQuizRound", b =>

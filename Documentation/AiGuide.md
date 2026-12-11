@@ -209,6 +209,8 @@ worth knowing:
 | `AI:Quiz:Speed:LowestPercent` | 50 | Share of its value a right answer scores at the reveal |
 | `AI:Quiz:Streaks:Milestones` | `[5, 10, 20]` | Runs of right answers whose answer earns the streak bonus (#587); `[]` pays none |
 | `AI:Quiz:Streaks:BonusPercent` | 50 | The bonus, as a share of what the milestone answer scored |
+| `AI:Quiz:Reports:ChannelId` | null | Where 🚩 reports are posted for admins, with Retire / Reinstate (#582); null posts nowhere |
+| `AI:Quiz:Reports:MembersToRetire` | 2 | Different members whose reports retire a question; an admin's alone does |
 | `AI:AllowedChannelIds` | `[]` (all) | Restrict which channels the bot answers in |
 | `AI:Retrieval:ExcerptLimit` | 10 | Guide excerpts offered per question |
 | `AI:Retrieval:MaxCarriedExcerpts` | 6 | Excerpts a follow-up carries over from the answer it replies to; 0 carries none |
@@ -1146,6 +1148,16 @@ current streak is their latest guess's, their best the longest (`ReadStreaksAsyn
 run and the next milestone, or that a wrong answer ended it; `/ai quiz-scores` shows runs of 2 or more
 beside each member, and the member's own current and best. Migration `AddQuizAnswerStreaks` worked out the
 runs of the guesses made before it (`BackfillStreaksSql`); no bonus was paid for them.
+
+**Reports** (#582). Each question has a 🚩 *Report* button, which offers four reasons privately (gives the
+answer away, wrong answer, too easy, unclear). Each report is kept (`AiQuizReports`, one per member and
+question, for improving the rating prompt later). An admin's report (Administrator or Manage Messages)
+retires the question at once; otherwise `AI:Quiz:Reports:MembersToRetire` (2) different members' do
+(`AiQuizReportRule`, Domain). A retired question (`AiQuizRetiredQuestions`, keyed by picture and kind, apart
+from the rating so it outlives a re-rating) is never drawn: the draw leaves it out, and the handler skips
+it among a picture's questions, rated on the spot too. With `Reports:ChannelId` set, every report is posted
+there with the picture and a Retire or Reinstate button for admins. Reinstating dismisses the reports so
+far, so only new ones count.
 `/ai quiz-scores` shows the best members over all time and over the last `LeaderboardRecentDays`, ties
 sharing a rank, with the member's own standing. Buttons of messages from before #491 still work:
 *Another* draws a new question, and the old self-judged buttons say the old quiz kept no score.

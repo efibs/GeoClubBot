@@ -78,9 +78,12 @@ public sealed partial class InteractionModuleLoadingTests
             .OfType<ButtonComponent>()
             .Select(button => button.CustomId)
             .Concat([ComponentIds.AiQuizRightButtonId, ComponentIds.AiQuizWrongButtonId, "ai-quiz-again:0:"])
+            .Concat(ButtonIdsOf(AiQuizFormatter.ReportReasons(round.Id)))
+            .Concat(ButtonIdsOf(AiQuizFormatter.RetireButtons(round.ChunkId, round.Kind, retired: false)))
+            .Concat(ButtonIdsOf(AiQuizFormatter.RetireButtons(round.ChunkId, round.Kind, retired: true)))
             .ToList();
 
-        buttonIds.Should().HaveCount(revealed ? 8 : 9);
+        buttonIds.Should().HaveCount(revealed ? 15 : 16);
         foreach (var id in buttonIds)
         {
             var interaction = Substitute.For<IComponentInteraction>();
@@ -89,6 +92,9 @@ public sealed partial class InteractionModuleLoadingTests
             service.SearchComponentCommand(interaction).IsSuccess.Should().BeTrue($"the button id '{id}' must reach a handler");
         }
     }
+
+    private static IEnumerable<string> ButtonIdsOf(MessageComponent component) =>
+        component.Components.OfType<ActionRowComponent>().SelectMany(row => row.Components).OfType<ButtonComponent>().Select(button => button.CustomId);
 
     /// <summary>
     /// Discord takes a command's default permissions from its top-level group only, so a subcommand's own

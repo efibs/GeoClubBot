@@ -51,6 +51,18 @@ public class ComponentIds
     /// <summary>Shows a quiz question's answer early: <c>ai-quiz-reveal:{roundId}</c>.</summary>
     public const string AiQuizRevealButtonId = "ai-quiz-reveal";
 
+    /// <summary>Flags a quiz question as bad (#582): <c>ai-quiz-report:{roundId}</c>, which offers the reasons.</summary>
+    public const string AiQuizReportButtonId = "ai-quiz-report";
+
+    /// <summary>A reason for a report: <c>ai-quiz-report-reason:{roundId}:{reason}</c>.</summary>
+    public const string AiQuizReportReasonButtonId = "ai-quiz-report-reason";
+
+    /// <summary>An admin retires a quiz question: <c>ai-quiz-retire:{chunkId}:{kind}</c>.</summary>
+    public const string AiQuizRetireButtonId = "ai-quiz-retire";
+
+    /// <summary>An admin asks a retired quiz question again: <c>ai-quiz-reinstate:{chunkId}:{kind}</c>.</summary>
+    public const string AiQuizReinstateButtonId = "ai-quiz-reinstate";
+
     public const string SelfRolesSelectButtonId =
         "self-roles-select-btn";
     public const string SelfRolesSelectMenuId =

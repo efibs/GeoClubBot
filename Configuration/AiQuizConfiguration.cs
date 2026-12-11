@@ -60,10 +60,13 @@ public class AiQuizConfiguration : IValidatableObject
     [Required]
     public AiQuizStreakConfiguration Streaks { get; set; } = new();
 
+    [Required]
+    public AiQuizReportsConfiguration Reports { get; set; } = new();
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         // Data annotations stop at the section; the nested sections' own ranges are read here.
-        foreach (var (name, section) in new (string, object?)[] { (nameof(Rating), Rating), (nameof(Learning), Learning), (nameof(Speed), Speed), (nameof(Streaks), Streaks) })
+        foreach (var (name, section) in new (string, object?)[] { (nameof(Rating), Rating), (nameof(Learning), Learning), (nameof(Speed), Speed), (nameof(Streaks), Streaks), (nameof(Reports), Reports) })
         {
             var results = new List<ValidationResult>();
             if (section is not null && !Validator.TryValidateObject(section, new ValidationContext(section), results, validateAllProperties: true))
@@ -141,6 +144,20 @@ public class AiQuizStreakConfiguration
     /// <summary>The bonus, as a share (in percent) of what the milestone answer scored.</summary>
     [Range(0, 1_000)]
     public int BonusPercent { get; set; } = 50;
+}
+
+/// <summary>
+/// The 🚩 under each quiz question (#582): an admin's report retires the question at once, otherwise
+/// <see cref="MembersToRetire"/> different members' reports do. Reports are always stored.
+/// </summary>
+public class AiQuizReportsConfiguration
+{
+    /// <summary>Where each report is posted for the admins, with the picture and Retire/Reinstate; null posts nowhere.</summary>
+    public ulong? ChannelId { get; set; }
+
+    /// <summary>Different members whose reports retire a question.</summary>
+    [Range(1, 100)]
+    public int MembersToRetire { get; set; } = 2;
 }
 
 /// <summary>
