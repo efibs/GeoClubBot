@@ -54,7 +54,7 @@ public sealed class AiQuizFormatterTests
 
         var text = AiQuizFormatter.Revealed(round);
 
-        text.Should().Contain("✅ **Estonia** · 1 of 2 got it\n> Estonian bollards carry a red reflector on a black band.\n-# PlonkIt › Bollards · <https://www.plonkit.net/estonia#bollards>");
+        text.Should().Contain("✅ **Estonia** · 1 of 2 got it\n⚡ Fastest: <@2> 0 s\n> Estonian bollards carry a red reflector on a black band.\n-# PlonkIt › Bollards · <https://www.plonkit.net/estonia#bollards>");
     }
 
     [Fact]
@@ -77,8 +77,47 @@ public sealed class AiQuizFormatterTests
         var guess = round.Guess(2, 1, QuizRounds.AskedAt)!;
 
         AiQuizFormatter.Verdict(new QuizGuessOutcome(round, guess, new QuizScoreLine(2, 3, 1, 1), new QuizScoreLine(2, 3, 1, 1), 7))
-            .Should().StartWith("✅ Right: **Estonia**! +30 points.");
+            .Should().StartWith("✅ Right: **Estonia**! +30 points: answered after 0 s.");
     }
+
+    [Fact]
+    public void Verdict_SaysWhatASlowRightAnswerScored_OfItsValue()
+    {
+        var round = QuizRounds.Round(speed: new AiQuizSpeedRule(TimeSpan.FromSeconds(30), 50));
+        var guess = round.Guess(2, round.CorrectIndex, QuizRounds.AskedAt.AddSeconds(315))!;
+
+        AiQuizFormatter.Verdict(new QuizGuessOutcome(round, guess, new QuizScoreLine(2, 15, 1, 1), new QuizScoreLine(2, 15, 1, 1), 7))
+            .Should().StartWith("✅ Right: **Estonia**! +15 points of 20: answered after 5 min 15 s.");
+    }
+
+    [Fact]
+    public void Question_StatesTheSpeedRule_WhenTheRoundHasOne()
+    {
+        AiQuizFormatter.Question(QuizRounds.Round(speed: new AiQuizSpeedRule(TimeSpan.FromSeconds(30), 50)))
+            .Should().Contain("only you see whether you were right. Full points for 30 s, then down to 50 % by the reveal.\n");
+        AiQuizFormatter.Question(QuizRounds.Round()).Should().NotContain("Full points");
+    }
+
+    [Fact]
+    public void Revealed_NamesTheFastestRightAnswers()
+    {
+        var round = QuizRounds.Round();
+        round.Guess(5, round.CorrectIndex, QuizRounds.AskedAt.AddSeconds(75));
+        round.Guess(6, 0, QuizRounds.AskedAt.AddSeconds(5));
+        round.Guess(7, round.CorrectIndex, QuizRounds.AskedAt.AddSeconds(12));
+        round.Reveal(QuizRounds.AskedAt.AddMinutes(10));
+
+        AiQuizFormatter.Revealed(round).Should().Contain("⚡ Fastest: <@7> 12 s · <@5> 1 min 15 s\n");
+    }
+
+    [Theory]
+    [InlineData(0, "0 s")]
+    [InlineData(59, "59 s")]
+    [InlineData(120, "2 min")]
+    [InlineData(3_725, "1 h 2 min")]
+    [InlineData(7_200, "2 h")]
+    public void Duration_IsShort(int seconds, string expected) =>
+        AiQuizFormatter.Duration(TimeSpan.FromSeconds(seconds)).Should().Be(expected);
 
     [Fact]
     public void Buttons_OfferFourAnswers_ThenRevealAndAnother()

@@ -286,7 +286,17 @@ public sealed partial class StartQuizRoundHandler(
             request.ChannelId,
             request.UserId,
             nowUtc,
-            TimeSpan.FromMinutes(Math.Max(1, settings.RevealAfterMinutes)));
+            TimeSpan.FromMinutes(Math.Max(1, settings.RevealAfterMinutes)),
+            SpeedOf(settings));
+    }
+
+    /// <summary>How right answers' points fall with time (#578); null when speed points are off.</summary>
+    public static AiQuizSpeedRule? SpeedOf(AiQuizConfiguration settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return settings.Speed is { Enabled: true } speed
+            ? new AiQuizSpeedRule(TimeSpan.FromSeconds(speed.FullPointsSeconds), speed.LowestPercent)
+            : null;
     }
 
     /// <param name="KindGroups">The kinds of question asked, a group at a time: each group drawn together, the next only when it has none.</param>

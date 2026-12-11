@@ -61,6 +61,16 @@ public class AiQuizRound : BaseEntity
 
     public DateTimeOffset? RevealedAtUtc { get; private set; }
 
+    /// <summary>Seconds a right answer scores in full (#578); null when its points do not fall with time.</summary>
+    public int? SpeedFullSeconds { get; private set; }
+
+    /// <summary>The share of its value (in percent) a right answer scores just before the reveal.</summary>
+    public int SpeedLowestPercent { get; private set; } = 100;
+
+    /// <summary>How the round's right answers lose points with time; null when they do not.</summary>
+    public AiQuizSpeedRule? Speed =>
+        SpeedFullSeconds is { } seconds ? new AiQuizSpeedRule(TimeSpan.FromSeconds(seconds), SpeedLowestPercent) : null;
+
     public List<AiQuizGuess> Guesses { get; private set; } = [];
 
     public bool IsRevealed => RevealedAtUtc is not null;
@@ -70,6 +80,7 @@ public class AiQuizRound : BaseEntity
     public int RightGuesses => Guesses.Count(guess => guess.Correct);
 
     /// <param name="options">The options in the order to show them, the right one among them.</param>
+    /// <param name="speed">How right answers lose points with time (#578); null scores them in full whenever they came.</param>
     public static AiQuizRound Create(
         Guid chunkId,
         AiQuizQuestionKind kind,
@@ -88,7 +99,8 @@ public class AiQuizRound : BaseEntity
         ulong channelId,
         ulong askedByUserId,
         DateTimeOffset askedAtUtc,
-        TimeSpan revealAfter)
+        TimeSpan revealAfter,
+        AiQuizSpeedRule? speed = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (options.Count != OptionCount)
@@ -119,7 +131,9 @@ public class AiQuizRound : BaseEntity
             ChannelId = channelId,
             AskedByUserId = askedByUserId,
             AskedAtUtc = askedAtUtc,
-            RevealAtUtc = askedAtUtc + revealAfter
+            RevealAtUtc = askedAtUtc + revealAfter,
+            SpeedFullSeconds = speed is null ? null : (int)speed.FullFor.TotalSeconds,
+            SpeedLowestPercent = speed?.LowestPercent ?? 100
         };
     }
 
@@ -141,7 +155,10 @@ public class AiQuizRound : BaseEntity
         }
 
         var correct = optionIndex == CorrectIndex;
-        var guess = AiQuizGuess.Create(Id, userId, optionIndex, correct, AiQuizScoring.PointsFor(Difficulty, correct), nowUtc);
+        var points = correct && Speed is { } speed
+            ? speed.PointsFor(AiQuizScoring.ValueOf(Difficulty), nowUtc - AskedAtUtc, RevealAtUtc - AskedAtUtc)
+            : AiQuizScoring.PointsFor(Difficulty, correct);
+        var guess = AiQuizGuess.Create(Id, userId, optionIndex, correct, points, nowUtc);
         Guesses.Add(guess);
         return guess;
     }
@@ -214,4 +231,28 @@ public static class AiQuizScoring
     /// <summary>The points an answer scores, negative when wrong.</summary>
     public static int PointsFor(AiQuizDifficulty difficulty, bool correct) =>
         correct ? ValueOf(difficulty) : -CostOf(difficulty);
+}
+
+/// <summary>
+/// Speed points (#578): a right answer scores in full for <paramref name="FullFor"/> after the question is
+/// posted, then less, evenly, down to <paramref name="LowestPercent"/> of its value at the reveal. A wrong
+/// answer's cost does not change with time.
+/// </summary>
+public sealed record AiQuizSpeedRule(TimeSpan FullFor, int LowestPercent)
+{
+    /// <param name="value">What the right answer is worth in full.</param>
+    /// <param name="answeredAfter">How long after the question was posted the answer came.</param>
+    /// <param name="openFor">How long the question is open: from posting to its reveal.</param>
+    public int PointsFor(int value, TimeSpan answeredAfter, TimeSpan openFor)
+    {
+        var falling = openFor - FullFor;
+        if (answeredAfter <= FullFor || falling <= TimeSpan.Zero)
+        {
+            return value;
+        }
+
+        var share = Math.Min(1.0, (answeredAfter - FullFor) / falling);
+        var lowest = Math.Clamp(LowestPercent, 0, 100) / 100.0;
+        return (int)Math.Round(value * (1.0 - (share * (1.0 - lowest))), MidpointRounding.AwayFromZero);
+    }
 }

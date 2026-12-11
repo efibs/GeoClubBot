@@ -17,6 +17,9 @@ public static class AiQuizFormatter
     /// <summary>Longest explanation shown; a slide's notes can run to pages.</summary>
     public const int MaxExplanationLength = 500;
 
+    /// <summary>Right answers named as the fastest at the reveal.</summary>
+    private const int FastestShown = 3;
+
     /// <summary>Discord's limit on a button's label.</summary>
     private const int MaxLabelLength = 80;
 
@@ -36,7 +39,14 @@ public static class AiQuizFormatter
         var builder = new StringBuilder();
         AppendHeading(builder, round);
 
-        builder.AppendLine("Pick an answer below: one guess each, and only you see whether you were right.");
+        builder.Append("Pick an answer below: one guess each, and only you see whether you were right.");
+        if (round.Speed is { } speed)
+        {
+            builder.Append(" Full points for ").Append(Duration(speed.FullFor)).Append(", then down to ")
+                .Append(speed.LowestPercent.ToString(CultureInfo.InvariantCulture)).Append(" % by the reveal.");
+        }
+
+        builder.AppendLine();
         builder.Append("-# ").Append(Tally(round)).Append(" · the answer is shown ")
             .Append(new TimestampTag(round.RevealAtUtc, TimestampTagStyles.Relative));
         return builder.ToString();
@@ -57,6 +67,7 @@ public static class AiQuizFormatter
             var count => $"{round.RightGuesses.ToString(CultureInfo.InvariantCulture)} of {count.ToString(CultureInfo.InvariantCulture)} got it"
         });
 
+        AppendFastest(builder, round);
         AppendExplanation(builder, round);
         return builder.ToString();
     }
@@ -70,8 +81,15 @@ public static class AiQuizFormatter
         var builder = new StringBuilder();
         if (outcome.Guess.Correct)
         {
+            var value = AiQuizScoring.ValueOf(round.Difficulty);
             builder.Append("✅ Right: **").Append(Escape(round.CorrectOption)).Append("**! +")
-                .Append(Points(outcome.Guess.Points)).AppendLine(".");
+                .Append(Points(outcome.Guess.Points));
+            if (outcome.Guess.Points < value)
+            {
+                builder.Append(" of ").Append(value.ToString(CultureInfo.InvariantCulture));
+            }
+
+            builder.Append(": answered after ").Append(Duration(outcome.Guess.AnsweredAtUtc - round.AskedAtUtc)).AppendLine(".");
         }
         else
         {
@@ -225,6 +243,44 @@ public static class AiQuizFormatter
             .Append(" (").Append(Points(AiQuizScoring.ValueOf(round.Difficulty))).Append(", wrong ")
             .Append(Points(-AiQuizScoring.CostOf(round.Difficulty))).AppendLine(")");
         builder.Append("**").Append(Ask(round)).AppendLine("**");
+    }
+
+    /// <summary>The fastest right answers (#578), so speed shows at the reveal.</summary>
+    private static void AppendFastest(StringBuilder builder, AiQuizRound round)
+    {
+        var fastest = round.Guesses
+            .Where(guess => guess.Correct)
+            .OrderBy(guess => guess.AnsweredAtUtc)
+            .Take(FastestShown)
+            .ToList();
+        if (fastest.Count == 0)
+        {
+            return;
+        }
+
+        builder.Append("⚡ Fastest: ").AppendJoin(" · ", fastest.Select(guess =>
+            $"<@{guess.UserId.ToString(CultureInfo.InvariantCulture)}> {Duration(guess.AnsweredAtUtc - round.AskedAtUtc)}")).AppendLine();
+    }
+
+    /// <summary>A short time span: "12 s", "3 min 5 s", "2 h 10 min".</summary>
+    public static string Duration(TimeSpan span)
+    {
+        if (span < TimeSpan.Zero)
+        {
+            span = TimeSpan.Zero;
+        }
+
+        var seconds = (long)span.TotalSeconds;
+        return seconds switch
+        {
+            < 60 => $"{seconds.ToString(CultureInfo.InvariantCulture)} s",
+            < 3_600 => seconds % 60 == 0
+                ? $"{(seconds / 60).ToString(CultureInfo.InvariantCulture)} min"
+                : $"{(seconds / 60).ToString(CultureInfo.InvariantCulture)} min {(seconds % 60).ToString(CultureInfo.InvariantCulture)} s",
+            _ => seconds / 60 % 60 == 0
+                ? $"{(seconds / 3_600).ToString(CultureInfo.InvariantCulture)} h"
+                : $"{(seconds / 3_600).ToString(CultureInfo.InvariantCulture)} h {(seconds / 60 % 60).ToString(CultureInfo.InvariantCulture)} min"
+        };
     }
 
     private static void AppendExplanation(StringBuilder builder, AiQuizRound round)
