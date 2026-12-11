@@ -49,6 +49,13 @@ public static class AiQuizReviewFormatter
         builder.AppendLine();
         builder.Append("✅ ").Append(AiQuizFormatter.Escape(question.Answer)).Append(" · ❌ ")
             .AppendJoin(", ", question.Decoys.Select(AiQuizFormatter.Escape)).AppendLine();
+        foreach (var decoy in question.Decoys)
+        {
+            if (question.NoteOn(decoy) is { } note)
+            {
+                builder.Append("-# ↳ ").Append(AiQuizFormatter.Escape(decoy)).Append(": ").AppendLine(AiQuizFormatter.Escape(note));
+            }
+        }
 
         if (!string.IsNullOrWhiteSpace(question.HowToTell))
         {

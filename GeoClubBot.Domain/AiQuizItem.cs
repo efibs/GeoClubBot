@@ -123,12 +123,26 @@ public class AiQuizItemQuestion
 
     public const int MaxHowToTellLength = 200;
 
+    /// <summary>
+    /// Per wrong answer, in the order of <see cref="Decoys"/>, what would have pointed to it instead (#584);
+    /// an empty string where the model could not back one. Empty when it wrote none.
+    /// </summary>
+    public List<string> DecoyNotes { get; private set; } = [];
+
+    /// <summary>The note on one wrong answer; null when there is none.</summary>
+    public string? NoteOn(string decoy)
+    {
+        var index = Decoys.FindIndex(candidate => string.Equals(candidate, decoy, StringComparison.Ordinal));
+        return index >= 0 && index < DecoyNotes.Count && DecoyNotes[index].Length > 0 ? DecoyNotes[index] : null;
+    }
+
     public static AiQuizItemQuestion Create(
         AiQuizQuestionKind kind,
         string answer,
         IEnumerable<string> decoys,
         AiQuizDifficulty difficulty,
-        string? howToTell = null)
+        string? howToTell = null,
+        IReadOnlyList<string>? decoyNotes = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(answer);
         ArgumentNullException.ThrowIfNull(decoys);
@@ -140,7 +154,8 @@ public class AiQuizItemQuestion
             Decoys = [.. decoys],
             Difficulty = difficulty,
             RatedDifficulty = difficulty,
-            HowToTell = howToTell is { Length: > MaxHowToTellLength } ? howToTell[..MaxHowToTellLength] : howToTell
+            HowToTell = howToTell is { Length: > MaxHowToTellLength } ? howToTell[..MaxHowToTellLength] : howToTell,
+            DecoyNotes = decoyNotes is { Count: > 0 } ? [.. decoyNotes] : []
         };
     }
 
@@ -170,7 +185,8 @@ public class AiQuizItemQuestion
             RatedDifficulty = RatedDifficulty,
             Guesses = Guesses,
             RightGuesses = RightGuesses,
-            HowToTell = HowToTell
+            HowToTell = HowToTell,
+            DecoyNotes = [.. DecoyNotes]
         };
 
     private AiQuizItemQuestion()

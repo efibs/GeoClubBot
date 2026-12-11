@@ -196,7 +196,7 @@ worth knowing:
 | `AI:Quiz:Rating:Enabled` | true | The nightly rating run (`AI:QuizRatingSchedule`, 04:45 UTC) |
 | `AI:Quiz:Rating:MaxDailyBudgetPercent` | 20 | Ceiling on the day's shared counter while rating |
 | `AI:Quiz:Rating:MaxPicturesPerRun` | 60 | Pictures rated per run |
-| `AI:Quiz:Rating:Version` | 3 | Raise after a prompt change: every picture is rated again (2: maps, writing and lesson, #538; 3: "how to tell", #583) |
+| `AI:Quiz:Rating:Version` | 4 | Raise after a prompt change: every picture is rated again (2: maps, writing and lesson, #538; 3: "how to tell", #583; 4: why the wrong answers are wrong, #584) |
 | `AI:Quiz:Rating:TimeoutSeconds` | 90 | How long one picture may take the model |
 | `AI:Quiz:Rating:Reasoning` | `low` | How much a reasoning model thinks first: `off`, `low`, `medium`, `high`, `default` |
 | `AI:Quiz:Rating:MaxReplyTokens` | 8000 | Reply budget, thinking included |
@@ -1101,6 +1101,15 @@ guide's words only, or "no". The guide's words are often long and cut off, or sa
 shows. The line is read by `QuizRatingPrompt` (one sentence, at most `MaxTellLength` characters, else
 left out), stored on the question (`AiQuizItemQuestion.HowToTell`) and the round, and shown as
 *💡 How to tell* above the guide's quote and link, in the verdict and at the reveal. It costs no request.
+
+**Why not** (#584). With the wrong answers the model writes, per wrong answer, one short line on what
+would have pointed to it instead (*"Latvia: bollards there have a white reflector"*), told to leave out
+any it cannot back and that fewer lines beat a guess. The lines are not checked against the guides: that
+would cost an embedding request per wrong answer, and the user chose the model's word alone. A line is
+kept only when it names one of that question's wrong answers (countries by any of their names), so it
+always sits under the answer it is about (`AiQuizItemQuestion.DecoyNotes`, in the order of the wrong
+answers; `AiQuizRound.OptionNotes`, in the order shown). A wrong guess's verdict shows the line on the
+answer picked (*🔎 Why not Latvia*), and the reveal shows all of them.
 `AiQuizRatingJob` (`AI:QuizRatingSchedule`, after the caption job) rates pictures within its own share,
 drawn a random country at a time (`QuizPictureDraw`), so a country with a large guide does not fill the
 quiz. When no rated picture fits a member's choice, `StartQuizRoundCommand` rates up to

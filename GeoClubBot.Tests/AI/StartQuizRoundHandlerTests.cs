@@ -105,6 +105,11 @@ public sealed class StartQuizRoundHandlerTests
         round.CountryName.Should().BeNull("naming the country would answer the question");
         round.Explanation.Should().StartWith("Estonian bollards");
         round.HowToTell.Should().Be("How to tell Estonia.");
+        round.OptionNotes.Should().HaveCount(4);
+        round.NoteOn(round.Options.IndexOf("Decoy 1")).Should().Be("Why 1.", "each note follows its answer through the shuffle");
+        round.NoteOn(round.Options.IndexOf("Decoy 2")).Should().BeNull();
+        round.NoteOn(round.Options.IndexOf("Decoy 3")).Should().Be("Why 3.");
+        round.NoteOn(round.CorrectIndex).Should().BeNull();
         round.RevealAtUtc.Should().Be(round.AskedAtUtc.AddMinutes(10));
         _rounds.Received(1).Add(round);
 
@@ -331,7 +336,7 @@ public sealed class StartQuizRoundHandlerTests
 
     private static AiQuizItem Item(KnowledgeHit picture, AiQuizQuestionKind kind, string answer, AiQuizDifficulty difficulty = AiQuizDifficulty.Easy) =>
         AiQuizItem.Create(picture.Id, 1, QuizPictureRater.ContentHashOf(picture), picture.Country, picture.SourceType, Model, QuizRounds.AskedAt,
-            [AiQuizItemQuestion.Create(kind, answer, ["Decoy 1", "Decoy 2", "Decoy 3"], difficulty, $"How to tell {answer}.")]);
+            [AiQuizItemQuestion.Create(kind, answer, ["Decoy 1", "Decoy 2", "Decoy 3"], difficulty, $"How to tell {answer}.", ["Why 1.", "", "Why 3."])]);
 
     private StartQuizRoundHandler Handler()
     {

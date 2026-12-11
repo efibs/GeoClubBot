@@ -244,6 +244,35 @@ public sealed class AiQuizFormatterTests
     }
 
     [Fact]
+    public void AWrongGuess_IsToldWhyItsAnswerIsWrong_AndTheRevealTellsAll()
+    {
+        var template = QuizRounds.Round();
+        var notes = template.Options.Select((option, index) => index == template.CorrectIndex ? "Never shown." : $"{option} has white reflectors.").ToList();
+        notes[(template.CorrectIndex + 1) % 4] = string.Empty;
+        var round = AiQuizRound.Create(template.ChunkId, template.Kind, template.Difficulty, template.Options, template.CorrectIndex, null,
+            template.Guide, template.Section, template.Explanation, template.SourceUrl, template.ImageUrl, null, false, null, 100, 1,
+            QuizRounds.AskedAt, TimeSpan.FromMinutes(10), optionNotes: notes);
+        var picked = (template.CorrectIndex + 2) % 4;
+        var silent = (template.CorrectIndex + 1) % 4;
+        var guess = round.Guess(7, picked, QuizRounds.AskedAt.AddSeconds(5))!;
+
+        var verdict = AiQuizFormatter.Verdict(new QuizGuessOutcome(round, guess, new QuizScoreLine(7, -7, 0, 1), new QuizScoreLine(7, -7, 0, 1), 30));
+        verdict.Should().Contain($"🔎 *Why not {round.Options[picked]}:* {round.Options[picked]} has white reflectors.");
+
+        round.Reveal(QuizRounds.AskedAt.AddMinutes(10));
+        var revealed = AiQuizFormatter.Revealed(round);
+        revealed.Should().Contain($"❌ *{round.Options[picked]}:* {round.Options[picked]} has white reflectors.");
+        revealed.Should().NotContain("Never shown").And.NotContain($"❌ *{round.Options[silent]}:*");
+
+        var silentGuess = AiQuizRound.Create(template.ChunkId, template.Kind, template.Difficulty, template.Options, template.CorrectIndex, null,
+            template.Guide, template.Section, template.Explanation, template.SourceUrl, template.ImageUrl, null, false, null, 100, 1,
+            QuizRounds.AskedAt, TimeSpan.FromMinutes(10), optionNotes: notes);
+        var quiet = silentGuess.Guess(8, silent, QuizRounds.AskedAt.AddSeconds(5))!;
+        AiQuizFormatter.Verdict(new QuizGuessOutcome(silentGuess, quiet, new QuizScoreLine(7, -7, 0, 1), new QuizScoreLine(7, -7, 0, 1), 30))
+            .Should().NotContain("Why not");
+    }
+
+    [Fact]
     public void ReportReasons_RoundTrip_ThroughTheirButtons()
     {
         var round = Guid.NewGuid();

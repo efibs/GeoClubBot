@@ -323,6 +323,40 @@ public sealed class QuizRatingPromptTests
         messages[0].ToPlainText().Should().Contain("Use only what the guide's words say");
     }
 
+    [Fact]
+    public void Parse_KeepsAWhyNotPerWrongAnswer_InTheWrongAnswersOrder()
+    {
+        var rating = Parse(FullReply + "\nCountry why not: Finland: Finnish bollards have a yellow band; Republic of Latvia: white reflectors; Lithuania: no");
+
+        rating.Questions[0].DecoyNotes.Should().Equal("White reflectors.", string.Empty, "Finnish bollards have a yellow band.");
+    }
+
+    [Fact]
+    public void Parse_KeepsWhyNotLinesWrittenOneAWrongAnswerPerLine()
+    {
+        var rating = Parse(FullReply.Replace("Lesson: country", "Lesson: region")
+            + "\nRegion why not:\n- Tartu County: inland, no sea ice roads\n- Harju County: Tallinn's suburbs\nClue tell: no");
+
+        rating.Questions.Single(question => question.Kind == AiQuizQuestionKind.Region).DecoyNotes
+            .Should().Equal("Inland, no sea ice roads.", string.Empty, "Tallinn's suburbs.");
+    }
+
+    [Theory]
+    [InlineData("no")]
+    [InlineData("Sweden: it is not in the answers")]
+    [InlineData("Latvia white reflectors")]
+    public void Parse_KeepsNoWhyNot_ThatNamesNoWrongAnswer(string line) =>
+        Parse(FullReply + "\nCountry why not: " + line).Questions[0].DecoyNotes.Should().BeEmpty();
+
+    [Fact]
+    public void BuildMessages_AsksWhyEachWrongAnswerIsWrong_AndToLeaveOutWhatCannotBeBacked()
+    {
+        var messages = QuizRatingPrompt.BuildMessages(QuizRounds.Picture("Estonian bollards."), "Estonia", "data:image/png;base64,AAAA");
+
+        messages[1].ToPlainText().Should().Contain("Country why not:").And.Contain("Region why not:").And.Contain("Clue why not:");
+        messages[0].ToPlainText().Should().Contain("leave out any wrong answer you cannot back");
+    }
+
     private static QuizRating Parse(string reply) => QuizRatingPrompt.Parse(reply, "EE", Places);
 
     private static KnownPlace Town(string name, string countryCode, long population) =>

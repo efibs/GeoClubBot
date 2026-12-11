@@ -294,7 +294,8 @@ public sealed partial class StartQuizRoundHandler(
             nowUtc,
             TimeSpan.FromMinutes(Math.Max(1, settings.RevealAfterMinutes)),
             SpeedOf(settings),
-            question.HowToTell);
+            question.HowToTell,
+            question.DecoyNotes.Count > 0 ? [.. options.Select(option => question.NoteOn(option) ?? string.Empty)] : null);
     }
 
     /// <summary>How right answers' points fall with time (#578); null when speed points are off.</summary>
