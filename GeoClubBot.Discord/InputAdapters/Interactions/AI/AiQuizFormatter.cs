@@ -478,7 +478,7 @@ public static class AiQuizFormatter
     private static string Label(string option) =>
         option.Length <= MaxLabelLength ? option : $"{option[..(MaxLabelLength - 1)]}…";
 
-    private static string Truncate(string text, int maxLength)
+    internal static string Truncate(string text, int maxLength)
     {
         var flat = text.Trim();
         if (flat.Length <= maxLength)
@@ -490,7 +490,7 @@ public static class AiQuizFormatter
         return $"{flat[..(cut > maxLength / 2 ? cut : maxLength - 1)].TrimEnd()}…";
     }
 
-    private static string Escape(string text) =>
+    internal static string Escape(string text) =>
         text.Replace("*", "\\*", StringComparison.Ordinal)
             .Replace("_", "\\_", StringComparison.Ordinal)
             .Replace("~", "\\~", StringComparison.Ordinal)

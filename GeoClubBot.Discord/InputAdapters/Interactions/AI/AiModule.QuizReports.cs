@@ -88,7 +88,9 @@ public partial class AiModule
                 .ConfigureAwait(false);
         }, ephemeral: true, failureMessage: "The question could not be changed just now.");
 
+    private bool IsQuizAdmin() => IsQuizAdmin(Context.User);
+
     /// <summary>Whether the member may reveal any question and retire questions: Administrator or Manage Messages.</summary>
-    private bool IsQuizAdmin() =>
-        Context.User is IGuildUser member && (member.GuildPermissions.Administrator || member.GuildPermissions.ManageMessages);
+    internal static bool IsQuizAdmin(IUser user) =>
+        user is IGuildUser member && (member.GuildPermissions.Administrator || member.GuildPermissions.ManageMessages);
 }

@@ -190,6 +190,75 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
     }
 
     [Fact]
+    public async Task TheReviewList_PutsReportedQuestionsFirst_ThenNewRatings_AndLeavesOutReviewedAndRetiredOnes()
+    {
+        // A rating generation of its own keeps other tests' questions off this list.
+        var version = Random.Shared.Next(1_000_000, int.MaxValue);
+        var country = $"country-{Guid.NewGuid():N}";
+        AiQuizItem Rated(int minutesAgo) =>
+            AiQuizItem.Create(Guid.NewGuid(), version, "hash", country, "guide", "model", QuizRounds.AskedAt.AddMinutes(-minutesAgo),
+                [AiQuizItemQuestion.Create(AiQuizQuestionKind.Country, "Estonia", ["Latvia", "Lithuania", "Finland"], AiQuizDifficulty.Easy)],
+                "EESTI", ["a map"]);
+
+        var older = Rated(30);
+        var newer = Rated(10);
+        var reportedOnce = Rated(50);
+        var reportedTwice = Rated(60);
+        var reviewed = Rated(5);
+        var reviewedButReportedAgain = Rated(70);
+        var retired = Rated(1);
+        var retiredAt = DateTimeOffset.UtcNow.AddYears(50);
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var items = new EfAiQuizItemRepository(dbContext);
+            foreach (var item in new[] { older, newer, reportedOnce, reportedTwice, reviewed, reviewedButReportedAgain, retired })
+            {
+                await items.ReplaceAsync(item);
+            }
+
+            reviewed.Questions[0].MarkReviewed(1, QuizRounds.AskedAt);
+            reviewedButReportedAgain.Questions[0].MarkReviewed(1, QuizRounds.AskedAt);
+            var reports = new EfAiQuizReportRepository(dbContext);
+            var dismissed = AiQuizReport.Create(RoundOf(reviewed.ChunkId), 7, false, AiQuizReportReason.TooEasy, QuizRounds.AskedAt);
+            dismissed.Dismiss(QuizRounds.AskedAt);
+            reports.Add(dismissed);
+            reports.Add(AiQuizReport.Create(RoundOf(reportedOnce.ChunkId), 7, false, AiQuizReportReason.TooEasy, QuizRounds.AskedAt));
+            reports.Add(AiQuizReport.Create(RoundOf(reportedTwice.ChunkId), 7, false, AiQuizReportReason.TooEasy, QuizRounds.AskedAt));
+            reports.Add(AiQuizReport.Create(RoundOf(reportedTwice.ChunkId), 8, false, AiQuizReportReason.Unclear, QuizRounds.AskedAt));
+            reports.Add(AiQuizReport.Create(RoundOf(reviewedButReportedAgain.ChunkId), 8, false, AiQuizReportReason.Unclear, QuizRounds.AskedAt.AddDays(1)));
+            reports.Add(AiQuizReport.Create(RoundOf(retired.ChunkId), 8, true, AiQuizReportReason.WrongAnswer, QuizRounds.AskedAt));
+            reports.Retire(AiQuizRetiredQuestion.Create(retired.ChunkId, AiQuizQuestionKind.Country, 8, AiQuizReportReason.WrongAnswer, retiredAt));
+            await dbContext.SaveChangesAsync();
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var items = new EfAiQuizItemRepository(dbContext);
+            var order = new List<Guid>();
+            for (var skip = 0; await items.ReadReviewAsync(QuizReviewQueue.ToReview, version, skip) is { } entry; skip++)
+            {
+                entry.Count.Should().Be(5);
+                order.Add(entry.Item.ChunkId);
+            }
+
+            order.Should().Equal(reportedTwice.ChunkId, reportedOnce.ChunkId, reviewedButReportedAgain.ChunkId, newer.ChunkId, older.ChunkId);
+
+            var first = (await items.ReadReviewAsync(QuizReviewQueue.ToReview, version, 0))!;
+            first.Item.PictureText.Should().Be("EESTI");
+            first.Item.Withheld.Should().Equal("a map");
+
+            var retiredEntry = (await items.ReadReviewAsync(QuizReviewQueue.Retired, version, 0))!;
+            retiredEntry.Item.ChunkId.Should().Be(retired.ChunkId, "the newest retirement comes first");
+            retiredEntry.Question.Kind.Should().Be(AiQuizQuestionKind.Country);
+
+            var reports = new EfAiQuizReportRepository(dbContext);
+            reports.Reinstate((await reports.ReadRetiredAsync(retired.ChunkId, AiQuizQuestionKind.Country))!);
+            await dbContext.SaveChangesAsync();
+        }
+    }
+
+    [Fact]
     public async Task Streaks_AreTheLatestGuessesRun_AndTheLongest()
     {
         var member = (ulong)Random.Shared.NextInt64(1, long.MaxValue);

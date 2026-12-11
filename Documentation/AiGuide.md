@@ -1158,6 +1158,16 @@ from the rating so it outlives a re-rating) is never drawn: the draw leaves it o
 it among a picture's questions, rated on the spot too. With `Reports:ChannelId` set, every report is posted
 there with the picture and a Retire or Reinstate button for admins. Reinstating dismisses the reports so
 far, so only new ones count.
+
+**Review** (#585). `/ai quiz-admin review` (Manage Messages) shows admins one question at a time,
+privately: the picture and the question as it would be asked, the answer and wrong answers, the rated and
+learned difficulty, the writing the model copied off the picture and why questions were withheld (both
+stored on the rating since #585; older ratings show neither), the model, members' guesses and the reports.
+The list (`IAiQuizItemRepository.ReadReviewAsync`) puts questions with open reports first, most reports
+first, then questions of the current rating no admin has looked at, newest first. **Keep** marks the
+question reviewed (`AiQuizItemQuestion.ReviewedAtUtc`) and answers its reports; **Retire** retires it; both
+take it off the list until it is reported again. `list: retired` walks the retired questions, newest first,
+to **Reinstate**. A re-rating replaces the question, so it is reviewable again.
 `/ai quiz-scores` shows the best members over all time and over the last `LeaderboardRecentDays`, ties
 sharing a rank, with the member's own standing. Buttons of messages from before #491 still work:
 *Another* draws a new question, and the old self-judged buttons say the old quiz kept no score.

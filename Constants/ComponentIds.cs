@@ -63,6 +63,9 @@ public class ComponentIds
     /// <summary>An admin asks a retired quiz question again: <c>ai-quiz-reinstate:{chunkId}:{kind}</c>.</summary>
     public const string AiQuizReinstateButtonId = "ai-quiz-reinstate";
 
+    /// <summary>An admin's review of quiz questions (#585): <c>ai-quiz-review:{action}:{queue}:{position}:{chunkId}:{kind}</c>.</summary>
+    public const string AiQuizReviewButtonId = "ai-quiz-review";
+
     public const string SelfRolesSelectButtonId =
         "self-roles-select-btn";
     public const string SelfRolesSelectMenuId =

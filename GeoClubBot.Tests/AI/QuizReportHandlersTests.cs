@@ -19,6 +19,7 @@ public sealed class QuizReportHandlersTests
 {
     private readonly IAiQuizRoundRepository _rounds = Substitute.For<IAiQuizRoundRepository>();
     private readonly IAiQuizReportRepository _reports = Substitute.For<IAiQuizReportRepository>();
+    private readonly IAiQuizItemRepository _items = Substitute.For<IAiQuizItemRepository>();
     private readonly IAiQuizMessages _messages = Substitute.For<IAiQuizMessages>();
     private readonly FakeTimeProvider _time = new(QuizRounds.AskedAt.AddMinutes(2));
     private readonly AiQuizConfiguration _settings = new();
@@ -125,6 +126,6 @@ public sealed class QuizReportHandlersTests
             .Handle(new ReportQuizQuestionCommand(_round.Id, userId, isAdmin, AiQuizReportReason.TooEasy), CancellationToken.None);
 
     private Task<Result<bool>> SetRetired(bool retire) =>
-        new SetQuizQuestionRetiredHandler(_reports, _time)
+        new SetQuizQuestionRetiredHandler(_items, _reports, _time)
             .Handle(new SetQuizQuestionRetiredCommand(_round.ChunkId, _round.Kind, 1, retire), CancellationToken.None);
 }

@@ -85,13 +85,17 @@ public sealed partial class ReportQuizQuestionHandler(
 /// <param name="Retire">True retires it, false reinstates it.</param>
 public sealed record SetQuizQuestionRetiredCommand(Guid ChunkId, AiQuizQuestionKind Kind, ulong UserId, bool Retire) : ICommand<Result<bool>>;
 
-public sealed class SetQuizQuestionRetiredHandler(IAiQuizReportRepository reports, TimeProvider timeProvider)
+public sealed class SetQuizQuestionRetiredHandler(IAiQuizItemRepository items, IAiQuizReportRepository reports, TimeProvider timeProvider)
     : IRequestHandler<SetQuizQuestionRetiredCommand, Result<bool>>
 {
     /// <returns>Whether anything changed.</returns>
     public async Task<Result<bool>> Handle(SetQuizQuestionRetiredCommand request, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
+
+        // An admin's decision takes the question out of the review queue (#585) until it is reported again.
+        (await items.ReadQuestionAsync(request.ChunkId, request.Kind, cancellationToken).ConfigureAwait(false))?.MarkReviewed(request.UserId, now);
+
         var retired = await reports.ReadRetiredAsync(request.ChunkId, request.Kind, cancellationToken).ConfigureAwait(false);
         if (request.Retire)
         {
@@ -106,7 +110,10 @@ public sealed class SetQuizQuestionRetiredHandler(IAiQuizReportRepository report
 
         foreach (var report in await reports.ReadAsync(request.ChunkId, request.Kind, cancellationToken).ConfigureAwait(false))
         {
-            report.Dismiss(now);
+            if (report.DismissedAtUtc is null)
+            {
+                report.Dismiss(now);
+            }
         }
 
         if (retired is null)

@@ -38,5 +38,27 @@ public interface IAiQuizItemRepository
     Task RemoveAsync(IReadOnlyCollection<Guid> chunkIds, CancellationToken cancellationToken = default);
 
     /// <summary>Pictures rated in this generation, and how many of them make at least one question.</summary>
+    /// <summary>
+    /// The question at <paramref name="skip"/> of an admin's review queue (#585), with how many the queue holds;
+    /// null when it holds fewer. To review: reported questions first (most open reports first), then questions
+    /// of the current rating no admin has looked at, newest rating first. Retired: newest retirement first.
+    /// </summary>
+    Task<QuizReviewEntry?> ReadReviewAsync(QuizReviewQueue queue, int version, int skip, CancellationToken cancellationToken = default);
+
     Task<(int Rated, int WithQuestions)> CountAsync(int version, CancellationToken cancellationToken = default);
 }
+
+/// <summary>The two lists an admin reviews quiz questions in (#585).</summary>
+public enum QuizReviewQueue
+{
+    /// <summary>Reported questions, then new ones no admin has looked at.</summary>
+    ToReview,
+
+    /// <summary>Retired questions, to reinstate.</summary>
+    Retired
+}
+
+/// <param name="Item">The picture's rating, its questions included.</param>
+/// <param name="Question">The question under review.</param>
+/// <param name="Count">How many questions the queue holds now, this one included.</param>
+public sealed record QuizReviewEntry(AiQuizItem Item, AiQuizItemQuestion Question, int Count);

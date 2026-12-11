@@ -17,6 +17,8 @@ public class AiQuizItemEntityConfiguration : IEntityTypeConfiguration<AiQuizItem
         builder.Property(x => x.SourceType).HasMaxLength(64);
         builder.Property(x => x.ModelId).HasMaxLength(256);
         builder.Property(x => x.RatedAtUtc).IsRequired();
+        builder.Property(x => x.PictureText).HasMaxLength(AiQuizItem.MaxPictureTextLength);
+        builder.Property(x => x.Withheld).IsRequired();
 
         builder.HasMany(x => x.Questions)
             .WithOne()
