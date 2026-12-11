@@ -114,7 +114,7 @@ public sealed partial class IngestKnowledgeSourcesHandler(
         // makes of the guide hosts, and a source passed over for its host makes none.
         var handedOver = 0;
 
-        // Sources in a row whose text could not be embedded for the provider's own reasons. A source
+        // Sources in a row of which nothing could be embedded for the provider's own reasons. A source
         // written resets it; one that never reached the embedder (unchanged, refused by its host) says nothing.
         var embeddingFailures = 0;
         var maxEmbeddingFailures = Math.Max(1, settings.MaxConsecutiveEmbeddingFailures);
@@ -519,6 +519,19 @@ public sealed partial class IngestKnowledgeSourcesHandler(
         var images = await EmbedImagesAsync(missing.Select(picture => picture.ImageUrl), settings, cancellationToken)
             .ConfigureAwait(false);
 
+        if (images.Vectors.Count == 0
+            && images.ProviderFailure is { } failure
+            && !images.OutOfBudget
+            && !images.RateLimited)
+        {
+            // Nothing was written, for the provider's reasons alone: left as it was, like a source whose
+            // text could not be embedded, and counted with them towards stopping the run. Recorded as
+            // indexed, it reset that count, so on 2026-12-11 the run walked all 59 guides owed pictures
+            // with the provider down, reporting each one indexed.
+            LogEmbeddingFailed(logger, source.SourceType, source.NaturalKey, failure.Code, failure.Message);
+            return Outcome.EmbeddingFailedBeforeWriting;
+        }
+
         // Every point showing a picture gets its vector: a guide often illustrates several tips with one.
         var vectors = missing
             .Where(picture => images.Vectors.ContainsKey(picture.ImageUrl))
@@ -760,11 +773,23 @@ public sealed partial class IngestKnowledgeSourcesHandler(
             return;
         }
 
+        if (error.Code == EmbeddingErrorCodes.NotSent)
+        {
+            // The circuit is open: every further group would be refused unsent all the same, at once, and
+            // each would still claim its request from the day's allowance. 2026-12-11: about 210 such
+            // claims while the run walked 59 guides' pictures, out of 264 counted that day.
+            LogImagesNotSent(logger, group.Count, error.Message);
+            state.StopForProvider(error);
+            return;
+        }
+
         if (error.Code != EmbeddingErrorCodes.Rejected)
         {
-            // About the moment, not the images: they go back in the queue for the next run.
+            // About the moment, not the images: they go back in the queue for the next run. The groups
+            // after it are still tried, since one batch can fail on its own — a timeout, say — and a
+            // provider that is really down soon opens the circuit, which stops the source above.
             LogImageGroupFailed(logger, group.Count, error.Message);
-            state.Defer();
+            state.Defer(error);
             return;
         }
 
@@ -935,7 +960,22 @@ public sealed partial class IngestKnowledgeSourcesHandler(
 
         public bool RejectingImagesInGeneral { get; set; }
 
-        public void Defer() => Deferred = true;
+        /// <summary>The last failure on the provider's side — unreachable, overloaded, not sent — if any.</summary>
+        public Error? ProviderFailure { get; private set; }
+
+        /// <summary>A group failed on the provider's side; the groups after it are still tried.</summary>
+        public void Defer(Error failure)
+        {
+            Deferred = true;
+            ProviderFailure = failure;
+        }
+
+        /// <summary>A group failed on the provider's side in a way every group after it would too.</summary>
+        public void StopForProvider(Error failure)
+        {
+            Defer(failure);
+            MustStop = true;
+        }
 
         /// <summary>The day's allowance ran out before every picture was embedded.</summary>
         public bool OutOfBudget { get; private set; }
@@ -985,9 +1025,10 @@ public sealed partial class IngestKnowledgeSourcesHandler(
     /// <param name="TooLarge">For a skipped source, whether every export of it was too large.</param>
     /// <param name="Removed">Whether the source's chunks were removed from the index.</param>
     /// <param name="EmbedderFailed">
-    /// Whether the source's text could not be embedded for the provider's own reasons, so nothing was
-    /// written. A failed group of pictures does not count: the rest of the source was written, and the
-    /// pictures are owed (see <see cref="IngestKnowledgeSourcesHandler.EmbedImageGroupAsync"/>).
+    /// Whether nothing of the source could be embedded for the provider's own reasons, so nothing was
+    /// written: its text, or — for an unchanged source owed only its pictures — every one of them. A
+    /// failed group of pictures in a source otherwise written does not count: the rest of it was, and
+    /// the pictures are owed (see <see cref="IngestKnowledgeSourcesHandler.EmbedImageGroupAsync"/>).
     /// </param>
     private readonly record struct Outcome(
         OutcomeKind Kind,
@@ -1137,6 +1178,10 @@ public sealed partial class IngestKnowledgeSourcesHandler(
 
     [LoggerMessage(LogLevel.Warning, "Could not embed {ImageCount} image(s) this run; they will be retried ({Reason}).")]
     static partial void LogImageGroupFailed(ILogger logger, int imageCount, string reason);
+
+    [LoggerMessage(LogLevel.Warning,
+        "Could not send {ImageCount} image(s) to the embedding provider ({Reason}); this source's remaining pictures wait for a later run too.")]
+    static partial void LogImagesNotSent(ILogger logger, int imageCount, string reason);
 
     [LoggerMessage(LogLevel.Warning, "Indexing without an image the embedding provider rejected: {ImageUrl} ({Reason})")]
     static partial void LogImageRejected(ILogger logger, string imageUrl, string reason);

@@ -472,7 +472,9 @@ explanation posted above the guide's quoted words; rejections recorded with `Rej
   `AI:Ingestion:UnavailableRecheckDays` (a second "gone" sweeps the chunks); a guide site's 401/403, a
   429 or an open circuit (`HostRefusedRequestException`) leave the source untouched and skip that host
   for the run. An embedding failure that is not a rejection (unreachable, overloaded, open circuit) leaves the
-  source untouched too, and `AI:Ingestion:MaxConsecutiveEmbeddingFailures` (3) in a row end the run. The schedule lives in one place, `KnowledgeSource.NextAttemptAtUtc`, read by the queue
+  source untouched too, as does a source owed only pictures none of which could be embedded, and
+  `AI:Ingestion:MaxConsecutiveEmbeddingFailures` (3) in a row end the run. A request the open circuit
+  refused (`EmbeddingErrorCodes.NotSent`) also ends that source's pictures, since each would still claim a request. The schedule lives in one place, `KnowledgeSource.NextAttemptAtUtc`, read by the queue
   and `/ai sources`; `/ai source-retry` re-queues. Answers
   can be rated (👍/👎 reaction, or a message context menu for a written comment); a rated conversation
   is **copied** into `AiAnswerFeedbacks`/`AiFeedbackTurns`, which the conversation retention sweep

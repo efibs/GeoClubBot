@@ -4,6 +4,7 @@ using System.Text.Json;
 using Configuration;
 using FluentAssertions;
 using Infrastructure.OutputAdapters.AI.OpenRouter;
+using Infrastructure.OutputAdapters.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -171,6 +172,22 @@ public sealed class OpenRouterEmbedderTests
 
         result.Error.Code.Should().Be("ai.embedding_failed");
         result.Error.Message.Should().Contain("could not be reached");
+    }
+
+    [Fact]
+    public async Task Embed_ReportsARequestTheOpenCircuitRefused_AsNotSent()
+    {
+        // Every request after it is refused the same way until the circuit closes, so the caller is told
+        // apart from an ordinary failure and can stop: ingestion asked an open circuit about 210 times in
+        // one night (2026-12-11), each a request claimed from the day's allowance.
+        var refused = new HostRefusedRequestException(
+            "The request to openrouter.ai was not sent: The circuit is now open and is not allowing calls.",
+            new InvalidOperationException());
+
+        var result = await CreateEmbedder(new UnreachableHandler(refused)).EmbedAsync([new TextEmbeddingInput("x")]);
+
+        result.Error.Code.Should().Be(EmbeddingErrorCodes.NotSent);
+        result.Error.Message.Should().Contain("was not sent");
     }
 
     [Fact]
