@@ -196,11 +196,14 @@ worth knowing:
 | `AI:Quiz:Rating:Enabled` | true | The nightly rating run (`AI:QuizRatingSchedule`, 04:45 UTC) |
 | `AI:Quiz:Rating:MaxDailyBudgetPercent` | 20 | Ceiling on the day's shared counter while rating |
 | `AI:Quiz:Rating:MaxPicturesPerRun` | 60 | Pictures rated per run |
-| `AI:Quiz:Rating:Version` | 1 | Raise after a prompt change: every picture is rated again |
+| `AI:Quiz:Rating:Version` | 2 | Raise after a prompt change: every picture is rated again (2: maps, writing and lesson, #538) |
 | `AI:Quiz:Rating:TimeoutSeconds` | 90 | How long one picture may take the model |
 | `AI:Quiz:Rating:Reasoning` | `low` | How much a reasoning model thinks first: `off`, `low`, `medium`, `high`, `default` |
 | `AI:Quiz:Rating:MaxReplyTokens` | 8000 | Reply budget, thinking included |
 | `AI:Quiz:Rating:MaxConsecutiveFailures` | 3 | Unusable or failed replies in a row before a run stops |
+| `AI:Quiz:Learning:MinGuesses` | 5 | Guesses before a question's difficulty follows the members' share right; 0 keeps the model's |
+| `AI:Quiz:Learning:EasyAtPercent` | 70 | At least this share right makes a question easy |
+| `AI:Quiz:Learning:MediumAtPercent` | 40 | At least this share right makes it medium; less is hard |
 | `AI:AllowedChannelIds` | `[]` (all) | Restrict which channels the bot answers in |
 | `AI:Retrieval:ExcerptLimit` | 10 | Guide excerpts offered per question |
 | `AI:Retrieval:MaxCarriedExcerpts` | 6 | Excerpts a follow-up carries over from the answer it replies to; 0 carries none |
@@ -1051,9 +1054,12 @@ validation). The schedule key must be present even while the feature is off, as 
 
 A way to practise with the pictures the club has chosen to index, as a game (#491).
 `/ai quiz [country] [difficulty] [lesser-known]` posts one guide picture with **four answers** as
-buttons. Without a country it asks *"Which country is this?"*. With one, asking which country would be no
-question, so it asks *"Where in X was this picture taken?"* for a regional clue, and otherwise *"What in
-this picture is typical of X?"*. `difficulty` is easy, medium or hard; left out, easy and medium are drawn.
+buttons. Without a country it asks what the picture's clue tells (#538): *"Which country is this?"* of a
+picture whose guide tells the country, *"Where in Japan was this picture taken?"* of one whose guide
+places it in part of the country (both kinds are drawn together, so each comes up as often as there are
+pictures of it). With a country, asking which country would be no question, so it asks *"Where in X was
+this picture taken?"* for a regional clue, and otherwise *"What in this picture is typical of X?"*.
+`difficulty` is easy, medium or hard; left out, easy and medium are drawn.
 
 **Rating.** The first quiz drew any captioned picture. It showed a guide's header card (flag, outline,
 `.lv`), maps with the town names printed on them, and a car with nothing else in sight. Now a free vision
@@ -1062,7 +1068,23 @@ is shown the picture and the guide's words (which the player never sees) and wri
 question, *no* or a difficulty plus the right answer and three plausible wrong ones. "Country shown" and
 "Region shown" lines come first and veto those questions. Wrong countries must resolve to three other real
 countries (`IsoCountries`), and every answer must be distinct and short enough for a button. A picture
-that makes no question is stored too, so it is never paid for twice. Ratings live in Postgres
+that makes no question is stored too, so it is never paid for twice.
+
+The model's own "shown" lines were not enough (#538): a map of Oslo, labelled with the town, and a lamp
+arm captioned *"These are basically not seen in Southern Lima"* were both asked as *"Which country is
+this?"*, and a guy-wire the guide places in far northern Honshu was asked as *"Which country?"*, which
+tests nothing the guide says. So the reply now also says whether the picture is a **map** (never asked),
+copies out every word **written** on it, and names the **lesson** of the guide's words: *country*,
+*region* or *neither*. The bot checks the writing itself (`QuizPictureText`, pure): a country named
+anywhere (`IsoCountries.Gazetteer`), the country's internet domain, a town or region of the picture's own
+country, or a city of a million people anywhere (GeoNames and Natural Earth through `KnownPlaceDirectory`,
+the lists the plant identification reads, warmed at start-up while the quiz is on) withholds every
+question. Towns abroad are left alone: "Most" is a Czech town and "Orange" a French one. Writing that spells
+out a regional answer or half a clue's words withholds that question. The lesson decides the rest:
+*country* allows the country and clue questions, *region* the regional and clue ones, *neither* none (a
+reply without a lesson prefers the region). A picture with writing is left for a later run, unrated, while
+the town lists cannot be read. Each withheld question is logged with its reason, and the probe's `quiz`
+report shows the map flag, the writing, the lesson and what was withheld. Ratings live in Postgres
 (`AiQuizItems`/`AiQuizItemQuestions`), keyed by chunk id with a hash of the picture and its words: a guide
 re-indexed with other words is rated again, and `AI:Quiz:Rating:Version` re-rates everything.
 `AiQuizRatingJob` (`AI:QuizRatingSchedule`, after the caption job) rates pictures within its own share,
@@ -1089,6 +1111,15 @@ someone with Administrator or Manage Messages presses *Reveal*, or after `Reveal
 (`AiQuizRevealJob` every minute → `IAiQuizMessages`, so a restart catches up). Then the right button
 turns green and the rest are disabled. Rated pictures never asked come first, then those asked longest
 ago. With `lesser-known`, PlonkIt's pictures and the clues PlonkIt has a tip like are left out.
+
+**Learned difficulty.** The model's difficulty is a first guess: it rated the Monaco harbour hard (#538).
+Each question keeps the model's rating (`RatedDifficulty`) beside the one it is asked at (`Difficulty`).
+Once `AI:Quiz:Learning:MinGuesses` (5) members have guessed a picture's question of a kind, over every time
+it was asked, the share right decides: at least `EasyAtPercent` (70) is easy, at least `MediumAtPercent`
+(40) medium, less hard (`AiQuizDifficultyLearning`, Domain). It is judged again on every guess, counted from
+the stored guesses (`IAiQuizRoundRepository.ReadTalliesAsync`) rather than kept as a counter, so two
+guesses at once lose nothing for good, and a re-rated picture starts with what members made of it. The
+draw filters on the learned difficulty. A round keeps the points it was posted with.
 
 **Scores.** A right answer scores its difficulty: easy 1, medium 2, hard 3; a wrong one 0.
 `/ai quiz-scores` shows the best members over all time and over the last `LeaderboardRecentDays`, ties

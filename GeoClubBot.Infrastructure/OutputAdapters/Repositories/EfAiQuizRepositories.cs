@@ -11,9 +11,10 @@ public class EfAiQuizItemRepository(GeoClubBotDbContext dbContext) : IAiQuizItem
     {
         ArgumentNullException.ThrowIfNull(draw);
 
+        var kinds = draw.Kinds.ToList();
         var difficulties = draw.Difficulties.ToList();
         var questions = dbContext.AiQuizItemQuestions
-            .Where(question => question.Kind == draw.Kind && difficulties.Contains(question.Difficulty))
+            .Where(question => kinds.Contains(question.Kind) && difficulties.Contains(question.Difficulty))
             .Select(question => question.ChunkId);
 
         var query = dbContext.AiQuizItems
@@ -81,6 +82,9 @@ public class EfAiQuizItemRepository(GeoClubBotDbContext dbContext) : IAiQuizItem
             .ConfigureAwait(false);
     }
 
+    public Task<AiQuizItemQuestion?> ReadQuestionAsync(Guid chunkId, AiQuizQuestionKind kind, CancellationToken cancellationToken = default) =>
+        dbContext.AiQuizItemQuestions.FirstOrDefaultAsync(question => question.ChunkId == chunkId && question.Kind == kind, cancellationToken);
+
     public async Task ReplaceAsync(AiQuizItem item, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -135,6 +139,20 @@ public class EfAiQuizRoundRepository(GeoClubBotDbContext dbContext) : IAiQuizRou
             .Take(Math.Max(1, max))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+
+    public async Task<IReadOnlyDictionary<AiQuizQuestionKind, QuizTally>> ReadTalliesAsync(Guid chunkId, CancellationToken cancellationToken = default)
+    {
+        var tallies = await dbContext.AiQuizRounds
+            .AsNoTracking()
+            .Where(round => round.ChunkId == chunkId)
+            .SelectMany(round => round.Guesses, (round, guess) => new { round.Kind, guess.Correct })
+            .GroupBy(guess => guess.Kind)
+            .Select(group => new { Kind = group.Key, Guesses = group.Count(), Right = group.Count(guess => guess.Correct) })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return tallies.ToDictionary(tally => tally.Kind, tally => new QuizTally(tally.Guesses, tally.Right));
+    }
 
     public async Task<IReadOnlyList<QuizScoreLine>> ReadScoresAsync(DateTimeOffset? sinceUtc, CancellationToken cancellationToken = default)
     {

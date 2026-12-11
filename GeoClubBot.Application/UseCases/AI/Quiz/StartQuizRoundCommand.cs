@@ -37,10 +37,12 @@ public static class QuizErrorCodes
 }
 
 /// <summary>
-/// Picks a rated picture that makes the question wanted: "Where is this?" with no country chosen;
-/// "Where in X?" for a country, else "What here is typical of X?" — asking which country a member has
-/// just named is no question. Pictures never asked come first. When no rated picture fits, a few drawn
-/// from the index are rated while the member waits, from the day's whole allowance.
+/// Picks a rated picture that makes the question wanted. With no country chosen, whatever the picture's
+/// clue tells (#538): "Which country is this?" of a picture whose guide tells the country, "Where in
+/// Japan?" of one whose guide places it in part of the country, drawn together. With a country, "Where in
+/// X?", else "What here is typical of X?" — asking which country a member has just named is no question.
+/// Pictures never asked come first. When no rated picture fits, a few drawn from the index are rated while
+/// the member waits, from the day's whole allowance.
 /// </summary>
 public sealed partial class StartQuizRoundHandler(
     IKnowledgeIndex knowledgeIndex,
@@ -91,7 +93,9 @@ public sealed partial class StartQuizRoundHandler(
         }
 
         var wanted = new QuizWanted(
-            spellings is null ? [AiQuizQuestionKind.Country] : [AiQuizQuestionKind.Region, AiQuizQuestionKind.Clue],
+            spellings is null
+                ? [[AiQuizQuestionKind.Country, AiQuizQuestionKind.Region]]
+                : [[AiQuizQuestionKind.Region], [AiQuizQuestionKind.Clue]],
             request.Difficulty is { } difficulty ? [difficulty] : [AiQuizDifficulty.Easy, AiQuizDifficulty.Medium]);
         var excluded = request.LesserKnownOnly ? MainGuideOverlap.MainGuide : null;
 
@@ -112,7 +116,7 @@ public sealed partial class StartQuizRoundHandler(
         return round;
     }
 
-    /// <summary>The first rated picture that fits, kinds in the order wanted; null when none does.</summary>
+    /// <summary>The first rated picture that fits, groups of kinds in the order wanted; null when none does.</summary>
     private async Task<(KnowledgeHit Hit, AiQuizItemQuestion Question)?> DrawRatedAsync(
         QuizWanted wanted,
         IReadOnlyList<string>? spellings,
@@ -120,10 +124,10 @@ public sealed partial class StartQuizRoundHandler(
         bool lesserKnownOnly,
         CancellationToken cancellationToken)
     {
-        foreach (var kind in wanted.Kinds)
+        foreach (var kinds in wanted.KindGroups)
         {
             var drawn = await items.DrawAsync(
-                    new QuizItemDraw(kind, wanted.Difficulties, rater.Version, spellings?.ToList(), excluded),
+                    new QuizItemDraw(kinds, wanted.Difficulties, rater.Version, spellings?.ToList(), excluded),
                     CandidatesPerDraw,
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -151,7 +155,7 @@ public sealed partial class StartQuizRoundHandler(
             foreach (var item in drawn)
             {
                 var hit = fresh.FirstOrDefault(candidate => candidate.Id == item.ChunkId);
-                if (hit is not null && item.QuestionOf(kind) is { } question)
+                if (hit is not null && wanted.QuestionOf(item, kinds) is { } question)
                 {
                     return (hit, question);
                 }
@@ -208,9 +212,9 @@ public sealed partial class StartQuizRoundHandler(
 
             if (outcome.Item is { } item)
             {
-                foreach (var kind in wanted.Kinds)
+                foreach (var kinds in wanted.KindGroups)
                 {
-                    if (item.QuestionOf(kind) is { } question && wanted.Difficulties.Contains(question.Difficulty))
+                    if (wanted.QuestionOf(item, kinds) is { } question)
                     {
                         return (picture, question);
                     }
@@ -285,7 +289,13 @@ public sealed partial class StartQuizRoundHandler(
             TimeSpan.FromMinutes(Math.Max(1, settings.RevealAfterMinutes)));
     }
 
-    private sealed record QuizWanted(IReadOnlyList<AiQuizQuestionKind> Kinds, IReadOnlyList<AiQuizDifficulty> Difficulties);
+    /// <param name="KindGroups">The kinds of question asked, a group at a time: each group drawn together, the next only when it has none.</param>
+    private sealed record QuizWanted(IReadOnlyList<IReadOnlyList<AiQuizQuestionKind>> KindGroups, IReadOnlyList<AiQuizDifficulty> Difficulties)
+    {
+        /// <summary>The item's first question of one of the kinds, at a difficulty wanted; null when it has none.</summary>
+        public AiQuizItemQuestion? QuestionOf(AiQuizItem item, IReadOnlyList<AiQuizQuestionKind> kinds) =>
+            kinds.Select(item.QuestionOf).FirstOrDefault(question => question is not null && Difficulties.Contains(question.Difficulty));
+    }
 
     [LoggerMessage(LogLevel.Information, "Quiz: asking {SourceUrl} as a {Kind} question ({Difficulty}) for {Country}.")]
     static partial void LogStarted(ILogger logger, string sourceUrl, AiQuizQuestionKind kind, AiQuizDifficulty difficulty, string country);

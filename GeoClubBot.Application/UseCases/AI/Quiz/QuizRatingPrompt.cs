@@ -11,11 +11,42 @@ namespace UseCases.UseCases.AI.Quiz;
 /// <summary>A question the model wrote for a picture, checked: the right answer, three distinct wrong ones, a difficulty.</summary>
 public sealed record RatedQuizQuestion(AiQuizQuestionKind Kind, string Answer, IReadOnlyList<string> Decoys, AiQuizDifficulty Difficulty);
 
+/// <summary>What the guide's words teach about a picture (#538), which decides what may be asked of it.</summary>
+public enum QuizLesson
+{
+    /// <summary>How to tell the country: "Which country is this?" and "What here is typical of it?".</summary>
+    Country,
+
+    /// <summary>Which part of the country it is from: "Where in Japan is this?" and "What here is typical of Japan?".</summary>
+    Region,
+
+    /// <summary>Nothing that tells where: no question at all.</summary>
+    Neither
+}
+
 /// <param name="Questions">The questions the picture fairly makes; empty when it makes none.</param>
 /// <param name="Understood">Whether the reply was the form asked for at all; a reply that was not is no rating and is asked again later.</param>
 public sealed record QuizRating(IReadOnlyList<RatedQuizQuestion> Questions, bool Understood)
 {
     public static readonly QuizRating NotUnderstood = new([], false);
+
+    /// <summary>The model saw a map, which is never asked.</summary>
+    public bool IsMap { get; init; }
+
+    /// <summary>The words the model copied off the picture; null when it saw none.</summary>
+    public string? PictureText { get; init; }
+
+    /// <summary>What the model says the guide's words teach; null when it did not say.</summary>
+    public QuizLesson? Lesson { get; init; }
+
+    /// <summary>Why questions the model judged fair were not kept ("a map", "its writing names Oslo"); empty when none was withheld.</summary>
+    public IReadOnlyList<string> Withheld { get; init; } = [];
+
+    /// <summary>
+    /// The picture has writing, and the towns and regions it might name could not be read to check it. No
+    /// rating: the picture is left for a later run rather than asked unchecked or lost for good.
+    /// </summary>
+    public bool PlacesUnchecked { get; init; }
 }
 
 /// <summary>
@@ -27,6 +58,12 @@ public sealed record QuizRating(IReadOnlyList<RatedQuizQuestion> Questions, bool
 /// model is shown what the player will see — the picture alone — and what the guide says of it, and
 /// asked which questions are fair. It also writes the wrong answers, since only it knows which countries
 /// or regions the picture could be mistaken for.
+///
+/// Its own judgement was not enough (#538): a map of Oslo and a lamp arm captioned "not seen in Southern
+/// Lima" were asked as "Which country is this?", and a guy-wire the guide places in northern Honshu was
+/// asked as "Which country?" when its lesson is where in Japan. So the model now says whether the picture
+/// is a map, copies out its writing, and says what the guide's words teach; the bot checks the writing
+/// itself (<see cref="QuizPictureText"/>) and asks only what the lesson is about.
 /// </summary>
 public static partial class QuizRatingPrompt
 {
@@ -42,26 +79,39 @@ public static partial class QuizRatingPrompt
     public const string SystemPrompt = """
         You write multiple-choice questions for a GeoGuessr quiz. The player sees ONE picture from a
         community guide and four answers to pick from. The player does NOT see the guide's words: you are
-        given them only so you know what the picture is about.
+        given them only so you know what the picture is about, and they are shown with the answer.
+
+        First, look at the picture alone:
+        - Map: is it a map, or mostly one (a country or region outline, a coverage or distribution map,
+          areas or lines drawn on a map)? A map is never asked.
+        - Text: copy out every word and number written anywhere on the picture, exactly as written:
+          labels, captions, notes beside arrows, signs, place and road names, watermarks. Write "none"
+          only when there is no writing at all.
+
+        Then say what the guide's words teach about the picture (Lesson):
+        - country: how to tell the country, or the country and a few look-alikes.
+        - region: which part of the country it is from (a region, province, state, city, "the north").
+        - neither: nothing that tells where (an example of the coverage, a general remark).
 
         Judge three possible questions and answer each "no" unless it is fair:
 
-        1. Country: "Where is this?" Fair only when a practised player could narrow the picture to the
-           country and a few look-alikes from what is visible. Answer "no" when the picture gives the
-           country away (its name, flag, outline or map, internet domain, or a label naming it) and when
-           it shows too little to tell (a car alone, plain asphalt, generic sky or trees, a diagram that
-           means nothing without the guide's words).
-        2. Region: "Where in <country> is this?" Fair only when the guide's words tie the picture to one
-           part of the country (a region, province, state, "the north"). Answer "no" when the clue holds
-           for the whole country, and when the picture names the region (place names on a map, a labelled
-           area).
+        1. Country: "Which country is this?" Only when the lesson is country. Fair only when a practised
+           player could narrow the picture to the country and a few look-alikes from what is visible.
+           Answer "no" when the picture gives the country away (its name, flag, outline or map, internet
+           domain, or a label naming it or a place in it) and when it shows too little to tell (a car
+           alone, plain asphalt, generic sky or trees, a diagram that means nothing without the guide's
+           words).
+        2. Region: "Where in <country> is this?" Only when the lesson is region: the guide's words tie
+           the picture to one part of the country. Answer "no" when the clue holds for the whole country,
+           and when the picture names the region or a place in it.
         3. Clue: "What in this picture is typical of <country>?" Fair when the thing the guide points to
            can be seen in the picture. Answer "no" when it cannot be seen, or the picture writes it out.
            The right answer is a thing to recognise, never text printed in the picture (a road number,
            a place or shop name).
 
-        Difficulty: easy = most regular players know it; medium = known to players who study; hard =
-        obscure, or easy to confuse.
+        Difficulty, for a practised player who sees the picture and the four answers: easy = most regular
+        players know it; medium = known to players who study; hard = obscure, or easy to mistake for one
+        of the wrong answers.
 
         Wrong answers must be plausible AND wrong: for a country, countries that look alike or border it;
         for a region, other parts of the same country named in the same style; for a clue, things of the
@@ -108,8 +158,11 @@ public static partial class QuizRatingPrompt
 
         text.AppendLine();
         text.AppendLine("Answer in exactly this form, one line each, nothing else:");
+        text.AppendLine("Map: yes or no");
+        text.AppendLine("Text: every word written on the picture, separated by ; (or none)");
         text.AppendLine("Country shown: yes or no (is the country's name, flag, outline or domain in the picture?)");
         text.AppendLine("Region shown: yes or no (is a region or town named in the picture?)");
+        text.AppendLine("Lesson: country, region or neither");
         text.AppendLine("Country: easy, medium, hard or no");
         text.AppendLine("Country wrong: three countries, separated by ;");
         text.AppendLine("Region: easy, medium, hard or no");
@@ -130,11 +183,17 @@ public static partial class QuizRatingPrompt
     /// Reads a reply into the questions it makes, each checked: the country question's wrong answers must
     /// be three real countries other than the right one, and every answer short enough for a button. A
     /// question the model judged fair but wrote badly is left out; the picture's other questions stand.
+    ///
+    /// Then what the picture may be asked (#538): nothing of a map, nor of a picture whose writing names a
+    /// place (<see cref="QuizPictureText"/>); "Which country?" only when the lesson is the country, "Where
+    /// in it?" only when it is a region, and nothing when the guide's words tell no place at all.
     /// </summary>
     /// <param name="countryCode">The ISO code of the country the picture is filed under, the country question's answer.</param>
-    public static QuizRating Parse(string? reply, string countryCode)
+    /// <param name="places">The towns and regions the picture's writing is checked against; empty when they cannot be read.</param>
+    public static QuizRating Parse(string? reply, string countryCode, PlaceIndex places)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(countryCode);
+        ArgumentNullException.ThrowIfNull(places);
 
         if (string.IsNullOrWhiteSpace(reply)
             || GuardrailVerdictDetector.IsVerdict(reply)
@@ -143,17 +202,7 @@ public static partial class QuizRatingPrompt
             return QuizRating.NotUnderstood;
         }
 
-        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var raw in reply.Split('\n'))
-        {
-            var line = Markup().Replace(raw, string.Empty).Trim();
-            if (Field().Match(line) is { Success: true } field)
-            {
-                var key = Spaces().Replace(field.Groups["key"].Value.Trim(), " ");
-                fields.TryAdd(key, field.Groups["value"].Value.Trim());
-            }
-        }
-
+        var fields = ReadFields(reply);
         var verdicts = new[] { "Country", "Region", "Clue" };
         if (!verdicts.Any(fields.ContainsKey))
         {
@@ -162,6 +211,9 @@ public static partial class QuizRatingPrompt
 
         var countryShown = IsYes(fields.GetValueOrDefault("Country shown"));
         var regionShown = IsYes(fields.GetValueOrDefault("Region shown"));
+        var isMap = IsYes(fields.GetValueOrDefault("Map"));
+        var text = ReadText(fields.GetValueOrDefault("Text"));
+        var lesson = ReadLesson(fields.GetValueOrDefault("Lesson"));
 
         var questions = new List<RatedQuizQuestion>(3);
 
@@ -186,8 +238,118 @@ public static partial class QuizRatingPrompt
             questions.Add(new RatedQuizQuestion(AiQuizQuestionKind.Clue, clue.Answer, clue.Decoys, clueDifficulty));
         }
 
-        return new QuizRating(questions, true);
+        var withheld = new List<string>();
+        var placesUnchecked = false;
+
+        if (isMap)
+        {
+            Withhold(questions, withheld, "a map", _ => true);
+        }
+        else if (QuizPictureText.NamedPlace(text, countryCode, places, IsoCountries.Gazetteer) is { } named)
+        {
+            Withhold(questions, withheld, $"its writing names {named}", _ => true);
+        }
+        else if (text is not null)
+        {
+            // Writing that names no country may still name a town: unknown until the towns can be read.
+            placesUnchecked = places.IsEmpty && questions.Count > 0;
+            Withhold(questions, withheld, "its writing spells out the region", question =>
+                question.Kind == AiQuizQuestionKind.Region && QuizPictureText.SpellsOut(text, question.Answer, wholeName: true));
+            Withhold(questions, withheld, "its writing spells out the clue", question =>
+                question.Kind == AiQuizQuestionKind.Clue && QuizPictureText.SpellsOut(text, question.Answer, wholeName: false));
+        }
+
+        // What the guide's words teach decides what is asked: "Which country?" of a guy-wire the guide
+        // places in northern Honshu tests nothing it says. A reply without a lesson prefers the region.
+        var regional = lesson == QuizLesson.Region
+                       || (lesson is null && questions.Any(question => question.Kind == AiQuizQuestionKind.Region));
+        if (lesson == QuizLesson.Neither)
+        {
+            Withhold(questions, withheld, "the guide's words tell no place", _ => true);
+        }
+        else if (regional)
+        {
+            Withhold(questions, withheld, "the guide's clue is regional", question => question.Kind == AiQuizQuestionKind.Country);
+        }
+        else if (lesson == QuizLesson.Country)
+        {
+            Withhold(questions, withheld, "the guide's clue is country-wide", question => question.Kind == AiQuizQuestionKind.Region);
+        }
+
+        return new QuizRating(questions, true)
+        {
+            IsMap = isMap,
+            PictureText = text,
+            Lesson = lesson,
+            Withheld = withheld,
+            PlacesUnchecked = placesUnchecked && questions.Count > 0
+        };
     }
+
+    /// <summary>Removes the questions that match, and says why when any was removed.</summary>
+    private static void Withhold(List<RatedQuizQuestion> questions, List<string> withheld, string reason, Func<RatedQuizQuestion, bool> matches)
+    {
+        if (questions.RemoveAll(question => matches(question)) > 0)
+        {
+            withheld.Add(reason);
+        }
+    }
+
+    /// <summary>
+    /// Every "Label: value" line, the first of each label kept. A line that is no label of the form
+    /// continues the field before it, so writing copied over several lines stays with "Text".
+    /// </summary>
+    private static Dictionary<string, string> ReadFields(string reply)
+    {
+        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string? current = null;
+        foreach (var raw in reply.Split('\n'))
+        {
+            var line = Markup().Replace(raw, string.Empty).Trim();
+            if (line.Length == 0)
+            {
+                continue;
+            }
+
+            if (Field().Match(line) is { Success: true } field
+                && Spaces().Replace(field.Groups["key"].Value.Trim(), " ") is var key
+                && Labels.Contains(key))
+            {
+                current = fields.TryAdd(key, field.Groups["value"].Value.Trim()) ? key : null;
+            }
+            else if (current is not null && string.Equals(current, "Text", StringComparison.OrdinalIgnoreCase))
+            {
+                fields[current] = $"{fields[current]}; {line}";
+            }
+        }
+
+        return fields;
+    }
+
+    /// <summary>The labels of the reply's form.</summary>
+    // Stryker disable once all : lookup data
+    private static readonly HashSet<string> Labels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Map", "Text", "Country shown", "Region shown", "Lesson", "Country", "Country wrong", "Region",
+        "Region answer", "Region wrong", "Clue", "Clue answer", "Clue wrong"
+    };
+
+    /// <summary>The writing copied off the picture; null for "none" and the like.</summary>
+    private static string? ReadText(string? value)
+    {
+        var flat = Spaces().Replace(value ?? string.Empty, " ").Trim().Trim(';', ' ', '"', '“', '”', '\'');
+        var bare = flat.TrimEnd('.').Trim();
+        return bare.Length == 0 || NoText().IsMatch(bare) ? null : flat;
+    }
+
+    private static QuizLesson? ReadLesson(string? value) =>
+        FirstWord().Match(value ?? string.Empty).Value.ToLowerInvariant() switch
+        {
+            "country" => QuizLesson.Country,
+            "region" => QuizLesson.Region,
+            "neither" or "none" or "no" or "nothing" => QuizLesson.Neither,
+            _ => null
+        };
 
     private static bool IsYes(string? value) =>
         value is not null && value.TrimStart().StartsWith("yes", StringComparison.OrdinalIgnoreCase);
@@ -286,6 +448,10 @@ public static partial class QuizRatingPrompt
 
     [GeneratedRegex(@"[A-Za-z]+", RegexOptions.CultureInvariant)]
     private static partial Regex FirstWord();
+
+    /// <summary>"none", "no text", "n/a", "-": the model saw no writing.</summary>
+    [GeneratedRegex(@"^(?:none|no|nothing|no text|no writing|n/?a|-+|—)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex NoText();
 
     /// <summary>"1. ", "a) ", "- " in front of a listed answer.</summary>
     [GeneratedRegex(@"^(?:\d+[\.\)]|[a-c][\.\)]|[\-•])\s*", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]

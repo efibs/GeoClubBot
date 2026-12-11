@@ -33,7 +33,8 @@ public readonly record struct QuizRatingOutcome(QuizRatingOutcomeKind Kind, AiQu
 /// <summary>
 /// Has a free vision model rate one picture for the quiz (#491), and stores what it makes. Shared by the
 /// nightly run and by a quiz that found no rated picture to ask; each claims the request from its own
-/// share of the day before asking.
+/// share of the day before asking. The writing the model copies off the picture is checked against the
+/// known towns and regions (#538); a picture with writing is left for a later run while they cannot be read.
 /// </summary>
 public sealed partial class QuizPictureRater(
     IChatModelClient chatClient,
@@ -41,6 +42,8 @@ public sealed partial class QuizPictureRater(
     IImageRelay imageRelay,
     IAiBudgetRepository budget,
     IAiQuizItemRepository items,
+    IAiQuizRoundRepository rounds,
+    KnownPlaceDirectory placeDirectory,
     IOptions<AiConfiguration> aiConfiguration,
     IOptions<AiQuizConfiguration> quizConfiguration,
     TimeProvider timeProvider,
@@ -64,6 +67,15 @@ public sealed partial class QuizPictureRater(
     }
 
     public int Version => Math.Max(1, quizConfiguration.Value.Rating.Version);
+
+    /// <summary>How a question's difficulty follows the members' guesses, as configured.</summary>
+    public static AiQuizDifficultyLearning LearningOf(AiQuizConfiguration settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        var learning = settings.Learning ?? new AiQuizLearningConfiguration();
+        return new AiQuizDifficultyLearning(learning.MinGuesses, learning.EasyAtPercent, learning.MediumAtPercent);
+    }
 
     /// <summary>The models that read pictures, best first; empty when there is none today.</summary>
     public Task<IReadOnlyList<string>> ReadChainAsync(CancellationToken cancellationToken) =>
@@ -137,10 +149,23 @@ public sealed partial class QuizPictureRater(
             return new QuizRatingOutcome(QuizRatingOutcomeKind.Unusable);
         }
 
-        var rating = QuizRatingPrompt.Parse(response.Text, code);
+        // Countries and domains need no list; the towns and regions are read only for a picture with writing.
+        var rating = QuizRatingPrompt.Parse(response.Text, code, PlaceIndex.Empty);
+        if (rating.PlacesUnchecked)
+        {
+            var places = await placeDirectory.ReadAsync(cancellationToken).ConfigureAwait(false);
+            rating = QuizRatingPrompt.Parse(response.Text, code, places);
+        }
+
         if (!rating.Understood)
         {
             LogUnusable(logger, picture.ImageUrl, response.ModelUsed, Shorten(response.Text));
+            return new QuizRatingOutcome(QuizRatingOutcomeKind.Unusable);
+        }
+
+        if (rating.PlacesUnchecked)
+        {
+            LogUnchecked(logger, picture.ImageUrl, Shorten(rating.PictureText));
             return new QuizRatingOutcome(QuizRatingOutcomeKind.Unusable);
         }
 
@@ -155,9 +180,22 @@ public sealed partial class QuizPictureRater(
             rating.Questions.Select(question =>
                 AiQuizItemQuestion.Create(question.Kind, question.Answer, question.Decoys, question.Difficulty)));
 
+        // A picture asked before keeps what members made of it: its difficulty follows their guesses at once.
+        if (item.Questions.Count > 0)
+        {
+            var tallies = await rounds.ReadTalliesAsync(picture.Id, cancellationToken).ConfigureAwait(false);
+            var learning = LearningOf(quizConfiguration.Value);
+            foreach (var question in item.Questions)
+            {
+                var tally = tallies.GetValueOrDefault(question.Kind, QuizTally.None);
+                question.Learn(tally.Guesses, tally.Right, learning);
+            }
+        }
+
         await items.ReplaceAsync(item, cancellationToken).ConfigureAwait(false);
         LogRated(logger, picture.ImageUrl, response.ModelUsed,
-            rating.Questions.Count == 0 ? "none" : string.Join(", ", rating.Questions.Select(question => $"{question.Kind} {question.Difficulty}")));
+            item.Questions.Count == 0 ? "none" : string.Join(", ", item.Questions.Select(question => $"{question.Kind} {question.Difficulty}")),
+            rating.Withheld.Count == 0 ? "nothing" : string.Join("; ", rating.Withheld));
 
         return new QuizRatingOutcome(QuizRatingOutcomeKind.Rated, item);
     }
@@ -174,8 +212,11 @@ public sealed partial class QuizPictureRater(
         return flat.Length <= 160 ? flat : $"{flat[..160]}…";
     }
 
-    [LoggerMessage(LogLevel.Information, "Quiz: rated {ImageUrl} with {Model}; questions: {Questions}.")]
-    static partial void LogRated(ILogger logger, string imageUrl, string model, string questions);
+    [LoggerMessage(LogLevel.Information, "Quiz: rated {ImageUrl} with {Model}; questions: {Questions}; withheld: {Withheld}.")]
+    static partial void LogRated(ILogger logger, string imageUrl, string model, string questions, string withheld);
+
+    [LoggerMessage(LogLevel.Warning, "Quiz: {ImageUrl} has writing ({Text}) the known towns and regions could not be read to check; left for a later run.")]
+    static partial void LogUnchecked(ILogger logger, string imageUrl, string text);
 
     [LoggerMessage(LogLevel.Warning, "Quiz: no usable rating of {ImageUrl} from {Model}; left for a later run ({Reply}).")]
     static partial void LogUnusable(ILogger logger, string imageUrl, string model, string reply);

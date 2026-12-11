@@ -37,13 +37,12 @@ public sealed partial class GeoNamesPlaceDirectory(
     /// <summary>Starts reading the places, if it has not started; returns at once.</summary>
     public void Warm() => _ = LoadAsync();
 
+    /// <remarks>
+    /// Read whoever asks: the plant identification reads it only while its location weighing is on, and the
+    /// quiz checks every picture's writing against it (#538).
+    /// </remarks>
     public async Task<IReadOnlyList<KnownPlace>> ReadAsync(CancellationToken cancellationToken = default)
     {
-        if (!configuration.Value.PlantIdentification.Location.Enabled)
-        {
-            return [];
-        }
-
         try
         {
             return await LoadAsync().WaitAsync(cancellationToken).ConfigureAwait(false);

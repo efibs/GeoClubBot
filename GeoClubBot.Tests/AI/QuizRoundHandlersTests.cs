@@ -11,6 +11,7 @@ using UseCases.OutputPorts.Discord;
 using UseCases.OutputPorts.Repositories;
 using UseCases.UseCases.AI.Quiz;
 using UseCases.UseCases.AI.Retrieval;
+using UseCases.UseCases.AI.Tools;
 using Utilities;
 using Xunit;
 
@@ -22,6 +23,7 @@ public sealed class QuizRoundHandlersTests
     private const string Model = "vendor/vision:free";
 
     private readonly IAiQuizRoundRepository _rounds = Substitute.For<IAiQuizRoundRepository>();
+    private readonly IAiQuizItemRepository _items = Substitute.For<IAiQuizItemRepository>();
     private readonly FakeTimeProvider _time = new(QuizRounds.AskedAt.AddMinutes(1));
     private readonly AiQuizConfiguration _settings = new();
 
@@ -29,6 +31,55 @@ public sealed class QuizRoundHandlersTests
     {
         _rounds.ReadScoresAsync(Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<QuizScoreLine>>([]));
+        _rounds.ReadTalliesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyDictionary<AiQuizQuestionKind, QuizTally>>(new Dictionary<AiQuizQuestionKind, QuizTally>()));
+    }
+
+    [Fact]
+    public async Task Guess_JudgesTheQuestionsDifficultyByEveryGuess_ThisOneIncluded()
+    {
+        var round = Stored(QuizRounds.Round(difficulty: AiQuizDifficulty.Hard));
+        var question = AiQuizItemQuestion.Create(AiQuizQuestionKind.Country, "Estonia", ["Latvia", "Lithuania", "Finland"], AiQuizDifficulty.Hard);
+        _items.ReadQuestionAsync(round.ChunkId, round.Kind, Arg.Any<CancellationToken>()).Returns(Task.FromResult<AiQuizItemQuestion?>(question));
+        _rounds.ReadTalliesAsync(round.ChunkId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyDictionary<AiQuizQuestionKind, QuizTally>>(
+                new Dictionary<AiQuizQuestionKind, QuizTally> { [AiQuizQuestionKind.Country] = new(4, 3), [AiQuizQuestionKind.Region] = new(9, 0) }));
+
+        var result = await Guess().Handle(new GuessQuizCommand(round.Id, 7, round.CorrectIndex), CancellationToken.None);
+
+        question.Guesses.Should().Be(5);
+        question.RightGuesses.Should().Be(4);
+        question.Difficulty.Should().Be(AiQuizDifficulty.Easy, "4 of 5 members got the Monaco-like question right: 80 % is easy");
+        question.RatedDifficulty.Should().Be(AiQuizDifficulty.Hard);
+        result.Value.Guess.Points.Should().Be(3, "the round keeps the points it was posted with");
+    }
+
+    [Fact]
+    public async Task Guess_KeepsTheModelsDifficulty_UntilEnoughMembersGuessed()
+    {
+        var round = Stored(QuizRounds.Round(difficulty: AiQuizDifficulty.Hard));
+        var question = AiQuizItemQuestion.Create(AiQuizQuestionKind.Country, "Estonia", ["Latvia", "Lithuania", "Finland"], AiQuizDifficulty.Hard);
+        _items.ReadQuestionAsync(round.ChunkId, round.Kind, Arg.Any<CancellationToken>()).Returns(Task.FromResult<AiQuizItemQuestion?>(question));
+        _rounds.ReadTalliesAsync(round.ChunkId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyDictionary<AiQuizQuestionKind, QuizTally>>(
+                new Dictionary<AiQuizQuestionKind, QuizTally> { [AiQuizQuestionKind.Country] = new(3, 3) }));
+
+        await Guess().Handle(new GuessQuizCommand(round.Id, 7, round.CorrectIndex), CancellationToken.None);
+
+        question.Guesses.Should().Be(4);
+        question.Difficulty.Should().Be(AiQuizDifficulty.Hard);
+    }
+
+    [Fact]
+    public async Task Guess_StillCounts_WhenThePicturesRatingNoLongerMakesTheQuestion()
+    {
+        var round = Stored(QuizRounds.Round());
+        _items.ReadQuestionAsync(Arg.Any<Guid>(), Arg.Any<AiQuizQuestionKind>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<AiQuizItemQuestion?>(null));
+
+        var result = await Guess().Handle(new GuessQuizCommand(round.Id, 7, round.CorrectIndex), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await _rounds.DidNotReceiveWithAnyArgs().ReadTalliesAsync(default, default);
     }
 
     [Fact]
@@ -135,8 +186,8 @@ public sealed class QuizRoundHandlersTests
         chat.CompleteAsync(Arg.Any<AiChatRequest>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<AiChatResponse>.Success(new AiChatResponse("Country shown: no\nCountry: no\nRegion: no\nClue: no", Model, new AiTokenUsage(1, 1)))));
 
-        var rater = new QuizPictureRater(chat, catalog, Substitute.For<IImageRelay>(), budget, items, Options.Create(ai), Options.Create(_settings),
-            _time, NullLogger<QuizPictureRater>.Instance);
+        var rater = new QuizPictureRater(chat, catalog, Substitute.For<IImageRelay>(), budget, items, _rounds,
+            new KnownPlaceDirectory(Substitute.For<IPlaceDirectory>()), Options.Create(ai), Options.Create(_settings), _time, NullLogger<QuizPictureRater>.Instance);
         index.ListCountriesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<string>>(["estonia"]));
         var countries = new KnowledgeCountryDirectory(index, Options.Create(new AiRetrievalConfiguration()), TimeProvider.System,
             NullLogger<KnowledgeCountryDirectory>.Instance);
@@ -156,5 +207,5 @@ public sealed class QuizRoundHandlersTests
         return round;
     }
 
-    private GuessQuizHandler Guess() => new(_rounds, Options.Create(_settings), _time);
+    private GuessQuizHandler Guess() => new(_rounds, _items, Options.Create(_settings), _time);
 }
