@@ -49,6 +49,9 @@ public sealed record QuizRating(IReadOnlyList<RatedQuizQuestion> Questions, bool
     /// <summary>What the model says the guide's words teach; null when it did not say.</summary>
     public QuizLesson? Lesson { get; init; }
 
+    /// <summary>What the picture is about (#581); <see cref="AiQuizTopic.Other"/> when the model named nothing on the list.</summary>
+    public AiQuizTopic Topic { get; init; } = AiQuizTopic.Other;
+
     /// <summary>Why questions the model judged fair were not kept ("a map", "its writing names Oslo"); empty when none was withheld.</summary>
     public IReadOnlyList<string> Withheld { get; init; } = [];
 
@@ -97,6 +100,10 @@ public static partial class QuizRatingPrompt
         - Text: copy out every word and number written anywhere on the picture, exactly as written:
           labels, captions, notes beside arrows, signs, place and road names, watermarks. Write "none"
           only when there is no writing at all.
+
+        Then say what the picture is about (Topic), the one from this list that fits best: bollards,
+        utility poles, road signs, licence plates, road lines, vegetation, architecture, landscape, cars &
+        vehicles, Google car & camera, writing & language, other. The guide's section is a strong hint.
 
         Then say what the guide's words teach about the picture (Lesson):
         - country: how to tell the country, or the country and a few look-alikes.
@@ -183,6 +190,7 @@ public static partial class QuizRatingPrompt
         text.AppendLine("Text: every word written on the picture, separated by ; (or none)");
         text.AppendLine("Country shown: yes or no (is the country's name, flag, outline or domain in the picture?)");
         text.AppendLine("Region shown: yes or no (is a region or town named in the picture?)");
+        text.AppendLine("Topic: one from the list");
         text.AppendLine("Lesson: country, region or neither");
         text.AppendLine("Country: easy, medium, hard or no");
         text.AppendLine("Country wrong: three countries, separated by ;");
@@ -318,6 +326,7 @@ public static partial class QuizRatingPrompt
         return new QuizRating(questions, true)
         {
             IsMap = isMap,
+            Topic = AiQuizTopics.Parse(fields.GetValueOrDefault("Topic")) ?? AiQuizTopic.Other,
             PictureText = text,
             Lesson = lesson,
             Withheld = withheld,
@@ -372,7 +381,7 @@ public static partial class QuizRatingPrompt
     // Stryker disable once all : lookup data
     private static readonly HashSet<string> Labels = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Map", "Text", "Country shown", "Region shown", "Lesson", "Country", "Country wrong", "Region",
+        "Map", "Text", "Topic", "Country shown", "Region shown", "Lesson", "Country", "Country wrong", "Region",
         "Region answer", "Region wrong", "Clue", "Clue answer", "Clue wrong", "Country tell", "Region tell", "Clue tell",
         "Country why not", "Region why not", "Clue why not"
     };

@@ -357,6 +357,23 @@ public sealed class QuizRatingPromptTests
         messages[0].ToPlainText().Should().Contain("leave out any wrong answer you cannot back");
     }
 
+    [Fact]
+    public void Parse_ReadsTheTopic_AndCallsAnythingOffTheListOther()
+    {
+        Parse(FullReply.Replace("Lesson: country", "Topic: bollards\nLesson: country")).Topic.Should().Be(AiQuizTopic.Bollards);
+        Parse(FullReply.Replace("Lesson: country", "Topic: the sky\nLesson: country")).Topic.Should().Be(AiQuizTopic.Other);
+        Parse(FullReply).Topic.Should().Be(AiQuizTopic.Other);
+    }
+
+    [Fact]
+    public void BuildMessages_AsksForTheTopicFromTheList()
+    {
+        var messages = QuizRatingPrompt.BuildMessages(QuizRounds.Picture("Estonian bollards."), "Estonia", "data:image/png;base64,AAAA");
+
+        messages[1].ToPlainText().Should().Contain("Topic: one from the list");
+        messages[0].ToPlainText().Should().Contain("utility poles, road signs, licence plates");
+    }
+
     private static QuizRating Parse(string reply) => QuizRatingPrompt.Parse(reply, "EE", Places);
 
     private static KnownPlace Town(string name, string countryCode, long population) =>

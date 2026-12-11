@@ -13,7 +13,7 @@ namespace GeoClubBot.Discord.InputAdapters.Interactions.AI;
 /// The quiz's messages (#491): the question with four answers, the private verdict on a guess, the
 /// question once its answer is out, and the leaderboard. Pure, so every shape is pinned by tests.
 /// </summary>
-public static class AiQuizFormatter
+public static partial class AiQuizFormatter
 {
     /// <summary>Longest explanation shown; a slide's notes can run to pages.</summary>
     public const int MaxExplanationLength = 500;
@@ -150,7 +150,7 @@ public static class AiQuizFormatter
             actions.WithButton("Reveal", RevealId(round.Id), ButtonStyle.Secondary, new Emoji("🔓"));
         }
 
-        actions.WithButton("Another", AgainId(round.AskedCountry, round.LesserKnownOnly, round.AskedDifficulty), ButtonStyle.Primary, new Emoji("▶️"));
+        actions.WithButton("Another", AgainId(round.AskedCountry, round.LesserKnownOnly, round.AskedDifficulty, round.AskedTopic), ButtonStyle.Primary, new Emoji("▶️"));
         actions.WithButton("Report", ReportId(round.Id), ButtonStyle.Secondary, new Emoji("🚩"));
 
         return new ComponentBuilder().AddRow(answers).AddRow(actions).Build();
@@ -284,24 +284,26 @@ public static class AiQuizFormatter
     /// The "another" button's id, carrying the filters: <c>ai-quiz-again:{lesser}:{difficulty}:{country}</c>,
     /// the difficulty 0 when left to the quiz, within Discord's 100 characters.
     /// </summary>
-    public static string AgainId(string? askedCountry, bool lesserKnownOnly, AiQuizDifficulty? difficulty)
+    public static string AgainId(string? askedCountry, bool lesserKnownOnly, AiQuizDifficulty? difficulty, AiQuizTopic? topic = null)
     {
+        // A topic (#581) goes before the country as "t{n}:", which no country name looks like.
+        var topicPart = topic is { } t ? string.Create(CultureInfo.InvariantCulture, $"t{(int)t}:") : string.Empty;
         var country = (askedCountry ?? string.Empty).Trim().Replace(':', ' ');
-        var room = 100 - ComponentIds.AiQuizAgainButtonId.Length - 6;
+        var room = 100 - ComponentIds.AiQuizAgainButtonId.Length - 6 - topicPart.Length;
         if (country.Length > room)
         {
             country = country[..room];
         }
 
         var level = difficulty is { } d ? ((int)d).ToString(CultureInfo.InvariantCulture) : "0";
-        return $"{ComponentIds.AiQuizAgainButtonId}:{(lesserKnownOnly ? "1" : "0")}:{level}:{country}";
+        return $"{ComponentIds.AiQuizAgainButtonId}:{(lesserKnownOnly ? "1" : "0")}:{level}:{topicPart}{country}";
     }
 
     /// <summary>
     /// Reads back what <see cref="AgainId"/> wrote after <c>ai-quiz-again:</c>. A button from before #491
-    /// carries <c>{lesser}:{country}</c> without a difficulty, and still draws.
+    /// carries <c>{lesser}:{country}</c> without a difficulty, and still draws; one from before #581 has no topic.
     /// </summary>
-    public static (string? Country, bool LesserKnownOnly, AiQuizDifficulty? Difficulty) ReadAgainFilters(string filters)
+    public static (string? Country, bool LesserKnownOnly, AiQuizDifficulty? Difficulty, AiQuizTopic? Topic) ReadAgainFilters(string filters)
     {
         ArgumentNullException.ThrowIfNull(filters);
 
@@ -316,9 +318,21 @@ public static class AiQuizFormatter
             rest = rest[2..];
         }
 
+        AiQuizTopic? topic = null;
+        if (TopicPrefix().Match(rest) is { Success: true } prefix
+            && int.TryParse(prefix.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+            && Enum.IsDefined((AiQuizTopic)number))
+        {
+            topic = (AiQuizTopic)number;
+            rest = rest[prefix.Length..];
+        }
+
         var country = rest.Trim();
-        return (country.Length == 0 ? null : country, lesser == "1", difficulty);
+        return (country.Length == 0 ? null : country, lesser == "1", difficulty, topic);
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^t(?<n>\d{1,2}):", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex TopicPrefix();
 
     /// <summary>Reads a pick button's id after <c>ai-quiz-pick:</c>; null when it is no pick.</summary>
     public static (Guid RoundId, int Option)? ReadPick(string roundId, string option) =>
@@ -354,6 +368,11 @@ public static class AiQuizFormatter
         if (round.Kind != AiQuizQuestionKind.Country && round.CountryName is not null)
         {
             builder.Append(" · ").Append(Escape(round.CountryName));
+        }
+
+        if (round.AskedTopic is { } topic)
+        {
+            builder.Append(" · ").Append(AiQuizTopics.NameOf(topic));
         }
 
         builder.Append(" · ").Append(DifficultyLabel(round.Difficulty))

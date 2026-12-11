@@ -96,6 +96,11 @@ public static class AiQuizReviewFormatter
         }
 
         builder.Append("🤖 Rated ").Append(Timestamp(review.Item.RatedAtUtc, 'D'));
+        if (review.Item.Topic is { } topic)
+        {
+            builder.Append(" as *").Append(AiQuizTopics.NameOf(topic).ToLowerInvariant()).Append('*');
+        }
+
         if (review.Item.ModelId is { Length: > 0 } model)
         {
             builder.Append(" by `").Append(model).Append('`');

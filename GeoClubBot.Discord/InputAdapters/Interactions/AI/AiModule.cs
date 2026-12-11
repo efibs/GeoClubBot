@@ -138,8 +138,9 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         [Choice("medium (20 points)", "medium")]
         [Choice("hard (30 points)", "hard")]
         string? difficulty = null,
-        [Summary(name: "lesser-known", description: "Only clues PlonkIt does not have")] bool lesserKnown = false) =>
-        ExecuteAsync(ct => PostQuizAsync(country, lesserKnown, ParseDifficulty(difficulty), ct),
+        [Summary(name: "lesser-known", description: "Only clues PlonkIt does not have")] bool lesserKnown = false,
+        [Summary(description: "Only pictures of one kind of clue, e.g. bollards")] QuizTopicChoice? topic = null) =>
+        ExecuteAsync(ct => PostQuizAsync(country, lesserKnown, ParseDifficulty(difficulty), ToTopic(topic), ct),
             failureMessage: "The quiz could not draw a picture just now.");
 
     [SlashCommand("quiz-scores", "The quiz leaderboard: points over all time and over the last days")]
@@ -163,8 +164,8 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
     [ComponentInteraction($"{ComponentIds.AiQuizAgainButtonId}:*", ignoreGroupNames: true)]
     public Task QuizAgainAsync(string filters)
     {
-        var (country, lesserKnown, difficulty) = AiQuizFormatter.ReadAgainFilters(filters);
-        return ExecuteAsync(ct => PostQuizAsync(country, lesserKnown, difficulty, ct),
+        var (country, lesserKnown, difficulty, topic) = AiQuizFormatter.ReadAgainFilters(filters);
+        return ExecuteAsync(ct => PostQuizAsync(country, lesserKnown, difficulty, topic, ct),
             failureMessage: "The quiz could not draw a picture just now.");
     }
 
@@ -221,6 +222,25 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         FollowupAsync("That question is from the old quiz, which kept no score. Press *Another*, or run `/ai quiz`, for one with points.",
             ephemeral: true);
 
+    /// <summary>The topics as Discord offers them (#581); the names are what members read.</summary>
+    public enum QuizTopicChoice
+    {
+        [ChoiceDisplay("Bollards")] Bollards = AiQuizTopic.Bollards,
+        [ChoiceDisplay("Utility poles")] UtilityPoles = AiQuizTopic.UtilityPoles,
+        [ChoiceDisplay("Road signs")] RoadSigns = AiQuizTopic.RoadSigns,
+        [ChoiceDisplay("Licence plates")] LicencePlates = AiQuizTopic.LicencePlates,
+        [ChoiceDisplay("Road lines")] RoadLines = AiQuizTopic.RoadLines,
+        [ChoiceDisplay("Vegetation")] Vegetation = AiQuizTopic.Vegetation,
+        [ChoiceDisplay("Architecture")] Architecture = AiQuizTopic.Architecture,
+        [ChoiceDisplay("Landscape")] Landscape = AiQuizTopic.Landscape,
+        [ChoiceDisplay("Cars & vehicles")] Vehicles = AiQuizTopic.Vehicles,
+        [ChoiceDisplay("Google car & camera")] GoogleCar = AiQuizTopic.GoogleCar,
+        [ChoiceDisplay("Writing & language")] WritingAndLanguage = AiQuizTopic.WritingAndLanguage,
+        [ChoiceDisplay("Other")] Other = AiQuizTopic.Other
+    }
+
+    private static AiQuizTopic? ToTopic(QuizTopicChoice? topic) => topic is { } chosen ? (AiQuizTopic)chosen : null;
+
     private static AiQuizDifficulty? ParseDifficulty(string? difficulty) =>
         Enum.TryParse<AiQuizDifficulty>(difficulty, ignoreCase: true, out var parsed) ? parsed : null;
 
@@ -256,7 +276,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
     /// relayed one, so it shows whether or not Discord can reach this host; linked otherwise. The round is
     /// recorded before posting, and the message it went out as after.
     /// </summary>
-    private async Task PostQuizAsync(string? country, bool lesserKnown, AiQuizDifficulty? difficulty, CancellationToken cancellationToken)
+    private async Task PostQuizAsync(string? country, bool lesserKnown, AiQuizDifficulty? difficulty, AiQuizTopic? topic, CancellationToken cancellationToken)
     {
         var quiz = serviceProvider.GetRequiredService<IOptions<AiQuizConfiguration>>().Value;
         var ai = serviceProvider.GetRequiredService<IOptions<AiConfiguration>>().Value;
@@ -267,7 +287,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }
 
         var result = await Mediator.Send(
-                new StartQuizRoundCommand(Context.Channel.Id, Context.User.Id, country, lesserKnown, difficulty),
+                new StartQuizRoundCommand(Context.Channel.Id, Context.User.Id, country, lesserKnown, difficulty, topic),
                 cancellationToken)
             .ConfigureAwait(false);
         if (result.IsFailure)

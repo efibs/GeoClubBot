@@ -19,6 +19,7 @@ public class AiQuizItemEntityConfiguration : IEntityTypeConfiguration<AiQuizItem
         builder.Property(x => x.RatedAtUtc).IsRequired();
         builder.Property(x => x.PictureText).HasMaxLength(AiQuizItem.MaxPictureTextLength);
         builder.Property(x => x.Withheld).IsRequired();
+        builder.Property(x => x.Topic).HasConversion<string>().HasMaxLength(32);
 
         builder.HasMany(x => x.Questions)
             .WithOne()
@@ -76,6 +77,7 @@ public class AiQuizRoundEntityConfiguration : IEntityTypeConfiguration<AiQuizRou
         builder.Property(x => x.SourceUrl).IsRequired().HasMaxLength(2048);
         builder.Property(x => x.ImageUrl).IsRequired().HasMaxLength(2048);
         builder.Property(x => x.AskedCountry).HasMaxLength(100);
+        builder.Property(x => x.AskedTopic).HasConversion<string>().HasMaxLength(32);
         builder.Property(x => x.ChannelId).IsRequired();
         builder.Property(x => x.AskedByUserId).IsRequired();
         builder.Property(x => x.AskedAtUtc).IsRequired();

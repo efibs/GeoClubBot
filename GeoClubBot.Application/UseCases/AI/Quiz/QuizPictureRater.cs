@@ -183,7 +183,8 @@ public sealed partial class QuizPictureRater(
             rating.Questions.Select(question =>
                 AiQuizItemQuestion.Create(question.Kind, question.Answer, question.Decoys, question.Difficulty, question.HowToTell, question.DecoyNotes)),
             rating.PictureText,
-            rating.Withheld);
+            rating.Withheld,
+            rating.Topic);
 
         // A picture asked before keeps what members made of it: its difficulty follows their guesses at once.
         if (item.Questions.Count > 0)

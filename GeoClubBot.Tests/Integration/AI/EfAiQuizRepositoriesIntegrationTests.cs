@@ -262,6 +262,37 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
     }
 
     [Fact]
+    public async Task ATopic_DrawsOnlyPicturesTaggedWithIt()
+    {
+        var country = $"country-{Guid.NewGuid():N}";
+        AiQuizItem Tagged(AiQuizTopic? topic) =>
+            AiQuizItem.Create(Guid.NewGuid(), 1, "hash", country, "guide", "model", QuizRounds.AskedAt,
+                [AiQuizItemQuestion.Create(AiQuizQuestionKind.Country, "Estonia", ["Latvia", "Lithuania", "Finland"], AiQuizDifficulty.Easy)],
+                topic: topic);
+        var bollards = Tagged(AiQuizTopic.Bollards);
+        var poles = Tagged(AiQuizTopic.UtilityPoles);
+        var untagged = Tagged(null);
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var items = new EfAiQuizItemRepository(dbContext);
+            await items.ReplaceAsync(bollards);
+            await items.ReplaceAsync(poles);
+            await items.ReplaceAsync(untagged);
+            await dbContext.SaveChangesAsync();
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var items = new EfAiQuizItemRepository(dbContext);
+            var draw = new QuizItemDraw([AiQuizQuestionKind.Country], [AiQuizDifficulty.Easy], 1, [country]);
+            (await items.DrawAsync(draw with { Topic = AiQuizTopic.Bollards }, 10)).Select(item => item.ChunkId).Should().Equal(bollards.ChunkId);
+            (await items.DrawAsync(draw with { Topic = AiQuizTopic.Bollards }, 10)).Single().Topic.Should().Be(AiQuizTopic.Bollards);
+            (await items.DrawAsync(draw, 10)).Should().HaveCount(3);
+        }
+    }
+
+    [Fact]
     public async Task Streaks_AreTheLatestGuessesRun_AndTheLongest()
     {
         var member = (ulong)Random.Shared.NextInt64(1, long.MaxValue);
