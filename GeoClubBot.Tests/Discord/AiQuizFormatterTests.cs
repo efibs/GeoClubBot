@@ -230,6 +230,20 @@ public sealed class AiQuizFormatterTests
     }
 
     [Fact]
+    public void TheHowToTell_LeadsTheExplanation_InTheVerdictAndTheReveal()
+    {
+        var template = QuizRounds.Round();
+        var round = AiQuizRound.Create(template.ChunkId, template.Kind, template.Difficulty, template.Options, template.CorrectIndex, null,
+            template.Guide, template.Section, template.Explanation, template.SourceUrl, template.ImageUrl, null, false, null, 100, 1,
+            QuizRounds.AskedAt, TimeSpan.FromMinutes(10), howToTell: "A red reflector on a black band means Estonia.");
+        round.Reveal(QuizRounds.AskedAt.AddMinutes(10));
+
+        AiQuizFormatter.Revealed(round).Should().Contain(
+            "💡 *How to tell:* A red reflector on a black band means Estonia.\n> Estonian bollards carry a red reflector on a black band.\n-# PlonkIt");
+        AiQuizFormatter.Revealed(QuizRounds.Round()).Should().NotContain("How to tell");
+    }
+
+    [Fact]
     public void ReportReasons_RoundTrip_ThroughTheirButtons()
     {
         var round = Guid.NewGuid();

@@ -104,6 +104,7 @@ public sealed class StartQuizRoundHandlerTests
         round.Options.Should().BeEquivalentTo("Estonia", "Decoy 1", "Decoy 2", "Decoy 3");
         round.CountryName.Should().BeNull("naming the country would answer the question");
         round.Explanation.Should().StartWith("Estonian bollards");
+        round.HowToTell.Should().Be("How to tell Estonia.");
         round.RevealAtUtc.Should().Be(round.AskedAtUtc.AddMinutes(10));
         _rounds.Received(1).Add(round);
 
@@ -330,7 +331,7 @@ public sealed class StartQuizRoundHandlerTests
 
     private static AiQuizItem Item(KnowledgeHit picture, AiQuizQuestionKind kind, string answer, AiQuizDifficulty difficulty = AiQuizDifficulty.Easy) =>
         AiQuizItem.Create(picture.Id, 1, QuizPictureRater.ContentHashOf(picture), picture.Country, picture.SourceType, Model, QuizRounds.AskedAt,
-            [AiQuizItemQuestion.Create(kind, answer, ["Decoy 1", "Decoy 2", "Decoy 3"], difficulty)]);
+            [AiQuizItemQuestion.Create(kind, answer, ["Decoy 1", "Decoy 2", "Decoy 3"], difficulty, $"How to tell {answer}.")]);
 
     private StartQuizRoundHandler Handler()
     {

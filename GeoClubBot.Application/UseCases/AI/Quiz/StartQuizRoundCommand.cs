@@ -293,7 +293,8 @@ public sealed partial class StartQuizRoundHandler(
             request.UserId,
             nowUtc,
             TimeSpan.FromMinutes(Math.Max(1, settings.RevealAfterMinutes)),
-            SpeedOf(settings));
+            SpeedOf(settings),
+            question.HowToTell);
     }
 
     /// <summary>How right answers' points fall with time (#578); null when speed points are off.</summary>

@@ -400,7 +400,7 @@ explanation posted above the guide's quoted words; rejections recorded with `Rej
   (`QuizPictureRater`/`QuizRatingPrompt`, pure: giveaway or too vague → no question; difficulty; the model
   writes the 3 wrong answers), stored in `AiQuizItems` by chunk id and content hash, by
   `AiQuizRatingJob` (own budget share) or on the spot when nothing rated fits. The model also flags maps
-  (never asked), copies the picture's writing and names the guide's lesson (country/region/neither, #538);
+  (never asked), copies the picture's writing and names the guide's lesson (country/region/neither, #538) and writes a "how to tell" line per question, shown above the guide's words (#583);
   the bot checks the writing itself (`QuizPictureText`, pure: any country, the domain, the country's own
   towns and regions via `KnownPlaceDirectory`, million-cities) and asks only what the lesson is about. No
   country chosen draws "which country" and "where in X" together; a country chosen asks "where in X"

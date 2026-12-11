@@ -35,6 +35,9 @@ public class AiQuizRound : BaseEntity
     /// <summary>What the guide says of the picture: the explanation shown with the answer.</summary>
     public string Explanation { get; private set; } = string.Empty;
 
+    /// <summary>One line on how to tell the answer, in the rating model's words (#583), shown above the guide's; null when none.</summary>
+    public string? HowToTell { get; private set; }
+
     public string SourceUrl { get; private set; } = string.Empty;
 
     public string ImageUrl { get; private set; } = string.Empty;
@@ -100,7 +103,8 @@ public class AiQuizRound : BaseEntity
         ulong askedByUserId,
         DateTimeOffset askedAtUtc,
         TimeSpan revealAfter,
-        AiQuizSpeedRule? speed = null)
+        AiQuizSpeedRule? speed = null,
+        string? howToTell = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (options.Count != OptionCount)
@@ -133,7 +137,8 @@ public class AiQuizRound : BaseEntity
             AskedAtUtc = askedAtUtc,
             RevealAtUtc = askedAtUtc + revealAfter,
             SpeedFullSeconds = speed is null ? null : (int)speed.FullFor.TotalSeconds,
-            SpeedLowestPercent = speed?.LowestPercent ?? 100
+            SpeedLowestPercent = speed?.LowestPercent ?? 100,
+            HowToTell = howToTell
         };
     }
 

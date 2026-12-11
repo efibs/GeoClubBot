@@ -410,6 +410,12 @@ public static class AiQuizFormatter
 
     private static void AppendExplanation(StringBuilder builder, AiQuizRound round)
     {
+        // The bot's own line first, marked as such; the guide's words and link stay under it (#583).
+        if (!string.IsNullOrWhiteSpace(round.HowToTell))
+        {
+            builder.Append("💡 *How to tell:* ").AppendLine(Escape(round.HowToTell));
+        }
+
         var explanation = Truncate(round.Explanation, MaxExplanationLength);
         if (explanation.Length > 0)
         {
