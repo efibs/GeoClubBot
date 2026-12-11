@@ -24,7 +24,16 @@ public interface IAiQuizRoundRepository
     /// <summary>A round with its guesses, tracked for changes; null when there is none.</summary>
     Task<AiQuizRound?> ReadAsync(Guid id, CancellationToken cancellationToken = default);
 
-    /// <summary>Rounds whose answer is due to be shown and is not yet, with their guesses, tracked; oldest first.</summary>
+    /// <summary>Takes away rounds never posted: the queued questions of a stopped series (#576).</summary>
+    void Remove(IEnumerable<AiQuizRound> rounds);
+
+    /// <summary>A series' rounds with their guesses, tracked, in the order they are asked (#576).</summary>
+    Task<IReadOnlyList<AiQuizRound>> ReadSeriesAsync(Guid seriesId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Questions asked on their own whose answer is due to be shown and is not yet, with their guesses,
+    /// tracked; oldest first. A series moves its own questions on (#576).
+    /// </summary>
     Task<IReadOnlyList<AiQuizRound>> ReadDueAsync(DateTimeOffset nowUtc, int max, CancellationToken cancellationToken = default);
 
     /// <summary>Guesses at the picture's questions so far, saved ones only, by the kind of question asked.</summary>

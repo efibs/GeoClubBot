@@ -33,6 +33,12 @@ public class EfAiQuizItemRepository(GeoClubBotDbContext dbContext) : IAiQuizItem
             query = query.Where(item => item.Topic == topic);
         }
 
+        if (draw.ExcludedChunkIds is { Count: > 0 } excludedIds)
+        {
+            var ids = excludedIds.ToList();
+            query = query.Where(item => !ids.Contains(item.ChunkId));
+        }
+
         if (draw.ExcludedSourceType is { } excluded)
         {
             query = query.Where(item => item.SourceType == null || item.SourceType != excluded);
@@ -169,6 +175,16 @@ public class EfAiQuizRoundRepository(GeoClubBotDbContext dbContext) : IAiQuizRou
 {
     public void Add(AiQuizRound round) => dbContext.AiQuizRounds.Add(round);
 
+    public void Remove(IEnumerable<AiQuizRound> rounds) => dbContext.AiQuizRounds.RemoveRange(rounds);
+
+    public async Task<IReadOnlyList<AiQuizRound>> ReadSeriesAsync(Guid seriesId, CancellationToken cancellationToken = default) =>
+        await dbContext.AiQuizRounds
+            .Include(round => round.Guesses)
+            .Where(round => round.SeriesId == seriesId)
+            .OrderBy(round => round.SeriesPosition)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
     public Task<AiQuizRound?> ReadAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.AiQuizRounds
             .Include(round => round.Guesses)
@@ -177,7 +193,7 @@ public class EfAiQuizRoundRepository(GeoClubBotDbContext dbContext) : IAiQuizRou
     public async Task<IReadOnlyList<AiQuizRound>> ReadDueAsync(DateTimeOffset nowUtc, int max, CancellationToken cancellationToken = default) =>
         await dbContext.AiQuizRounds
             .Include(round => round.Guesses)
-            .Where(round => round.RevealedAtUtc == null && round.RevealAtUtc <= nowUtc)
+            .Where(round => round.RevealedAtUtc == null && round.RevealAtUtc <= nowUtc && round.SeriesId == null)
             .OrderBy(round => round.RevealAtUtc)
             .Take(Math.Max(1, max))
             .ToListAsync(cancellationToken)

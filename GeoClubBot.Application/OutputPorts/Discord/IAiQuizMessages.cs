@@ -1,4 +1,5 @@
 using Entities;
+using UseCases.OutputPorts.Repositories;
 
 namespace UseCases.OutputPorts.Discord;
 
@@ -10,6 +11,36 @@ public interface IAiQuizMessages
 
     /// <summary>Posts a member's report of a question to the admins' channel (#582); false when it could not.</summary>
     Task<bool> PostReportAsync(QuizReportNotice notice, CancellationToken cancellationToken = default);
+
+    /// <summary>Posts a series question (#576) in its channel with its picture; the message's id, or null when it could not.</summary>
+    Task<ulong?> PostRoundAsync(AiQuizRound round, CancellationToken cancellationToken = default);
+
+    /// <summary>Posts a series' scoreboard in its channel when it ends (#576); false when it could not.</summary>
+    Task<bool> PostSeriesEndAsync(QuizSeriesScoreboard scoreboard, CancellationToken cancellationToken = default);
+}
+
+/// <param name="Series">The series, ended.</param>
+/// <param name="Asked">The questions posted before it ended.</param>
+/// <param name="Lines">Every member who answered, best first: most points, then most right.</param>
+public sealed record QuizSeriesScoreboard(AiQuizSeries Series, int Asked, IReadOnlyList<QuizScoreLine> Lines)
+{
+    /// <summary>The scoreboard of a series from its rounds: the posted ones count, queued ones were never seen.</summary>
+    public static QuizSeriesScoreboard Of(AiQuizSeries series, IEnumerable<AiQuizRound> rounds)
+    {
+        ArgumentNullException.ThrowIfNull(series);
+        ArgumentNullException.ThrowIfNull(rounds);
+
+        var asked = rounds.Where(round => !round.IsQueued).ToList();
+        var lines = asked
+            .SelectMany(round => round.Guesses)
+            .GroupBy(guess => guess.UserId)
+            .Select(group => new QuizScoreLine(group.Key, group.Sum(guess => guess.Points), group.Count(guess => guess.Correct), group.Count()))
+            .OrderByDescending(line => line.Points)
+            .ThenByDescending(line => line.Right)
+            .ThenBy(line => line.UserId)
+            .ToList();
+        return new QuizSeriesScoreboard(series, asked.Count, lines);
+    }
 }
 
 /// <param name="Round">The round it was reported from.</param>

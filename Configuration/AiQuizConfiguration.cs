@@ -63,10 +63,13 @@ public class AiQuizConfiguration : IValidatableObject
     [Required]
     public AiQuizReportsConfiguration Reports { get; set; } = new();
 
+    /// <summary>Series of questions, <c>/ai quiz count:</c> (#576).</summary>
+    public AiQuizSeriesConfiguration Series { get; set; } = new();
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         // Data annotations stop at the section; the nested sections' own ranges are read here.
-        foreach (var (name, section) in new (string, object?)[] { (nameof(Rating), Rating), (nameof(Learning), Learning), (nameof(Speed), Speed), (nameof(Streaks), Streaks), (nameof(Reports), Reports) })
+        foreach (var (name, section) in new (string, object?)[] { (nameof(Rating), Rating), (nameof(Learning), Learning), (nameof(Speed), Speed), (nameof(Streaks), Streaks), (nameof(Reports), Reports), (nameof(Series), Series) })
         {
             var results = new List<ValidationResult>();
             if (section is not null && !Validator.TryValidateObject(section, new ValidationContext(section), results, validateAllProperties: true))
@@ -150,6 +153,21 @@ public class AiQuizStreakConfiguration
 /// The 🚩 under each quiz question (#582): an admin's report retires the question at once, otherwise
 /// <see cref="MembersToRetire"/> different members' reports do. Reports are always stored.
 /// </summary>
+/// <summary>
+/// A series of questions posted one after another in a channel (#576): each stays open
+/// <see cref="QuestionSeconds"/>, then its answer is shown and the next is posted.
+/// </summary>
+public class AiQuizSeriesConfiguration
+{
+    /// <summary>How long each question of a series stays open. Speed points fall to their lowest by then.</summary>
+    [Range(15, 600)]
+    public int QuestionSeconds { get; set; } = 60;
+
+    /// <summary>The most questions one series asks.</summary>
+    [Range(2, 20)]
+    public int MaxQuestions { get; set; } = 20;
+}
+
 public class AiQuizReportsConfiguration
 {
     /// <summary>Where each report is posted for the admins, with the picture and Retire/Reinstate; null posts nowhere.</summary>

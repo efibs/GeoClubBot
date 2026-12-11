@@ -85,9 +85,10 @@ public sealed partial class InteractionModuleLoadingTests
             .Concat(ButtonIdsOf(AiQuizFormatter.RetireButtons(round.ChunkId, round.Kind, retired: true)))
             .Concat(ButtonIdsOf(AiQuizReviewFormatter.Buttons(Review(round, retired: false), QuizReviewQueue.ToReview)))
             .Concat(ButtonIdsOf(AiQuizReviewFormatter.Buttons(Review(round, retired: true), QuizReviewQueue.Retired)))
+            .Append(AiQuizFormatter.SeriesStopId(Guid.NewGuid()))
             .ToList();
 
-        buttonIds.Should().HaveCount(revealed ? 20 : 21);
+        buttonIds.Should().HaveCount(revealed ? 21 : 22);
         foreach (var id in buttonIds)
         {
             var interaction = Substitute.For<IComponentInteraction>();

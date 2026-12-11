@@ -262,6 +262,51 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
     }
 
     [Fact]
+    public async Task ASeries_KeepsItsQuestionsInOrder_WhichTheRevealJobLeavesToIt()
+    {
+        var series = AiQuizSeries.Create(100, 1, 3, TimeSpan.FromSeconds(60), QuizRounds.AskedAt);
+        var questions = Enumerable.Range(0, 3).Select(_ => QuizRounds.Round()).ToList();
+        for (var i = 0; i < questions.Count; i++)
+        {
+            questions[i].JoinSeries(series.Id, 3 - i, 3);
+        }
+
+        questions[2].Open(QuizRounds.AskedAt, TimeSpan.FromSeconds(60), new AiQuizSpeedRule(TimeSpan.FromSeconds(30), 50));
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            new EfAiQuizSeriesRepository(dbContext).Add(series);
+            var rounds = new EfAiQuizRoundRepository(dbContext);
+            questions.ForEach(rounds.Add);
+            await dbContext.SaveChangesAsync();
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var rounds = new EfAiQuizRoundRepository(dbContext);
+            var read = await rounds.ReadSeriesAsync(series.Id);
+            read.Select(round => round.SeriesPosition).Should().Equal(1, 2, 3);
+            read[0].IsQueued.Should().BeFalse();
+            read[0].Speed.Should().Be(new AiQuizSpeedRule(TimeSpan.FromSeconds(30), 50));
+            read.Skip(1).Should().OnlyContain(round => round.IsQueued && round.SeriesSize == 3);
+
+            (await rounds.ReadDueAsync(QuizRounds.AskedAt.AddDays(1), 1000)).Select(round => round.SeriesId).Should().NotContain(series.Id);
+            (await new EfAiQuizSeriesRepository(dbContext).ReadRunningAsync()).Select(running => running.Id).Should().Contain(series.Id);
+
+            rounds.Remove(read.Skip(1));
+            (await new EfAiQuizSeriesRepository(dbContext).ReadAsync(series.Id))!.End(QuizRounds.AskedAt.AddMinutes(1), 1);
+            await dbContext.SaveChangesAsync();
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            (await new EfAiQuizRoundRepository(dbContext).ReadSeriesAsync(series.Id)).Should().ContainSingle();
+            (await new EfAiQuizSeriesRepository(dbContext).ReadRunningAsync()).Select(running => running.Id).Should().NotContain(series.Id);
+            (await new EfAiQuizSeriesRepository(dbContext).ReadAsync(series.Id))!.StoppedByUserId.Should().Be(1);
+        }
+    }
+
+    [Fact]
     public async Task ATopic_DrawsOnlyPicturesTaggedWithIt()
     {
         var country = $"country-{Guid.NewGuid():N}";

@@ -100,6 +100,35 @@ public class AiQuizRoundEntityConfiguration : IEntityTypeConfiguration<AiQuizRou
         // What the reveal job reads every minute, and what puts pictures asked long ago first.
         builder.HasIndex(x => new { x.RevealedAtUtc, x.RevealAtUtc });
         builder.HasIndex(x => x.ChunkId);
+
+        // A series' questions (#576): queued ones are deleted with a stopped series by hand, the rest kept.
+        builder.Property(x => x.SeriesPosition).IsRequired().HasDefaultValue(0).ValueGeneratedNever();
+        builder.Property(x => x.SeriesSize).IsRequired().HasDefaultValue(0).ValueGeneratedNever();
+        builder.Property(x => x.IsQueued).IsRequired().HasDefaultValue(false).ValueGeneratedNever();
+        builder.HasOne<AiQuizSeries>()
+            .WithMany()
+            .HasForeignKey(x => x.SeriesId)
+            .OnDelete(DeleteBehavior.SetNull);
+        builder.HasIndex(x => new { x.SeriesId, x.SeriesPosition });
+    }
+}
+
+public class AiQuizSeriesEntityConfiguration : IEntityTypeConfiguration<AiQuizSeries>
+{
+    public void Configure(EntityTypeBuilder<AiQuizSeries> builder)
+    {
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.ChannelId).IsRequired();
+        builder.Property(x => x.AskedByUserId).IsRequired();
+        builder.Property(x => x.QuestionCount).IsRequired();
+        builder.Property(x => x.QuestionSeconds).IsRequired();
+        builder.Property(x => x.StartedAtUtc).IsRequired();
+        builder.Ignore(x => x.IsRunning);
+        builder.Ignore(x => x.DomainEvents);
+
+        // What the series job reads every few seconds while one runs.
+        builder.HasIndex(x => x.EndedAtUtc);
     }
 }
 

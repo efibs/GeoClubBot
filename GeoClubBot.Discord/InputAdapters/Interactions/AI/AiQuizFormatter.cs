@@ -50,6 +50,11 @@ public static partial class AiQuizFormatter
         builder.AppendLine();
         builder.Append("-# ").Append(Tally(round)).Append(" · the answer is shown ")
             .Append(new TimestampTag(round.RevealAtUtc, TimestampTagStyles.Relative));
+        if (round.SeriesId is not null)
+        {
+            builder.Append(round.SeriesPosition < round.SeriesSize ? ", then the next question follows" : ", then the scoreboard");
+        }
+
         return builder.ToString();
     }
 
@@ -148,6 +153,18 @@ public static partial class AiQuizFormatter
         if (!round.IsRevealed)
         {
             actions.WithButton("Reveal", RevealId(round.Id), ButtonStyle.Secondary, new Emoji("🔓"));
+        }
+
+        // A series question (#576) is followed by the next on its own; its starter or an admin may stop it.
+        if (round.SeriesId is { } seriesId)
+        {
+            if (!round.IsRevealed)
+            {
+                actions.WithButton("Stop series", SeriesStopId(seriesId), ButtonStyle.Danger, new Emoji("⏹️"));
+            }
+
+            actions.WithButton("Report", ReportId(round.Id), ButtonStyle.Secondary, new Emoji("🚩"));
+            return new ComponentBuilder().AddRow(answers).AddRow(actions).Build();
         }
 
         actions.WithButton("Another", AgainId(round.AskedCountry, round.LesserKnownOnly, round.AskedDifficulty, round.AskedTopic), ButtonStyle.Primary, new Emoji("▶️"));
@@ -280,6 +297,62 @@ public static partial class AiQuizFormatter
     /// <summary>The reveal button's id: <c>ai-quiz-reveal:{roundId}</c>.</summary>
     public static string RevealId(Guid roundId) => $"{ComponentIds.AiQuizRevealButtonId}:{roundId:N}";
 
+    public static string SeriesStopId(Guid seriesId) => $"{ComponentIds.AiQuizSeriesStopButtonId}:{seriesId:N}";
+
+    /// <summary>The message a series opens with (#576), above its first question.</summary>
+    public static string SeriesStart(QuizSeriesStart start)
+    {
+        ArgumentNullException.ThrowIfNull(start);
+
+        var series = start.Series;
+        var builder = new StringBuilder();
+        builder.Append("🎬 **Quiz series**: ").Append(series.QuestionCount.ToString(CultureInfo.InvariantCulture))
+            .Append(" questions, ").Append(Duration(TimeSpan.FromSeconds(series.QuestionSeconds)))
+            .Append(" each, started by <@").Append(series.AskedByUserId.ToString(CultureInfo.InvariantCulture)).AppendLine(">.");
+        builder.AppendLine("Each answer is shown when its time is up and the next question follows at once; the scoreboard comes at the end.");
+        if (start.Asked > series.QuestionCount)
+        {
+            builder.Append("-# Only ").Append(series.QuestionCount.ToString(CultureInfo.InvariantCulture)).Append(" of the ")
+                .Append(start.Asked.ToString(CultureInfo.InvariantCulture)).AppendLine(" questions asked for fit that choice.");
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>A series' scoreboard (#576): the series alone, best first.</summary>
+    public static string SeriesEnd(QuizSeriesScoreboard scoreboard)
+    {
+        ArgumentNullException.ThrowIfNull(scoreboard);
+
+        var series = scoreboard.Series;
+        var builder = new StringBuilder();
+        if (series.StoppedByUserId is { } stoppedBy)
+        {
+            builder.Append("⏹️ **Quiz series stopped** by <@").Append(stoppedBy.ToString(CultureInfo.InvariantCulture)).Append("> after ")
+                .Append(scoreboard.Asked.ToString(CultureInfo.InvariantCulture)).Append(" of ")
+                .Append(series.QuestionCount.ToString(CultureInfo.InvariantCulture)).AppendLine(" questions");
+        }
+        else
+        {
+            builder.Append("🏁 **Quiz series over**: ").Append(scoreboard.Asked.ToString(CultureInfo.InvariantCulture)).AppendLine(" questions");
+        }
+
+        if (scoreboard.Lines.Count == 0)
+        {
+            builder.AppendLine("Nobody answered.");
+        }
+        else
+        {
+            AppendBoard(builder, scoreboard.Lines, null);
+        }
+
+        builder.Append("-# Every answer also counts on the quiz leaderboard.");
+        return builder.ToString();
+    }
+
+    /// <summary>Reads a stop button's id after <c>ai-quiz-series-stop:</c>; null when it is none.</summary>
+    public static Guid? ReadSeriesId(string seriesId) => Guid.TryParseExact(seriesId, "N", out var id) ? id : null;
+
     /// <summary>
     /// The "another" button's id, carrying the filters: <c>ai-quiz-again:{lesser}:{difficulty}:{country}</c>,
     /// the difficulty 0 when left to the quiz, within Discord's 100 characters.
@@ -364,7 +437,16 @@ public static partial class AiQuizFormatter
 
     private static void AppendHeading(StringBuilder builder, AiQuizRound round)
     {
-        builder.Append("🧩 **Guide quiz**");
+        if (round.SeriesId is not null)
+        {
+            builder.Append("🎬 **Quiz series ").Append(round.SeriesPosition.ToString(CultureInfo.InvariantCulture)).Append('/')
+                .Append(round.SeriesSize.ToString(CultureInfo.InvariantCulture)).Append("**");
+        }
+        else
+        {
+            builder.Append("🧩 **Guide quiz**");
+        }
+
         if (round.Kind != AiQuizQuestionKind.Country && round.CountryName is not null)
         {
             builder.Append(" · ").Append(Escape(round.CountryName));

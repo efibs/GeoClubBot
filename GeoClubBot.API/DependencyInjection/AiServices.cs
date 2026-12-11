@@ -241,6 +241,8 @@ public static class AiServices
         // scoped, like the budget and quiz repositories it writes through.
         services.AddScoped<QuizPictureRater>();
         services.AddScoped<QuizPictureDraw>();
+        // Whether a quiz series may be running (#576), so its five-second job reads the database only then.
+        services.AddSingleton<QuizSeriesActivity>();
 
         // Scoped, like the budget repository it claims requests through.
         services.AddScoped<AiAnswerLoop>();

@@ -262,6 +262,11 @@ public static class QuizCommand
     {
         public void Add(AiQuizRound round) => throw new InvalidOperationException("The probe plays no round.");
 
+        public void Remove(IEnumerable<AiQuizRound> rounds) => throw new InvalidOperationException("The probe plays no round.");
+
+        public Task<IReadOnlyList<AiQuizRound>> ReadSeriesAsync(Guid seriesId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AiQuizRound>>([]);
+
         public Task<AiQuizRound?> ReadAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult<AiQuizRound?>(null);
 
         public Task<IReadOnlyList<AiQuizRound>> ReadDueAsync(DateTimeOffset nowUtc, int max, CancellationToken cancellationToken = default) =>
