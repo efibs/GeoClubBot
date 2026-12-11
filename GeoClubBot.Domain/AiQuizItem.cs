@@ -33,6 +33,14 @@ public class AiQuizItem : BaseEntity
 
     public List<AiQuizItemQuestion> Questions { get; private set; } = [];
 
+    /// <summary>The words the model copied off the picture, for an admin reviewing it (#585); null when none.</summary>
+    public string? PictureText { get; private set; }
+
+    /// <summary>Why questions the model judged fair were not kept ("a map", "its writing names Oslo"), for the review (#585).</summary>
+    public List<string> Withheld { get; private set; } = [];
+
+    public const int MaxPictureTextLength = 2048;
+
     public static AiQuizItem Create(
         Guid chunkId,
         int version,
@@ -41,7 +49,9 @@ public class AiQuizItem : BaseEntity
         string? sourceType,
         string? modelId,
         DateTimeOffset ratedAtUtc,
-        IEnumerable<AiQuizItemQuestion> questions)
+        IEnumerable<AiQuizItemQuestion> questions,
+        string? pictureText = null,
+        IEnumerable<string>? withheld = null)
     {
         ArgumentNullException.ThrowIfNull(questions);
 
@@ -54,7 +64,9 @@ public class AiQuizItem : BaseEntity
             SourceType = sourceType,
             ModelId = modelId,
             RatedAtUtc = ratedAtUtc,
-            Questions = [.. questions.Select(question => question.For(chunkId))]
+            Questions = [.. questions.Select(question => question.For(chunkId))],
+            PictureText = pictureText is { Length: > MaxPictureTextLength } ? pictureText[..MaxPictureTextLength] : pictureText,
+            Withheld = [.. withheld ?? []]
         };
     }
 
@@ -93,6 +105,18 @@ public class AiQuizItemQuestion
 
     /// <summary>Of <see cref="Guesses"/>, the right ones.</summary>
     public int RightGuesses { get; private set; }
+
+    /// <summary>When an admin last looked at the question and kept, retired or reinstated it (#585); null when none has.</summary>
+    public DateTimeOffset? ReviewedAtUtc { get; private set; }
+
+    public ulong? ReviewedByUserId { get; private set; }
+
+    /// <summary>An admin has looked at the question: it leaves the review queue until it is reported again.</summary>
+    public void MarkReviewed(ulong userId, DateTimeOffset nowUtc)
+    {
+        ReviewedAtUtc = nowUtc;
+        ReviewedByUserId = userId;
+    }
 
     public static AiQuizItemQuestion Create(AiQuizQuestionKind kind, string answer, IEnumerable<string> decoys, AiQuizDifficulty difficulty)
     {

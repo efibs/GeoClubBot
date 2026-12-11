@@ -66,7 +66,10 @@ public sealed partial class QuizPictureRater(
         return Convert.ToHexString(bytes, 0, 16);
     }
 
-    public int Version => Math.Max(1, quizConfiguration.Value.Rating.Version);
+    public int Version => VersionOf(quizConfiguration.Value);
+
+    /// <summary>The rating generation now asked (<c>AI:Quiz:Rating:Version</c>, at least 1).</summary>
+    public static int VersionOf(AiQuizConfiguration settings) => Math.Max(1, settings.Rating.Version);
 
     /// <summary>How a question's difficulty follows the members' guesses, as configured.</summary>
     public static AiQuizDifficultyLearning LearningOf(AiQuizConfiguration settings)
@@ -178,7 +181,9 @@ public sealed partial class QuizPictureRater(
             response.ModelUsed,
             timeProvider.GetUtcNow(),
             rating.Questions.Select(question =>
-                AiQuizItemQuestion.Create(question.Kind, question.Answer, question.Decoys, question.Difficulty)));
+                AiQuizItemQuestion.Create(question.Kind, question.Answer, question.Decoys, question.Difficulty)),
+            rating.PictureText,
+            rating.Withheld);
 
         // A picture asked before keeps what members made of it: its difficulty follows their guesses at once.
         if (item.Questions.Count > 0)

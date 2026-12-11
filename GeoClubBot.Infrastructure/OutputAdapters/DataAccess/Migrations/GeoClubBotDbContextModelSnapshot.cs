@@ -17,7 +17,7 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211202714_AddQuizReports";
+    public override string LastMigrationId => "20261211203323_AddQuizReview";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -343,6 +343,10 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(256)
                     .HasColumnType("character varying(256)");
 
+                b.Property<string>("PictureText")
+                    .HasMaxLength(2048)
+                    .HasColumnType("character varying(2048)");
+
                 b.Property<DateTimeOffset>("RatedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -352,6 +356,10 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("Version")
                     .HasColumnType("integer");
+
+                b.Property<List<string>>("Withheld")
+                    .IsRequired()
+                    .HasColumnType("text[]");
 
                 b.HasKey("ChunkId");
 
@@ -390,6 +398,12 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(16)
                     .HasColumnType("character varying(16)");
+
+                b.Property<DateTimeOffset?>("ReviewedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<decimal?>("ReviewedByUserId")
+                    .HasColumnType("numeric(20,0)");
 
                 b.Property<int>("RightGuesses")
                     .HasColumnType("integer");

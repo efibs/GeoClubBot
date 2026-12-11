@@ -252,6 +252,9 @@ public static class QuizCommand
 
         public Task<(int Rated, int WithQuestions)> CountAsync(int version, CancellationToken cancellationToken = default) =>
             Task.FromResult((Stored.Count, Stored.Count(item => item.Questions.Count > 0)));
+
+        public Task<QuizReviewEntry?> ReadReviewAsync(QuizReviewQueue queue, int version, int skip, CancellationToken cancellationToken = default) =>
+            Task.FromResult<QuizReviewEntry?>(null);
     }
 
     /// <summary>No round was ever played here: every rating starts with the model's own difficulty.</summary>

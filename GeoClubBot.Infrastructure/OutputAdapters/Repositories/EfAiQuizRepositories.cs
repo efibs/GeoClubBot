@@ -113,6 +113,43 @@ public class EfAiQuizItemRepository(GeoClubBotDbContext dbContext) : IAiQuizItem
             .ConfigureAwait(false);
     }
 
+    public async Task<QuizReviewEntry?> ReadReviewAsync(QuizReviewQueue queue, int version, int skip, CancellationToken cancellationToken = default)
+    {
+        var questions = queue switch
+        {
+            QuizReviewQueue.Retired =>
+                from question in dbContext.AiQuizItemQuestions
+                join retired in dbContext.AiQuizRetiredQuestions
+                    on new { question.ChunkId, question.Kind } equals new { retired.ChunkId, retired.Kind }
+                orderby retired.RetiredAtUtc descending, question.ChunkId, question.Kind
+                select new { question.ChunkId, question.Kind },
+            _ =>
+                from question in dbContext.AiQuizItemQuestions
+                join item in dbContext.AiQuizItems on question.ChunkId equals item.ChunkId
+                let open = dbContext.AiQuizReports.Count(report =>
+                    report.ChunkId == question.ChunkId && report.Kind == question.Kind && report.DismissedAtUtc == null)
+                where item.Version == version
+                      && !dbContext.AiQuizRetiredQuestions.Any(retired => retired.ChunkId == question.ChunkId && retired.Kind == question.Kind)
+                      && (open > 0 || question.ReviewedAtUtc == null)
+                orderby open descending, item.RatedAtUtc descending, question.ChunkId, question.Kind
+                select new { question.ChunkId, question.Kind }
+        };
+
+        var count = await questions.CountAsync(cancellationToken).ConfigureAwait(false);
+        var at = await questions.Skip(Math.Max(0, skip)).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (at is null)
+        {
+            return null;
+        }
+
+        var reviewed = await dbContext.AiQuizItems
+            .AsNoTracking()
+            .Include(item => item.Questions)
+            .FirstAsync(item => item.ChunkId == at.ChunkId, cancellationToken)
+            .ConfigureAwait(false);
+        return new QuizReviewEntry(reviewed, reviewed.Questions.First(question => question.Kind == at.Kind), count);
+    }
+
     public async Task<(int Rated, int WithQuestions)> CountAsync(int version, CancellationToken cancellationToken = default)
     {
         var rated = await dbContext.AiQuizItems.CountAsync(item => item.Version == version, cancellationToken).ConfigureAwait(false);

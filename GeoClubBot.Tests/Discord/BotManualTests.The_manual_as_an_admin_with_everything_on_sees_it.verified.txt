@@ -425,6 +425,10 @@ With how many times in a row it happened and when each is tried next.
 - `key` *(optional)* — One source, by the key or link /ai sources shows
 - `source-type` *(optional)* — Every such source of one type, e.g. rmrg
 E.g. after a site's extractor was fixed or a document was shared again. Give `key` or `source-type`.
+
+**`/ai quiz-admin review`** — Look through quiz questions one at a time: keep or retire them
+- `list` *(optional, default ToReview)* — Which questions: to review (default) or retired
+Shows each question privately with its picture, answers, what the rating left out and why, members' guesses and reports. **Keep** takes it off the list until it is reported again; **Retire** stops it being asked; `list: retired` walks the retired ones to **Reinstate**.
 -- Page 2/2
 
 # 📢 Club chat forwarding

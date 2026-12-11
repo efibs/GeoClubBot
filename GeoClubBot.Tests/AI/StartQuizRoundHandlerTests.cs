@@ -264,7 +264,11 @@ public sealed class StartQuizRoundHandlerTests
         var result = await Handler().Handle(Command(), CancellationToken.None);
 
         result.Error.Code.Should().Be(QuizErrorCodes.NotReady);
-        await _items.Received(1).ReplaceAsync(Arg.Is<AiQuizItem>(item => item.Questions.Count == 0), Arg.Any<CancellationToken>());
+        await _items.Received(1).ReplaceAsync(
+            Arg.Is<AiQuizItem>(item => item.Questions.Count == 0
+                                       && item.PictureText == "Tallinn 12"
+                                       && item.Withheld.SequenceEqual(new[] { "its writing names Tallinn" })),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
