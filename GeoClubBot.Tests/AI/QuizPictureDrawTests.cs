@@ -8,6 +8,7 @@ using UseCases.OutputPorts.AI;
 using UseCases.OutputPorts.Repositories;
 using UseCases.UseCases.AI.Quiz;
 using UseCases.UseCases.AI.Retrieval;
+using UseCases.UseCases.AI.Tools;
 using Xunit;
 
 namespace GeoClubBot.Tests.AI;
@@ -76,8 +77,8 @@ public sealed class QuizPictureDrawTests
         var countries = new KnowledgeCountryDirectory(_index, Options.Create(new AiRetrievalConfiguration()), TimeProvider.System,
             NullLogger<KnowledgeCountryDirectory>.Instance);
         var rater = new QuizPictureRater(Substitute.For<IChatModelClient>(), Substitute.For<IChatModelCatalog>(), Substitute.For<IImageRelay>(),
-            Substitute.For<IAiBudgetRepository>(), _items, Options.Create(new AiConfiguration()), Options.Create(new AiQuizConfiguration()),
-            TimeProvider.System, NullLogger<QuizPictureRater>.Instance);
+            Substitute.For<IAiBudgetRepository>(), _items, Substitute.For<IAiQuizRoundRepository>(), new KnownPlaceDirectory(Substitute.For<IPlaceDirectory>()),
+            Options.Create(new AiConfiguration()), Options.Create(new AiQuizConfiguration()), TimeProvider.System, NullLogger<QuizPictureRater>.Instance);
         return new QuizPictureDraw(_index, _items, countries, rater);
     }
 }

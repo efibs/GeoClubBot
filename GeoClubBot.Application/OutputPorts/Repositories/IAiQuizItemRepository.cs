@@ -2,13 +2,13 @@ using Entities;
 
 namespace UseCases.OutputPorts.Repositories;
 
-/// <param name="Kind">The kind of question wanted.</param>
-/// <param name="Difficulties">The difficulties allowed.</param>
+/// <param name="Kinds">The kinds of question wanted, any one of them: drawn together, so a picture of each is as likely as its share.</param>
+/// <param name="Difficulties">The difficulties allowed, as the question is asked now (learned from guesses, else rated).</param>
 /// <param name="Version">Only ratings of this generation.</param>
 /// <param name="Countries">Every spelling the index files the country under; null for any country.</param>
 /// <param name="ExcludedSourceType">A guide family to leave out (PlonkIt, for a lesser-known quiz); null for none.</param>
 public sealed record QuizItemDraw(
-    AiQuizQuestionKind Kind,
+    IReadOnlyCollection<AiQuizQuestionKind> Kinds,
     IReadOnlyCollection<AiQuizDifficulty> Difficulties,
     int Version,
     IReadOnlyCollection<string>? Countries = null,
@@ -17,8 +17,8 @@ public sealed record QuizItemDraw(
 public interface IAiQuizItemRepository
 {
     /// <summary>
-    /// Rated pictures that make the question asked, with their questions: those never asked first, then
-    /// those asked longest ago, at random among equals.
+    /// Rated pictures that make one of the questions asked, at one of the difficulties, with their
+    /// questions: those never asked first, then those asked longest ago, at random among equals.
     /// </summary>
     Task<IReadOnlyList<AiQuizItem>> DrawAsync(QuizItemDraw draw, int count, CancellationToken cancellationToken = default);
 
@@ -27,6 +27,9 @@ public interface IAiQuizItemRepository
         IReadOnlyCollection<Guid> chunkIds,
         int version,
         CancellationToken cancellationToken = default);
+
+    /// <summary>A picture's question of one kind, tracked for changes; null when its rating makes none.</summary>
+    Task<AiQuizItemQuestion?> ReadQuestionAsync(Guid chunkId, AiQuizQuestionKind kind, CancellationToken cancellationToken = default);
 
     /// <summary>Stores a rating in place of any earlier one of the same picture.</summary>
     Task ReplaceAsync(AiQuizItem item, CancellationToken cancellationToken = default);

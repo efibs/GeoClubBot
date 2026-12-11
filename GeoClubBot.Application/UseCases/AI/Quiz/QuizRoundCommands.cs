@@ -35,11 +35,16 @@ public sealed class AttachQuizMessageHandler(IAiQuizRoundRepository rounds)
 /// <param name="Recent">The member's record over the leaderboard's recent window, this guess included.</param>
 public sealed record QuizGuessOutcome(AiQuizRound Round, AiQuizGuess Guess, QuizScoreLine AllTime, QuizScoreLine Recent, int RecentDays);
 
-/// <summary>A member's one guess at a quiz question (#491).</summary>
+/// <summary>
+/// A member's one guess at a quiz question (#491). The guess also tells how hard the picture's question
+/// is: once enough members have guessed it, its difficulty follows how many got it right (#538), for the
+/// next time it is asked. This round keeps the points it was posted with.
+/// </summary>
 public sealed record GuessQuizCommand(Guid RoundId, ulong UserId, int OptionIndex) : ICommand<Result<QuizGuessOutcome>>;
 
 public sealed class GuessQuizHandler(
     IAiQuizRoundRepository rounds,
+    IAiQuizItemRepository items,
     IOptions<AiQuizConfiguration> configuration,
     TimeProvider timeProvider)
     : IRequestHandler<GuessQuizCommand, Result<QuizGuessOutcome>>
@@ -71,11 +76,27 @@ public sealed class GuessQuizHandler(
         }
 
         // Read before this guess is saved, so it is added on top.
+        await LearnAsync(round, guess, cancellationToken).ConfigureAwait(false);
         var days = Math.Max(1, configuration.Value.LeaderboardRecentDays);
         var allTime = await ReadAsync(null, request.UserId, guess, cancellationToken).ConfigureAwait(false);
         var recent = await ReadAsync(now.AddDays(-days), request.UserId, guess, cancellationToken).ConfigureAwait(false);
 
         return new QuizGuessOutcome(round, guess, allTime, recent, days);
+    }
+
+    /// <summary>Judges the picture's question again with this guess counted; nothing when its rating no longer makes the question.</summary>
+    private async Task LearnAsync(AiQuizRound round, AiQuizGuess guess, CancellationToken cancellationToken)
+    {
+        var question = await items.ReadQuestionAsync(round.ChunkId, round.Kind, cancellationToken).ConfigureAwait(false);
+        if (question is null)
+        {
+            return;
+        }
+
+        // Counted from the guesses themselves, so two members guessing at once never lose one for good.
+        var tallies = await rounds.ReadTalliesAsync(round.ChunkId, cancellationToken).ConfigureAwait(false);
+        var tally = tallies.GetValueOrDefault(round.Kind, QuizTally.None);
+        question.Learn(tally.Guesses + 1, tally.Right + (guess.Correct ? 1 : 0), QuizPictureRater.LearningOf(configuration.Value));
     }
 
     private async Task<QuizScoreLine> ReadAsync(DateTimeOffset? since, ulong userId, AiQuizGuess guess, CancellationToken cancellationToken)

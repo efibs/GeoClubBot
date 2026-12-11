@@ -6,9 +6,10 @@ namespace Configuration;
 /// <c>/ai quiz</c> (#491): a guide picture with four answers to pick from. A free vision model rates each
 /// picture once (<see cref="Rating"/>): whether it gives its answer away or says too little on its own,
 /// how hard it is, and three plausible wrong answers. Members guess once each; a right answer scores the
-/// question's difficulty (1–3), kept for the leaderboard.
+/// question's difficulty (1–3), kept for the leaderboard. Once enough members have guessed a question,
+/// its difficulty follows how many got it right (<see cref="Learning"/>, #538).
 /// </summary>
-public class AiQuizConfiguration
+public class AiQuizConfiguration : IValidatableObject
 {
     public const string SectionName = "AI:Quiz";
 
@@ -49,6 +50,53 @@ public class AiQuizConfiguration
 
     [Required]
     public AiQuizRatingConfiguration Rating { get; set; } = new();
+
+    [Required]
+    public AiQuizLearningConfiguration Learning { get; set; } = new();
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        // Data annotations stop at the section; the nested sections' own ranges are read here.
+        foreach (var (name, section) in new (string, object?)[] { (nameof(Rating), Rating), (nameof(Learning), Learning) })
+        {
+            var results = new List<ValidationResult>();
+            if (section is not null && !Validator.TryValidateObject(section, new ValidationContext(section), results, validateAllProperties: true))
+            {
+                foreach (var result in results)
+                {
+                    yield return new ValidationResult($"{name}: {result.ErrorMessage}", [.. result.MemberNames.Select(member => $"{name}.{member}")]);
+                }
+            }
+        }
+
+        if (Learning is not null && Learning.EasyAtPercent <= Learning.MediumAtPercent)
+        {
+            yield return new ValidationResult(
+                $"{nameof(Learning)}.{nameof(AiQuizLearningConfiguration.EasyAtPercent)} must be above {nameof(AiQuizLearningConfiguration.MediumAtPercent)}.",
+                [$"{nameof(Learning)}.{nameof(AiQuizLearningConfiguration.EasyAtPercent)}"]);
+        }
+    }
+}
+
+/// <summary>
+/// How a question's difficulty, and so its points, follows the members' guesses (#538): a model rated
+/// the Monaco harbour hard. Until <see cref="MinGuesses"/> guesses the model's rating stands; from then on
+/// the share of right guesses decides, judged again after every guess, over every time the picture's
+/// question was asked.
+/// </summary>
+public class AiQuizLearningConfiguration
+{
+    /// <summary>Guesses before the members' verdict replaces the model's; 0 keeps the model's for good.</summary>
+    [Range(0, 1_000)]
+    public int MinGuesses { get; set; } = 5;
+
+    /// <summary>At least this share right (in percent) makes a question easy.</summary>
+    [Range(1, 100)]
+    public int EasyAtPercent { get; set; } = 70;
+
+    /// <summary>At least this share right makes a question medium; anything less is hard.</summary>
+    [Range(0, 99)]
+    public int MediumAtPercent { get; set; } = 40;
 }
 
 /// <summary>
@@ -73,7 +121,7 @@ public class AiQuizRatingConfiguration
     /// over the following runs, and only current ratings are asked meanwhile.
     /// </summary>
     [Range(1, int.MaxValue)]
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
 
     /// <summary>How long one picture may take the model before the next is asked.</summary>
     [Range(5, 600)]

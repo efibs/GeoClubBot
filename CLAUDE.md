@@ -399,10 +399,16 @@ explanation posted above the guide's quoted words; rejections recorded with `Rej
   picture with four answer buttons. Each picture was rated once by a free vision model
   (`QuizPictureRater`/`QuizRatingPrompt`, pure: giveaway or too vague → no question; difficulty; the model
   writes the 3 wrong answers), stored in `AiQuizItems` by chunk id and content hash, by
-  `AiQuizRatingJob` (own budget share) or on the spot when nothing rated fits. A country chosen asks
-  "where in X" (regional clue) else "what here is typical of X". Everyone guesses once (`AiQuizRounds`,
-  `AiQuizGuesses`, points = difficulty 1–3); the asker/admins reveal, or `AiQuizRevealJob` after
-  `RevealAfterMinutes`; `/ai quiz-scores` is the leaderboard (all time + rolling days).
+  `AiQuizRatingJob` (own budget share) or on the spot when nothing rated fits. The model also flags maps
+  (never asked), copies the picture's writing and names the guide's lesson (country/region/neither, #538);
+  the bot checks the writing itself (`QuizPictureText`, pure: any country, the domain, the country's own
+  towns and regions via `KnownPlaceDirectory`, million-cities) and asks only what the lesson is about. No
+  country chosen draws "which country" and "where in X" together; a country chosen asks "where in X"
+  (regional clue) else "what here is typical of X". Difficulty follows the share of right guesses once
+  `AI:Quiz:Learning:MinGuesses` were made (`AiQuizDifficultyLearning`, counted from the stored guesses).
+  Everyone guesses once (`AiQuizRounds`, `AiQuizGuesses`, points = difficulty 1–3); the asker/admins
+  reveal, or `AiQuizRevealJob` after `RevealAfterMinutes`; `/ai quiz-scores` is the leaderboard (all time
+  + rolling days).
   A question asking for something new (`LesserKnownQuestion`: "not on PlonkIt", "a clue I don't know
   yet", and follow-ups on such a branch) is searched without PlonkIt (`KnowledgeQuery.ExcludedSourceType`),
   and `MainGuideOverlap` marks every excerpt PlonkIt has a tip like, by the index's stored vectors
