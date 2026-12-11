@@ -269,6 +269,9 @@ public static class QuizCommand
 
         public Task<IReadOnlyList<QuizScoreLine>> ReadScoresAsync(DateTimeOffset? sinceUtc, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<QuizScoreLine>>([]);
+
+        public Task<IReadOnlyDictionary<ulong, QuizStreak>> ReadStreaksAsync(IReadOnlyCollection<ulong> userIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<ulong, QuizStreak>>(new Dictionary<ulong, QuizStreak>());
     }
 
     /// <summary>The one read-only client every download goes through; GETs only.</summary>

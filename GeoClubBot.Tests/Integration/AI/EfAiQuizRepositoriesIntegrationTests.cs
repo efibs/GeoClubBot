@@ -1,7 +1,9 @@
 using Entities;
 using FluentAssertions;
 using GeoClubBot.Tests.TestBuilders;
+using Infrastructure.OutputAdapters.DataAccess.Migrations;
 using Infrastructure.OutputAdapters.Repositories;
+using Microsoft.EntityFrameworkCore;
 using UseCases.OutputPorts.Repositories;
 using Xunit;
 
@@ -136,6 +138,78 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
 
             await items.RemoveAsync([first.ChunkId]);
             (await items.ReadContentHashesAsync([first.ChunkId], 2)).Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task Streaks_AreTheLatestGuessesRun_AndTheLongest()
+    {
+        var member = (ulong)Random.Shared.NextInt64(1, long.MaxValue);
+        var stranger = (ulong)Random.Shared.NextInt64(1, long.MaxValue);
+        var now = DateTimeOffset.UtcNow;
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var rounds = new EfAiQuizRoundRepository(dbContext);
+            var streak = 0;
+            var answers = new[] { true, true, true, false, true };
+            for (var index = 0; index < answers.Length; index++)
+            {
+                var round = QuizRounds.Round();
+                rounds.Add(round);
+                var guess = round.Guess(member, answers[index] ? round.CorrectIndex : 0, now.AddMinutes(index), streak)!;
+                streak = guess.Streak;
+            }
+
+            await dbContext.SaveChangesAsync();
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var streaks = await new EfAiQuizRoundRepository(dbContext).ReadStreaksAsync([member, stranger]);
+
+            streaks.Should().ContainKey(member).WhoseValue.Should().Be(new QuizStreak(1, 3));
+            streaks.Should().NotContainKey(stranger, "who never guessed has no streak");
+        }
+    }
+
+    [Fact]
+    public async Task TheStreakBackfill_CountsEachRunOfRightGuesses_FromTheWrongOneBefore()
+    {
+        var member = (ulong)Random.Shared.NextInt64(1, long.MaxValue);
+        var now = DateTimeOffset.UtcNow;
+        var answers = new[] { true, true, false, true, true, true, false, true };
+        var roundIds = new List<Guid>();
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var rounds = new EfAiQuizRoundRepository(dbContext);
+            for (var index = 0; index < answers.Length; index++)
+            {
+                var round = QuizRounds.Round();
+                rounds.Add(round);
+                round.Guess(member, answers[index] ? round.CorrectIndex : 0, now.AddMinutes(index));
+                roundIds.Add(round.Id);
+            }
+
+            await dbContext.SaveChangesAsync();
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            // Rolled back, so the other tests' rows keep the streaks they were saved with.
+            await using var transaction = await dbContext.Database.BeginTransactionAsync();
+            await dbContext.Database.ExecuteSqlRawAsync(_20261211202126_AddQuizAnswerStreaks.BackfillStreaksSql);
+
+            var streaks = await dbContext.AiQuizGuesses
+                .AsNoTracking()
+                .Where(guess => guess.UserId == member)
+                .OrderBy(guess => guess.AnsweredAtUtc)
+                .Select(guess => guess.Streak)
+                .ToListAsync();
+            await transaction.RollbackAsync();
+
+            streaks.Should().Equal(1, 2, 0, 1, 2, 3, 0, 1);
         }
     }
 

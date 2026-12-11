@@ -106,10 +106,15 @@ public class AiQuizGuessEntityConfiguration : IEntityTypeConfiguration<AiQuizGue
         builder.Property(x => x.Correct).IsRequired();
         builder.Property(x => x.Points).IsRequired();
         builder.Property(x => x.AnsweredAtUtc).IsRequired();
+        builder.Property(x => x.Streak).IsRequired();
+        builder.Property(x => x.BonusPoints).IsRequired();
 
         builder.UsePropertyAccessMode(PropertyAccessMode.Field);
 
         // What the leaderboard groups.
         builder.HasIndex(x => new { x.AnsweredAtUtc, x.UserId });
+
+        // A member's latest guess, which carries their streak (#587).
+        builder.HasIndex(x => new { x.UserId, x.AnsweredAtUtc });
     }
 }

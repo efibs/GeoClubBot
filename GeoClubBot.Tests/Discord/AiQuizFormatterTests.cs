@@ -120,6 +120,59 @@ public sealed class AiQuizFormatterTests
         AiQuizFormatter.Duration(TimeSpan.FromSeconds(seconds)).Should().Be(expected);
 
     [Fact]
+    public void Verdict_CelebratesAMilestone_WithTheBonusApart()
+    {
+        var round = QuizRounds.Round();
+        var guess = round.Guess(2, round.CorrectIndex, QuizRounds.AskedAt, streakBefore: 4, new AiQuizStreakBonus([5, 10, 20], 50))!;
+        var line = new QuizScoreLine(2, 30, 5, 5);
+
+        var text = AiQuizFormatter.Verdict(new QuizGuessOutcome(round, guess, line, line, 7, 4, 5, 10));
+
+        text.Should().StartWith("✅ Right: **Estonia**! +20 points: answered after 0 s.\n🔥 **5 in a row!** +10 points bonus.\n");
+    }
+
+    [Fact]
+    public void Verdict_CountsTheRun_TowardsTheNextMilestone()
+    {
+        var round = QuizRounds.Round();
+        var guess = round.Guess(2, round.CorrectIndex, QuizRounds.AskedAt, streakBefore: 2)!;
+        var line = new QuizScoreLine(2, 20, 3, 3);
+
+        AiQuizFormatter.Verdict(new QuizGuessOutcome(round, guess, line, line, 7, 2, 3, 5))
+            .Should().Contain("\n🔥 3 in a row · bonus at 5.\n");
+    }
+
+    [Fact]
+    public void Verdict_SaysAWrongAnswerEndsTheRun()
+    {
+        var round = QuizRounds.Round();
+        var guess = round.Guess(2, 0, QuizRounds.AskedAt, streakBefore: 4)!;
+        var line = new QuizScoreLine(2, 20, 4, 5);
+
+        AiQuizFormatter.Verdict(new QuizGuessOutcome(round, guess, line, line, 7, 4, 4))
+            .Should().Contain("−7 points.\nYour run of 4 right answers in a row ends here.\n");
+    }
+
+    [Fact]
+    public void Leaderboard_ShowsRunsGoingOn_AndTheMembersOwnStreak()
+    {
+        var streaks = new Dictionary<ulong, QuizStreak> { [1] = new(6, 9), [2] = new(1, 3) };
+        var board = new QuizLeaderboard(
+            [new QuizScoreLine(1, 90, 8, 9), new QuizScoreLine(2, 40, 3, 5)],
+            [],
+            7,
+            (new QuizScoreLine(2, 40, 3, 5), 2),
+            null,
+            streaks,
+            2);
+
+        var text = AiQuizFormatter.Leaderboard(board);
+
+        text.Should().Contain("🥇 <@1> · 90 points (8 of 9 right) · 🔥 6\n🥈 <@2> · 40 points (3 of 5 right)\n");
+        text.Should().EndWith("\n🔥 Your streak: 1 right in a row · best 3");
+    }
+
+    [Fact]
     public void Buttons_OfferFourAnswers_ThenRevealAndAnother()
     {
         var round = QuizRounds.Round();

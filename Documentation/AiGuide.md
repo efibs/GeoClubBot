@@ -207,6 +207,8 @@ worth knowing:
 | `AI:Quiz:Speed:Enabled` | true | Speed points (#578): right answers lose points with time; off, they score in full |
 | `AI:Quiz:Speed:FullPointsSeconds` | 30 | Seconds after posting a right answer still scores in full |
 | `AI:Quiz:Speed:LowestPercent` | 50 | Share of its value a right answer scores at the reveal |
+| `AI:Quiz:Streaks:Milestones` | `[5, 10, 20]` | Runs of right answers whose answer earns the streak bonus (#587); `[]` pays none |
+| `AI:Quiz:Streaks:BonusPercent` | 50 | The bonus, as a share of what the milestone answer scored |
 | `AI:AllowedChannelIds` | `[]` (all) | Restrict which channels the bot answers in |
 | `AI:Retrieval:ExcerptLimit` | 10 | Guide excerpts offered per question |
 | `AI:Retrieval:MaxCarriedExcerpts` | 6 | Excerpts a follow-up carries over from the answer it replies to; 0 carries none |
@@ -1135,6 +1137,15 @@ the question is posted, then less, evenly, down to `LowestPercent` (50) of its v
 was posted with (`SpeedFullSeconds`, `SpeedLowestPercent`; none for rounds from before), so a settings
 change never rescores a round under way, and the question says the rule. The verdict says what a slow
 answer scored of its value and when it came; the reveal names the three fastest right answers.
+
+**Answer streaks** (#587). Each guess stores the member's run of right answers with it (`Streak`, 0 for a
+wrong one) and any bonus (`BonusPoints`, included in `Points`). The answer that brings a run to one of
+`AI:Quiz:Streaks:Milestones` (5, 10, 20) scores `BonusPercent` (50) more of what it scored
+(`AiQuizStreakBonus`, Domain); a run reaches each milestone once, so each pays once per run. A member's
+current streak is their latest guess's, their best the longest (`ReadStreaksAsync`). The verdict shows the
+run and the next milestone, or that a wrong answer ended it; `/ai quiz-scores` shows runs of 2 or more
+beside each member, and the member's own current and best. Migration `AddQuizAnswerStreaks` worked out the
+runs of the guesses made before it (`BackfillStreaksSql`); no bonus was paid for them.
 `/ai quiz-scores` shows the best members over all time and over the last `LeaderboardRecentDays`, ties
 sharing a rank, with the member's own standing. Buttons of messages from before #491 still work:
 *Another* draws a new question, and the old self-judged buttons say the old quiz kept no score.

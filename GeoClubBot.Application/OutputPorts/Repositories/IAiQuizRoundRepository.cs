@@ -11,6 +11,12 @@ public sealed record QuizTally(int Guesses, int Right)
     public static readonly QuizTally None = new(0, 0);
 }
 
+/// <summary>A member's right answers in a row (#587): the run going on now, and the longest ever.</summary>
+public sealed record QuizStreak(int Current, int Best)
+{
+    public static readonly QuizStreak None = new(0, 0);
+}
+
 public interface IAiQuizRoundRepository
 {
     void Add(AiQuizRound round);
@@ -26,4 +32,10 @@ public interface IAiQuizRoundRepository
 
     /// <summary>Every member's record since <paramref name="sinceUtc"/> (all time when null), best first.</summary>
     Task<IReadOnlyList<QuizScoreLine>> ReadScoresAsync(DateTimeOffset? sinceUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The members' answer streaks from their saved guesses: the run of their latest guess, and their
+    /// longest. Members who never guessed are left out.
+    /// </summary>
+    Task<IReadOnlyDictionary<ulong, QuizStreak>> ReadStreaksAsync(IReadOnlyCollection<ulong> userIds, CancellationToken cancellationToken = default);
 }

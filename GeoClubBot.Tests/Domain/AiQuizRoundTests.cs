@@ -114,4 +114,51 @@ public sealed class AiQuizRoundTests
     [Fact]
     public void TheSpeedRule_NeverFalls_WhenTheQuestionIsOpenNoLongerThanTheFullPointsTime() =>
         new AiQuizSpeedRule(TimeSpan.FromSeconds(60), 50).PointsFor(20, TimeSpan.FromSeconds(59), TimeSpan.FromSeconds(30)).Should().Be(20);
+
+    private static readonly AiQuizStreakBonus Streaks = new([5, 10, 20], 50);
+
+    [Fact]
+    public void ARightGuess_ExtendsTheRun_AndAWrongOneEndsIt()
+    {
+        var right = QuizRounds.Round();
+        var wrong = QuizRounds.Round();
+
+        right.Guess(7, right.CorrectIndex, QuizRounds.AskedAt, streakBefore: 2, Streaks)!.Streak.Should().Be(3);
+        wrong.Guess(7, 0, QuizRounds.AskedAt, streakBefore: 2, Streaks)!.Streak.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(3, 0)]
+    [InlineData(4, 10)]
+    [InlineData(9, 10)]
+    [InlineData(19, 10)]
+    [InlineData(20, 0)]
+    public void TheAnswerReachingAMilestone_ScoresHalfAgain(int streakBefore, int bonus)
+    {
+        var round = QuizRounds.Round(difficulty: AiQuizDifficulty.Medium);
+
+        var guess = round.Guess(7, round.CorrectIndex, QuizRounds.AskedAt, streakBefore, Streaks)!;
+
+        guess.BonusPoints.Should().Be(bonus);
+        guess.Points.Should().Be(20 + bonus);
+    }
+
+    [Fact]
+    public void TheBonus_IsHalfOfWhatASlowAnswerScored()
+    {
+        var round = QuizRounds.Round(difficulty: AiQuizDifficulty.Medium, speed: Speed);
+
+        var guess = round.Guess(7, round.CorrectIndex, QuizRounds.AskedAt.AddMinutes(10), streakBefore: 4, Streaks)!;
+
+        guess.Points.Should().Be(15, "10 at the reveal, and half of that again");
+        guess.BonusPoints.Should().Be(5);
+    }
+
+    [Theory]
+    [InlineData(0, 5)]
+    [InlineData(5, 10)]
+    [InlineData(12, 20)]
+    [InlineData(20, null)]
+    public void TheNextMilestone_FollowsTheRun(int streak, int? next) =>
+        Streaks.NextAfter(streak).Should().Be(next);
 }
