@@ -182,7 +182,7 @@ public class AiQuizRatingConfiguration
     /// over the following runs, and only current ratings are asked meanwhile.
     /// </summary>
     [Range(1, int.MaxValue)]
-    public int Version { get; set; } = 3;
+    public int Version { get; set; } = 4;
 
     /// <summary>How long one picture may take the model before the next is asked.</summary>
     [Range(5, 600)]

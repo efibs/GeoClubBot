@@ -69,6 +69,14 @@ public static class AiQuizFormatter
         });
 
         AppendFastest(builder, round);
+        for (var option = 0; option < round.Options.Count; option++)
+        {
+            if (round.NoteOn(option) is { } note)
+            {
+                builder.Append("❌ *").Append(Escape(round.Options[option])).Append(":* ").AppendLine(Escape(note));
+            }
+        }
+
         AppendExplanation(builder, round);
         return builder.ToString();
     }
@@ -99,6 +107,11 @@ public static class AiQuizFormatter
             builder.Append("❌ Not quite: you picked **").Append(Escape(round.Options[outcome.Guess.OptionIndex]))
                 .Append("**, it is **").Append(Escape(round.CorrectOption)).Append("**. ")
                 .Append(Points(outcome.Guess.Points)).AppendLine(".");
+            if (round.NoteOn(outcome.Guess.OptionIndex) is { } note)
+            {
+                builder.Append("🔎 *Why not ").Append(Escape(round.Options[outcome.Guess.OptionIndex])).Append(":* ").AppendLine(Escape(note));
+            }
+
             if (outcome.StreakBefore >= 2)
             {
                 builder.Append("Your run of ").Append(outcome.StreakBefore.ToString(CultureInfo.InvariantCulture))

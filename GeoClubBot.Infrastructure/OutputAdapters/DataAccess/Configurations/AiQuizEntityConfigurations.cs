@@ -46,6 +46,7 @@ public class AiQuizItemQuestionEntityConfiguration : IEntityTypeConfiguration<Ai
         builder.Property(x => x.Answer).IsRequired().HasMaxLength(128);
         builder.Property(x => x.Decoys).IsRequired();
         builder.Property(x => x.HowToTell).HasMaxLength(AiQuizItemQuestion.MaxHowToTellLength);
+        builder.Property(x => x.DecoyNotes).IsRequired();
 
         builder.UsePropertyAccessMode(PropertyAccessMode.Field);
 
@@ -71,6 +72,7 @@ public class AiQuizRoundEntityConfiguration : IEntityTypeConfiguration<AiQuizRou
         builder.Property(x => x.Section).IsRequired().HasMaxLength(1024);
         builder.Property(x => x.Explanation).IsRequired().HasMaxLength(2048);
         builder.Property(x => x.HowToTell).HasMaxLength(AiQuizItemQuestion.MaxHowToTellLength);
+        builder.Property(x => x.OptionNotes).IsRequired();
         builder.Property(x => x.SourceUrl).IsRequired().HasMaxLength(2048);
         builder.Property(x => x.ImageUrl).IsRequired().HasMaxLength(2048);
         builder.Property(x => x.AskedCountry).HasMaxLength(100);

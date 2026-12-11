@@ -181,7 +181,7 @@ public sealed partial class QuizPictureRater(
             response.ModelUsed,
             timeProvider.GetUtcNow(),
             rating.Questions.Select(question =>
-                AiQuizItemQuestion.Create(question.Kind, question.Answer, question.Decoys, question.Difficulty, question.HowToTell)),
+                AiQuizItemQuestion.Create(question.Kind, question.Answer, question.Decoys, question.Difficulty, question.HowToTell, question.DecoyNotes)),
             rating.PictureText,
             rating.Withheld);
 

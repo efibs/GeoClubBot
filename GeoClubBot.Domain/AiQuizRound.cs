@@ -38,6 +38,13 @@ public class AiQuizRound : BaseEntity
     /// <summary>One line on how to tell the answer, in the rating model's words (#583), shown above the guide's; null when none.</summary>
     public string? HowToTell { get; private set; }
 
+    /// <summary>Per option, in the order shown, what would have pointed to it (#584); empty for the right one and where none was written.</summary>
+    public List<string> OptionNotes { get; private set; } = [];
+
+    /// <summary>The note on one option; null for the right one and where there is none.</summary>
+    public string? NoteOn(int option) =>
+        option >= 0 && option < OptionNotes.Count && option != CorrectIndex && OptionNotes[option].Length > 0 ? OptionNotes[option] : null;
+
     public string SourceUrl { get; private set; } = string.Empty;
 
     public string ImageUrl { get; private set; } = string.Empty;
@@ -104,7 +111,8 @@ public class AiQuizRound : BaseEntity
         DateTimeOffset askedAtUtc,
         TimeSpan revealAfter,
         AiQuizSpeedRule? speed = null,
-        string? howToTell = null)
+        string? howToTell = null,
+        IReadOnlyList<string>? optionNotes = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (options.Count != OptionCount)
@@ -138,7 +146,8 @@ public class AiQuizRound : BaseEntity
             RevealAtUtc = askedAtUtc + revealAfter,
             SpeedFullSeconds = speed is null ? null : (int)speed.FullFor.TotalSeconds,
             SpeedLowestPercent = speed?.LowestPercent ?? 100,
-            HowToTell = howToTell
+            HowToTell = howToTell,
+            OptionNotes = optionNotes is { Count: OptionCount } ? [.. optionNotes] : []
         };
     }
 
