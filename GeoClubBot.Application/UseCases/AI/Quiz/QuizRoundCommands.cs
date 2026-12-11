@@ -62,6 +62,7 @@ public sealed record GuessQuizCommand(Guid RoundId, ulong UserId, int OptionInde
 public sealed class GuessQuizHandler(
     IAiQuizRoundRepository rounds,
     IAiQuizItemRepository items,
+    IAiQuizPracticeRepository practice,
     IOptions<AiQuizConfiguration> configuration,
     TimeProvider timeProvider)
     : IRequestHandler<GuessQuizCommand, Result<QuizGuessOutcome>>
@@ -97,6 +98,9 @@ public sealed class GuessQuizHandler(
 
         // Read before this guess is saved, so it is added on top.
         await LearnAsync(round, guess, cancellationToken).ConfigureAwait(false);
+
+        // A miss comes back in the member's private practice (#579).
+        await QuizPractice.RecordAsync(practice, request.UserId, round, guess.Correct, now, cancellationToken).ConfigureAwait(false);
         var days = Math.Max(1, configuration.Value.LeaderboardRecentDays);
         var allTime = await ReadAsync(null, request.UserId, guess, cancellationToken).ConfigureAwait(false);
         var recent = await ReadAsync(now.AddDays(-days), request.UserId, guess, cancellationToken).ConfigureAwait(false);

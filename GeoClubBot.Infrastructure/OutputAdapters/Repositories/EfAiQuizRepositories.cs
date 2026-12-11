@@ -265,7 +265,7 @@ public class EfAiQuizRoundRepository(GeoClubBotDbContext dbContext) : IAiQuizRou
     public async Task<IReadOnlyList<AiQuizRound>> ReadDueAsync(DateTimeOffset nowUtc, int max, CancellationToken cancellationToken = default) =>
         await dbContext.AiQuizRounds
             .Include(round => round.Guesses)
-            .Where(round => round.RevealedAtUtc == null && round.RevealAtUtc <= nowUtc && round.SeriesId == null)
+            .Where(round => round.RevealedAtUtc == null && round.RevealAtUtc <= nowUtc && round.SeriesId == null && round.PracticeUserId == null)
             .OrderBy(round => round.RevealAtUtc)
             .Take(Math.Max(1, max))
             .ToListAsync(cancellationToken)

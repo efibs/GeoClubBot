@@ -86,19 +86,13 @@ public sealed partial class StartQuizRoundHandler(
         if (!string.IsNullOrWhiteSpace(request.Country))
         {
             var gazetteer = await countryDirectory.ReadAsync(cancellationToken).ConfigureAwait(false);
-            var mentions = gazetteer.Resolve(request.Country);
-            if (mentions.Count != 1)
+            var resolved = ResolveCountry(gazetteer, request.Country);
+            if (resolved.IsFailure)
             {
-                return Error.Validation(QuizErrorCodes.UnknownCountry,
-                    mentions.Count == 0
-                        ? $"No indexed guide covers '{request.Country.Trim()}'."
-                        : $"'{request.Country.Trim()}' is several countries; name one.");
+                return resolved.Error;
             }
 
-            spellings = mentions[0].IndexNames;
-            countryName = IsoCountries.Resolve(mentions[0].Name, gazetteer) is { } code
-                ? IsoCountries.NameOf(code)
-                : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(mentions[0].Name);
+            (spellings, countryName) = resolved.Value;
         }
 
         var wanted = new QuizWanted(
@@ -313,6 +307,27 @@ public sealed partial class StartQuizRoundHandler(
     }
 
     /// <summary>How right answers' points fall with time (#578); null when speed points are off.</summary>
+    /// <summary>A country as a member typed it: the index's spellings to draw by, and the name a question uses.</summary>
+    public static Result<(IReadOnlyList<string> Spellings, string Name)> ResolveCountry(CountryGazetteer gazetteer, string country)
+    {
+        ArgumentNullException.ThrowIfNull(gazetteer);
+        ArgumentException.ThrowIfNullOrWhiteSpace(country);
+
+        var mentions = gazetteer.Resolve(country);
+        if (mentions.Count != 1)
+        {
+            return Error.Validation(QuizErrorCodes.UnknownCountry,
+                mentions.Count == 0
+                    ? $"No indexed guide covers '{country.Trim()}'."
+                    : $"'{country.Trim()}' is several countries; name one.");
+        }
+
+        var name = IsoCountries.Resolve(mentions[0].Name, gazetteer) is { } code
+            ? IsoCountries.NameOf(code)
+            : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(mentions[0].Name);
+        return (mentions[0].IndexNames, name);
+    }
+
     public static AiQuizSpeedRule? SpeedOf(AiQuizConfiguration settings)
     {
         ArgumentNullException.ThrowIfNull(settings);

@@ -52,6 +52,12 @@ public class ComponentIds
     public const string AiQuizRevealButtonId = "ai-quiz-reveal";
     public const string AiQuizSeriesStopButtonId = "ai-quiz-series-stop";
 
+    /// <summary>An answer to a private practice question (#579): <c>ai-quiz-practice-pick:{roundId}:{option}</c>.</summary>
+    public const string AiQuizPracticePickButtonId = "ai-quiz-practice-pick";
+
+    /// <summary>The next practice question (#579), with the filters of <see cref="AiQuizAgainButtonId"/>: <c>ai-quiz-practice-next:{filters}</c>.</summary>
+    public const string AiQuizPracticeNextButtonId = "ai-quiz-practice-next";
+
     /// <summary>Flags a quiz question as bad (#582): <c>ai-quiz-report:{roundId}</c>, which offers the reasons.</summary>
     public const string AiQuizReportButtonId = "ai-quiz-report";
 

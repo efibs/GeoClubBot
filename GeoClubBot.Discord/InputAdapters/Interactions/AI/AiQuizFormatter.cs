@@ -458,7 +458,11 @@ public static partial class AiQuizFormatter
 
     private static void AppendHeading(StringBuilder builder, AiQuizRound round)
     {
-        if (round.DailyDate is { } day)
+        if (round.PracticeUserId is not null)
+        {
+            builder.Append("🎯 **Practice**");
+        }
+        else if (round.DailyDate is { } day)
         {
             builder.Append("📅 **Daily quiz** · ").Append(day.ToString("d MMMM", CultureInfo.InvariantCulture));
         }
@@ -482,11 +486,108 @@ public static partial class AiQuizFormatter
             builder.Append(" · ").Append(AiQuizTopics.NameOf(topic));
         }
 
-        builder.Append(" · ").Append(DifficultyLabel(round.Difficulty))
-            .Append(" (").Append(Points(AiQuizScoring.ValueOf(round.Difficulty))).Append(", wrong ")
-            .Append(Points(-AiQuizScoring.CostOf(round.Difficulty))).AppendLine(")");
+        builder.Append(" · ").Append(DifficultyLabel(round.Difficulty));
+        if (round.PracticeUserId is null)
+        {
+            builder.Append(" (").Append(Points(AiQuizScoring.ValueOf(round.Difficulty))).Append(", wrong ")
+                .Append(Points(-AiQuizScoring.CostOf(round.Difficulty))).Append(')');
+        }
+
+        builder.AppendLine();
         builder.Append("**").Append(Ask(round)).AppendLine("**");
     }
+
+    /// <summary>A private practice question (#579): where it came from and how far the member's queue is.</summary>
+    public static string PracticeQuestion(QuizPracticeQuestion practice)
+    {
+        ArgumentNullException.ThrowIfNull(practice);
+
+        var builder = new StringBuilder();
+        AppendHeading(builder, practice.Round);
+        builder.AppendLine(practice.IsReview
+            ? "🔁 Back from your practice queue: you missed it before."
+            : "🆕 New to your practice. A miss comes back tomorrow, then after 3, 7 and 21 days while you get it right.");
+        builder.Append("-# No points, only you see it · ").Append(Progress(practice.Progress));
+        return builder.ToString();
+    }
+
+    /// <summary>The answer to a practice question (#579), and when it comes back.</summary>
+    public static string PracticeVerdict(QuizPracticeOutcome outcome)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+
+        var round = outcome.Round;
+        var builder = new StringBuilder();
+        if (outcome.Right)
+        {
+            builder.Append("✅ Right: **").Append(Escape(round.CorrectOption)).AppendLine("**!");
+        }
+        else
+        {
+            builder.Append("❌ Not quite: you picked **").Append(Escape(round.Options[outcome.OptionIndex]))
+                .Append("**, it is **").Append(Escape(round.CorrectOption)).AppendLine("**.");
+            if (round.NoteOn(outcome.OptionIndex) is { } note)
+            {
+                builder.Append("🔎 *Why not ").Append(Escape(round.Options[outcome.OptionIndex])).Append(":* ").AppendLine(Escape(note));
+            }
+        }
+
+        AppendExplanation(builder, round);
+        builder.AppendLine();
+        builder.Append("-# ").Append(outcome.Card switch
+        {
+            null => "You knew it: it stays out of your practice queue.",
+            { IsLearnt: true } => "🎓 Learnt: it leaves your practice queue.",
+            var card => $"🔁 It comes back {new TimestampTag(card.DueAtUtc, TimestampTagStyles.Relative)}."
+        });
+        return builder.ToString();
+    }
+
+    /// <summary>The answers under a practice question (#579); once answered, disabled with the right one green, and a report button.</summary>
+    public static MessageComponent PracticeButtons(AiQuizRound round)
+    {
+        ArgumentNullException.ThrowIfNull(round);
+
+        var answers = new ActionRowBuilder();
+        for (var index = 0; index < round.Options.Count; index++)
+        {
+            answers.WithButton(new ButtonBuilder()
+                .WithLabel(Label(round.Options[index]))
+                .WithEmote(new Emoji(Letters[index]))
+                .WithCustomId(PracticePickId(round.Id, index))
+                .WithStyle(round.IsRevealed && index == round.CorrectIndex ? ButtonStyle.Success : ButtonStyle.Secondary)
+                .WithDisabled(round.IsRevealed));
+        }
+
+        return new ComponentBuilder().AddRow(answers).Build();
+    }
+
+    /// <summary>Under a practice answer (#579): the next question, with the same filters, and a report button.</summary>
+    public static MessageComponent PracticeNext(AiQuizRound round)
+    {
+        ArgumentNullException.ThrowIfNull(round);
+
+        return new ComponentBuilder()
+            .WithButton("Next", PracticeNextId(round.AskedCountry, round.LesserKnownOnly, round.AskedDifficulty, round.AskedTopic), ButtonStyle.Primary, new Emoji("▶️"))
+            .WithButton("Report", ReportId(round.Id), ButtonStyle.Secondary, new Emoji("🚩"))
+            .Build();
+    }
+
+    /// <summary>A practice answer's id: <c>ai-quiz-practice-pick:{roundId}:{option}</c>.</summary>
+    public static string PracticePickId(Guid roundId, int option) =>
+        $"{ComponentIds.AiQuizPracticePickButtonId}:{roundId:N}:{option.ToString(CultureInfo.InvariantCulture)}";
+
+    /// <summary>The "next" practice button's id: <see cref="AgainId"/>'s filters, read back by <see cref="ReadAgainFilters"/>.</summary>
+    public static string PracticeNextId(string? askedCountry, bool lesserKnownOnly, AiQuizDifficulty? difficulty, AiQuizTopic? topic = null)
+    {
+        var id = ComponentIds.AiQuizPracticeNextButtonId + AgainId(askedCountry, lesserKnownOnly, difficulty, topic)[ComponentIds.AiQuizAgainButtonId.Length..];
+        return id.Length > 100 ? id[..100] : id;
+    }
+
+    private static string Progress(QuizPracticeProgress progress) =>
+        progress.Learning + progress.Learnt == 0
+            ? "your queue is empty"
+            : $"your queue: {progress.Due.ToString(CultureInfo.InvariantCulture)} due · {progress.Learning.ToString(CultureInfo.InvariantCulture)} coming back · {progress.Learnt.ToString(CultureInfo.InvariantCulture)} learnt";
 
     /// <summary>A member's quiz stats (#586), shown only to whoever asked.</summary>
     public static string Stats(QuizStats stats, bool own)

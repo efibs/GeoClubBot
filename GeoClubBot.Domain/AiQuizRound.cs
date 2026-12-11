@@ -101,6 +101,15 @@ public class AiQuizRound : BaseEntity
     /// <summary>The day it is the daily question of (#577), in the schedule's time zone; null for any other.</summary>
     public DateOnly? DailyDate { get; private set; }
 
+    /// <summary>
+    /// For a practice question (#579): the only member who sees and answers it. It is never posted in the
+    /// channel, scores nothing and stores no guess; the answer reveals it.
+    /// </summary>
+    public ulong? PracticeUserId { get; private set; }
+
+    /// <summary>A "which country" question's country is its answer; the others name the one they are within.</summary>
+    public string? QuestionCountry => Kind == AiQuizQuestionKind.Country ? CorrectOption : CountryName;
+
     public bool IsRevealed => RevealedAtUtc is not null;
 
     public string CorrectOption => Options[CorrectIndex];
@@ -219,6 +228,29 @@ public class AiQuizRound : BaseEntity
     }
 
     /// <summary>The member's guess, or null when they have not guessed.</summary>
+    /// <summary>Makes this a practice question of <paramref name="userId"/>'s (#579).</summary>
+    public void ForPractice(ulong userId)
+    {
+        PracticeUserId = userId;
+        SpeedFullSeconds = null;
+        SpeedLowestPercent = 100;
+    }
+
+    /// <summary>
+    /// The practising member's answer: whether it was right, or null when it is no practice of theirs, is
+    /// answered already or is no option. Nothing is scored; the round is revealed.
+    /// </summary>
+    public bool? AnswerPractice(ulong userId, int optionIndex, DateTimeOffset nowUtc)
+    {
+        if (PracticeUserId != userId || IsRevealed || optionIndex < 0 || optionIndex >= Options.Count)
+        {
+            return null;
+        }
+
+        RevealedAtUtc = nowUtc;
+        return optionIndex == CorrectIndex;
+    }
+
     public AiQuizGuess? GuessOf(ulong userId) => Guesses.FirstOrDefault(guess => guess.UserId == userId);
 
     /// <summary>
@@ -230,7 +262,7 @@ public class AiQuizRound : BaseEntity
     /// <param name="streaks">The bonus for reaching a run of right answers; null pays none.</param>
     public AiQuizGuess? Guess(ulong userId, int optionIndex, DateTimeOffset nowUtc, int streakBefore = 0, AiQuizStreakBonus? streaks = null)
     {
-        if (IsRevealed || IsQueued || optionIndex < 0 || optionIndex >= Options.Count || GuessOf(userId) is not null)
+        if (IsRevealed || IsQueued || PracticeUserId is not null || optionIndex < 0 || optionIndex >= Options.Count || GuessOf(userId) is not null)
         {
             return null;
         }

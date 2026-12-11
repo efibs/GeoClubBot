@@ -17,7 +17,7 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211210129_AddQuizDailyQuestion";
+    public override string LastMigrationId => "20261211225438_AddQuizPractice";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -427,6 +427,37 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("AiQuizItemQuestions");
             });
 
+        modelBuilder.Entity("Entities.AiQuizPracticeCard", b =>
+            {
+                b.Property<decimal>("UserId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.Property<Guid>("ChunkId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Country")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<DateTimeOffset>("DueAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset?>("LearntAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("Step")
+                    .HasColumnType("integer");
+
+                b.HasKey("UserId", "ChunkId", "Kind");
+
+                b.HasIndex("UserId", "LearntAtUtc", "DueAtUtc");
+
+                b.ToTable("AiQuizPracticeCards");
+            });
+
         modelBuilder.Entity("Entities.AiQuizReport", b =>
             {
                 b.Property<Guid>("Id")
@@ -580,6 +611,9 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text[]");
 
+                b.Property<decimal?>("PracticeUserId")
+                    .HasColumnType("numeric(20,0)");
+
                 b.Property<DateTimeOffset>("RevealAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -621,6 +655,9 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("DailyDate")
                     .IsUnique()
                     .HasFilter("\"DailyDate\" IS NOT NULL");
+
+                b.HasIndex("PracticeUserId")
+                    .HasFilter("\"PracticeUserId\" IS NOT NULL");
 
                 b.HasIndex("RevealedAtUtc", "RevealAtUtc");
 
