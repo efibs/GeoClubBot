@@ -196,7 +196,7 @@ worth knowing:
 | `AI:Quiz:Rating:Enabled` | true | The nightly rating run (`AI:QuizRatingSchedule`, 04:45 UTC) |
 | `AI:Quiz:Rating:MaxDailyBudgetPercent` | 20 | Ceiling on the day's shared counter while rating |
 | `AI:Quiz:Rating:MaxPicturesPerRun` | 60 | Pictures rated per run |
-| `AI:Quiz:Rating:Version` | 2 | Raise after a prompt change: every picture is rated again (2: maps, writing and lesson, #538) |
+| `AI:Quiz:Rating:Version` | 3 | Raise after a prompt change: every picture is rated again (2: maps, writing and lesson, #538; 3: "how to tell", #583) |
 | `AI:Quiz:Rating:TimeoutSeconds` | 90 | How long one picture may take the model |
 | `AI:Quiz:Rating:Reasoning` | `low` | How much a reasoning model thinks first: `off`, `low`, `medium`, `high`, `default` |
 | `AI:Quiz:Rating:MaxReplyTokens` | 8000 | Reply budget, thinking included |
@@ -1094,6 +1094,13 @@ the town lists cannot be read. Each withheld question is logged with its reason,
 report shows the map flag, the writing, the lesson and what was withheld. Ratings live in Postgres
 (`AiQuizItems`/`AiQuizItemQuestions`), keyed by chunk id with a hash of the picture and its words: a guide
 re-indexed with other words is rated again, and `AI:Quiz:Rating:Version` re-rates everything.
+
+**How to tell** (#583). For each question it judges fair the model also writes one short line on how to
+tell the right answer from the picture (*"bottle-shaped guy-wire guards → far northern Honshu"*), from the
+guide's words only, or "no". The guide's words are often long and cut off, or say more than the picture
+shows. The line is read by `QuizRatingPrompt` (one sentence, at most `MaxTellLength` characters, else
+left out), stored on the question (`AiQuizItemQuestion.HowToTell`) and the round, and shown as
+*💡 How to tell* above the guide's quote and link, in the verdict and at the reveal. It costs no request.
 `AiQuizRatingJob` (`AI:QuizRatingSchedule`, after the caption job) rates pictures within its own share,
 drawn a random country at a time (`QuizPictureDraw`), so a country with a large guide does not fill the
 quiz. When no rated picture fits a member's choice, `StartQuizRoundCommand` rates up to

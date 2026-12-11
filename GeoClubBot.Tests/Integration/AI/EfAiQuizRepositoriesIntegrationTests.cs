@@ -197,7 +197,8 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
         var country = $"country-{Guid.NewGuid():N}";
         AiQuizItem Rated(int minutesAgo) =>
             AiQuizItem.Create(Guid.NewGuid(), version, "hash", country, "guide", "model", QuizRounds.AskedAt.AddMinutes(-minutesAgo),
-                [AiQuizItemQuestion.Create(AiQuizQuestionKind.Country, "Estonia", ["Latvia", "Lithuania", "Finland"], AiQuizDifficulty.Easy)],
+                [AiQuizItemQuestion.Create(AiQuizQuestionKind.Country, "Estonia", ["Latvia", "Lithuania", "Finland"], AiQuizDifficulty.Easy,
+                    "A red reflector on a black band means Estonia.")],
                 "EESTI", ["a map"]);
 
         var older = Rated(30);
@@ -247,6 +248,7 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
             var first = (await items.ReadReviewAsync(QuizReviewQueue.ToReview, version, 0))!;
             first.Item.PictureText.Should().Be("EESTI");
             first.Item.Withheld.Should().Equal("a map");
+            first.Question.HowToTell.Should().Be("A red reflector on a black band means Estonia.");
 
             var retiredEntry = (await items.ReadReviewAsync(QuizReviewQueue.Retired, version, 0))!;
             retiredEntry.Item.ChunkId.Should().Be(retired.ChunkId, "the newest retirement comes first");
@@ -334,7 +336,10 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
     public async Task Rounds_KeepTheSpeedRuleTheyWerePostedWith()
     {
         var timed = QuizRounds.Round(speed: new AiQuizSpeedRule(TimeSpan.FromSeconds(30), 50));
-        var untimed = QuizRounds.Round();
+        var template = QuizRounds.Round();
+        var untimed = AiQuizRound.Create(template.ChunkId, template.Kind, template.Difficulty, template.Options, template.CorrectIndex, null,
+            template.Guide, template.Section, template.Explanation, template.SourceUrl, template.ImageUrl, null, false, null, 100, 1,
+            QuizRounds.AskedAt, TimeSpan.FromMinutes(10), howToTell: "A red reflector means Estonia.");
 
         await using (var dbContext = fixture.CreateDbContext())
         {
@@ -348,7 +353,9 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
         {
             var rounds = new EfAiQuizRoundRepository(dbContext);
             (await rounds.ReadAsync(timed.Id))!.Speed.Should().Be(new AiQuizSpeedRule(TimeSpan.FromSeconds(30), 50));
-            (await rounds.ReadAsync(untimed.Id))!.Speed.Should().BeNull();
+            var read = (await rounds.ReadAsync(untimed.Id))!;
+            read.Speed.Should().BeNull();
+            read.HowToTell.Should().Be("A red reflector means Estonia.", "the round keeps the line it was asked with (#583)");
         }
     }
 

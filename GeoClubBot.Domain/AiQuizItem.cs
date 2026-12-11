@@ -118,7 +118,17 @@ public class AiQuizItemQuestion
         ReviewedByUserId = userId;
     }
 
-    public static AiQuizItemQuestion Create(AiQuizQuestionKind kind, string answer, IEnumerable<string> decoys, AiQuizDifficulty difficulty)
+    /// <summary>One line on how to tell the right answer from the picture, in the rating model's words (#583); null when it wrote none.</summary>
+    public string? HowToTell { get; private set; }
+
+    public const int MaxHowToTellLength = 200;
+
+    public static AiQuizItemQuestion Create(
+        AiQuizQuestionKind kind,
+        string answer,
+        IEnumerable<string> decoys,
+        AiQuizDifficulty difficulty,
+        string? howToTell = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(answer);
         ArgumentNullException.ThrowIfNull(decoys);
@@ -129,7 +139,8 @@ public class AiQuizItemQuestion
             Answer = answer,
             Decoys = [.. decoys],
             Difficulty = difficulty,
-            RatedDifficulty = difficulty
+            RatedDifficulty = difficulty,
+            HowToTell = howToTell is { Length: > MaxHowToTellLength } ? howToTell[..MaxHowToTellLength] : howToTell
         };
     }
 
@@ -158,7 +169,8 @@ public class AiQuizItemQuestion
             Difficulty = Difficulty,
             RatedDifficulty = RatedDifficulty,
             Guesses = Guesses,
-            RightGuesses = RightGuesses
+            RightGuesses = RightGuesses,
+            HowToTell = HowToTell
         };
 
     private AiQuizItemQuestion()

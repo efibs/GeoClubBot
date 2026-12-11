@@ -9,7 +9,11 @@ using UseCases.UseCases.AI.Tools;
 namespace UseCases.UseCases.AI.Quiz;
 
 /// <summary>A question the model wrote for a picture, checked: the right answer, three distinct wrong ones, a difficulty.</summary>
-public sealed record RatedQuizQuestion(AiQuizQuestionKind Kind, string Answer, IReadOnlyList<string> Decoys, AiQuizDifficulty Difficulty);
+public sealed record RatedQuizQuestion(AiQuizQuestionKind Kind, string Answer, IReadOnlyList<string> Decoys, AiQuizDifficulty Difficulty)
+{
+    /// <summary>One line on how to tell the right answer from the picture (#583); null when the model wrote none fit to show.</summary>
+    public string? HowToTell { get; init; }
+}
 
 /// <summary>What the guide's words teach about a picture (#538), which decides what may be asked of it.</summary>
 public enum QuizLesson
@@ -121,6 +125,12 @@ public static partial class QuizRatingPrompt
         answer must never be anything the guide's words mention, nor anything else typical of the
         country, since a player who picks it would be right. Never repeat the right answer among them.
         Keep every answer under 60 characters.
+
+        For each question you judge fair, write its Tell: one short line (under 120 characters) a player
+        can learn from, saying what in the picture points to the right answer, such as "bottle-shaped
+        guy-wire guards → far northern Honshu". It must make sense on its own and answer that question:
+        the country for Country, the part of the country for Region, why the thing is typical for Clue.
+        Use only what the guide's words say; write "no" when they do not say how to tell.
         """;
 
     /// <summary>The messages for one picture: the task, then what the guide says of it and the picture itself.</summary>
@@ -165,12 +175,15 @@ public static partial class QuizRatingPrompt
         text.AppendLine("Lesson: country, region or neither");
         text.AppendLine("Country: easy, medium, hard or no");
         text.AppendLine("Country wrong: three countries, separated by ;");
+        text.AppendLine("Country tell: how to tell the country from the picture, one short line (or no)");
         text.AppendLine("Region: easy, medium, hard or no");
         text.AppendLine("Region answer: the part of the country the picture is from");
         text.AppendLine("Region wrong: three other parts of the country, separated by ;");
+        text.AppendLine("Region tell: how to tell that part of the country from the picture, one short line (or no)");
         text.AppendLine("Clue: easy, medium, hard or no");
         text.AppendLine("Clue answer: the thing in the picture that is typical, in a few words");
-        text.Append("Clue wrong: three other things, separated by ;");
+        text.AppendLine("Clue wrong: three other things, separated by ;");
+        text.Append("Clue tell: why the thing tells the country, one short line (or no)");
 
         return
         [
@@ -222,20 +235,29 @@ public static partial class QuizRatingPrompt
             var decoys = ReadCountries(fields.GetValueOrDefault("Country wrong"), countryCode);
             if (decoys.Count >= 3)
             {
-                questions.Add(new RatedQuizQuestion(AiQuizQuestionKind.Country, IsoCountries.NameOf(countryCode), [.. decoys.Take(3)], countryDifficulty));
+                questions.Add(new RatedQuizQuestion(AiQuizQuestionKind.Country, IsoCountries.NameOf(countryCode), [.. decoys.Take(3)], countryDifficulty)
+                {
+                    HowToTell = ReadTell(fields.GetValueOrDefault("Country tell"))
+                });
             }
         }
 
         if (!regionShown && ReadDifficulty(fields.GetValueOrDefault("Region")) is { } regionDifficulty
             && ReadChoices(fields.GetValueOrDefault("Region answer"), fields.GetValueOrDefault("Region wrong")) is { } region)
         {
-            questions.Add(new RatedQuizQuestion(AiQuizQuestionKind.Region, region.Answer, region.Decoys, regionDifficulty));
+            questions.Add(new RatedQuizQuestion(AiQuizQuestionKind.Region, region.Answer, region.Decoys, regionDifficulty)
+            {
+                HowToTell = ReadTell(fields.GetValueOrDefault("Region tell"))
+            });
         }
 
         if (ReadDifficulty(fields.GetValueOrDefault("Clue")) is { } clueDifficulty
             && ReadChoices(fields.GetValueOrDefault("Clue answer"), fields.GetValueOrDefault("Clue wrong")) is { } clue)
         {
-            questions.Add(new RatedQuizQuestion(AiQuizQuestionKind.Clue, clue.Answer, clue.Decoys, clueDifficulty));
+            questions.Add(new RatedQuizQuestion(AiQuizQuestionKind.Clue, clue.Answer, clue.Decoys, clueDifficulty)
+            {
+                HowToTell = ReadTell(fields.GetValueOrDefault("Clue tell"))
+            });
         }
 
         var withheld = new List<string>();
@@ -331,8 +353,28 @@ public static partial class QuizRatingPrompt
     private static readonly HashSet<string> Labels = new(StringComparer.OrdinalIgnoreCase)
     {
         "Map", "Text", "Country shown", "Region shown", "Lesson", "Country", "Country wrong", "Region",
-        "Region answer", "Region wrong", "Clue", "Clue answer", "Clue wrong"
+        "Region answer", "Region wrong", "Clue", "Clue answer", "Clue wrong", "Country tell", "Region tell", "Clue tell"
     };
+
+    /// <summary>Longest "how to tell" line kept (#583); a longer one is no short line and is dropped.</summary>
+    public const int MaxTellLength = 160;
+
+    /// <summary>A "how to tell" line as shown: one line, a capital first, a full stop last; null for "no" or one too long.</summary>
+    private static string? ReadTell(string? value)
+    {
+        var flat = Spaces().Replace(value ?? string.Empty, " ").Trim().Trim('"', '“', '”', '\'').Trim();
+        var bare = flat.TrimEnd('.').Trim();
+        if (bare.Length == 0 || flat.Length > MaxTellLength || NoText().IsMatch(bare)
+            || bare.Equals("no", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var capitalised = char.IsLower(flat[0])
+            ? string.Concat(char.ToUpper(flat[0], CultureInfo.InvariantCulture).ToString(), flat[1..])
+            : flat;
+        return capitalised.EndsWith('.') || capitalised.EndsWith('!') || capitalised.EndsWith('?') ? capitalised : $"{capitalised}.";
+    }
 
     /// <summary>The writing copied off the picture; null for "none" and the like.</summary>
     private static string? ReadText(string? value)

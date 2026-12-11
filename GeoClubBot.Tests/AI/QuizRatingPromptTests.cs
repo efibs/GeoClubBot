@@ -289,6 +289,40 @@ public sealed class QuizRatingPromptTests
         messages[1].Parts.OfType<AiImagePart>().Select(part => part.Url).Should().Equal("data:image/png;base64,AAAA");
     }
 
+    [Fact]
+    public void Parse_KeepsEachQuestionsHowToTell_AsAShortSentence()
+    {
+        var rating = Parse(FullReply.Replace("Lesson: country", "Lesson: region")
+            + "\nRegion tell: \"the red reflector band only appears on Saaremaa's ring road\""
+            + "\nClue tell: Estonia is the only Baltic country with a red reflector!"
+            + "\nCountry tell: a red reflector on a black band means Estonia.");
+
+        rating.Questions.Single(question => question.Kind == AiQuizQuestionKind.Region).HowToTell
+            .Should().Be("The red reflector band only appears on Saaremaa's ring road.");
+        rating.Questions.Single(question => question.Kind == AiQuizQuestionKind.Clue).HowToTell
+            .Should().Be("Estonia is the only Baltic country with a red reflector!");
+    }
+
+    [Theory]
+    [InlineData("no")]
+    [InlineData("none.")]
+    [InlineData("")]
+    public void Parse_LeavesOutAHowToTellTheModelCouldNotWrite(string tell) =>
+        Parse(FullReply + "\nCountry tell: " + tell).Questions[0].HowToTell.Should().BeNull();
+
+    [Fact]
+    public void Parse_LeavesOutAHowToTellThatIsNoShortLine() =>
+        Parse(FullReply + "\nCountry tell: " + new string('a', QuizRatingPrompt.MaxTellLength + 1)).Questions[0].HowToTell.Should().BeNull();
+
+    [Fact]
+    public void BuildMessages_AsksForAHowToTellPerQuestion()
+    {
+        var messages = QuizRatingPrompt.BuildMessages(QuizRounds.Picture("Estonian bollards."), "Estonia", "data:image/png;base64,AAAA");
+
+        messages[1].ToPlainText().Should().Contain("Country tell:").And.Contain("Region tell:").And.Contain("Clue tell:");
+        messages[0].ToPlainText().Should().Contain("Use only what the guide's words say");
+    }
+
     private static QuizRating Parse(string reply) => QuizRatingPrompt.Parse(reply, "EE", Places);
 
     private static KnownPlace Town(string name, string countryCode, long population) =>

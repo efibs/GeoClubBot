@@ -50,6 +50,11 @@ public static class AiQuizReviewFormatter
         builder.Append("✅ ").Append(AiQuizFormatter.Escape(question.Answer)).Append(" · ❌ ")
             .AppendJoin(", ", question.Decoys.Select(AiQuizFormatter.Escape)).AppendLine();
 
+        if (!string.IsNullOrWhiteSpace(question.HowToTell))
+        {
+            builder.Append("💡 *How to tell:* ").AppendLine(AiQuizFormatter.Escape(question.HowToTell));
+        }
+
         if (review.Preview is { } shown)
         {
             builder.Append("-# ").Append(AiQuizFormatter.Escape(shown.Guide));
