@@ -142,6 +142,26 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
     }
 
     [Fact]
+    public async Task ReadAskable_FindsThePicturesOfThisRatingWithAQuestion()
+    {
+        var country = $"country-{Guid.NewGuid():N}";
+        var askable = Item(country, AiQuizQuestionKind.Country, AiQuizDifficulty.Easy, version: 2);
+        var older = Item(country, AiQuizQuestionKind.Country, AiQuizDifficulty.Easy, version: 1);
+        var unaskable = AiQuizItem.Create(Guid.NewGuid(), 2, "hash", country, null, "model", QuizRounds.AskedAt, []);
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            dbContext.AiQuizItems.AddRange(askable, older, unaskable);
+            await dbContext.SaveChangesAsync();
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            (await new EfAiQuizItemRepository(dbContext).ReadAskableAsync([askable.ChunkId, older.ChunkId, unaskable.ChunkId, Guid.NewGuid()], 2))
+                .Should().BeEquivalentTo([askable.ChunkId]);
+        }
+    }
+
+    [Fact]
     public async Task RetiredQuestions_AreNeverDrawn_AndReportsAreKeptOnePerMember()
     {
         var country = $"country-{Guid.NewGuid():N}";

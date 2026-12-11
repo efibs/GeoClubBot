@@ -22,6 +22,12 @@ public static class QuizPractice
         ArgumentNullException.ThrowIfNull(practice);
         ArgumentNullException.ThrowIfNull(round);
 
+        // A "which one" question (#580) is put together when asked, so it cannot be asked again as it was.
+        if (round.Kind == AiQuizQuestionKind.WhichOne)
+        {
+            return null;
+        }
+
         var card = await practice.ReadAsync(userId, round.ChunkId, round.Kind, cancellationToken).ConfigureAwait(false);
         if (card is null)
         {

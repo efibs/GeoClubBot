@@ -130,7 +130,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
 
     [SlashCommand("quiz", "A guide picture with four answers to pick from; everyone guesses once and scores points")]
     [HelpShownWhen(HelpToggle.AiQuiz)]
-    [HelpDetail("Without a country it asks which country, or where in the country when the picture's clue is regional. A right answer to an easy, medium or hard question scores 10, 20 or 30 points, and a wrong one loses a third of that (3, 7 or 10), so guessing blindly does not pay. A right answer scores in full for the first 30 seconds, then less, down to half by the reveal. Right answers in a row build a streak, and the answer that makes it 5, 10 or 20 scores half again. Once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it. 🚩 *Report* flags a bad question: an admin's report retires it at once, otherwise two members' reports do. With `count` it runs a series, a quiz night: the questions follow one another, each open for a minute, never the same picture twice, and a scoreboard of the series ends it. One series runs per channel; whoever started it, or an admin, may stop it.")]
+    [HelpDetail("Without a country it asks which country, or where in the country when the picture's clue is regional. A right answer to an easy, medium or hard question scores 10, 20 or 30 points, and a wrong one loses a third of that (3, 7 or 10), so guessing blindly does not pay. A right answer scores in full for the first 30 seconds, then less, down to half by the reveal. Right answers in a row build a streak, and the answer that makes it 5, 10 or 20 scores half again. Once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it. 🚩 *Report* flags a bad question: an admin's report retires it at once, otherwise two members' reports do. With `count` it runs a series, a quiz night: the questions follow one another, each open for a minute, never the same picture twice, and a scoreboard of the series ends it. One series runs per channel; whoever started it, or an admin, may stop it. `kind: which one` shows four look-alike pictures from four countries instead, lettered A–D, and asks which is from the country; the answer tells what gives each of the others away.")]
     public Task QuizAsync(
         [Summary(description: "Only pictures of one country, e.g. Vietnam: then it asks where in it, or what is typical")] string? country = null,
         [Summary(description: "How hard; easy or medium if left out")]
@@ -140,13 +140,14 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         string? difficulty = null,
         [Summary(name: "lesser-known", description: "Only clues PlonkIt does not have")] bool lesserKnown = false,
         [Summary(description: "Only pictures of one kind of clue, e.g. bollards")] QuizTopicChoice? topic = null,
+        [Summary(description: "Which one is from the country: four look-alike pictures from four countries")] QuizKindChoice? kind = null,
         [Summary(description: "Ask this many questions one after another, with a scoreboard at the end")]
         [MinValue(2)]
         [MaxValue(20)]
         int? count = null) =>
         ExecuteAsync(ct => count is >= 2
-                ? PostQuizSeriesAsync(count.Value, country, lesserKnown, ParseDifficulty(difficulty), ToTopic(topic), ct)
-                : PostQuizAsync(country, lesserKnown, ParseDifficulty(difficulty), ToTopic(topic), ct),
+                ? PostQuizSeriesAsync(count.Value, country, lesserKnown, ParseDifficulty(difficulty), ToTopic(topic), kind == QuizKindChoice.WhichOne, ct)
+                : PostQuizAsync(country, lesserKnown, ParseDifficulty(difficulty), ToTopic(topic), ct, kind == QuizKindChoice.WhichOne),
             failureMessage: "The quiz could not draw a picture just now.");
 
     [SlashCommand("quiz-scores", "The quiz leaderboard: points over all time and over the last days")]
@@ -241,7 +242,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
     public Task QuizAgainAsync(string filters)
     {
         var (country, lesserKnown, difficulty, topic) = AiQuizFormatter.ReadAgainFilters(filters);
-        return ExecuteAsync(ct => PostQuizAsync(country, lesserKnown, difficulty, topic, ct),
+        return ExecuteAsync(ct => PostQuizAsync(country, lesserKnown, difficulty, topic, ct, AiQuizFormatter.IsWhichOne(filters)),
             failureMessage: "The quiz could not draw a picture just now.");
     }
 
@@ -318,6 +319,13 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         FollowupAsync("That question is from the old quiz, which kept no score. Press *Another*, or run `/ai quiz`, for one with points.",
             ephemeral: true);
 
+    /// <summary>Kinds of question a member may ask for (#580); left out, the quiz picks as before.</summary>
+    public enum QuizKindChoice
+    {
+        [ChoiceDisplay("which one is from the country (4 pictures)")]
+        WhichOne
+    }
+
     /// <summary>The topics as Discord offers them (#581); the names are what members read.</summary>
     public enum QuizTopicChoice
     {
@@ -382,7 +390,13 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
     }
 
     /// <summary>Draws a question and posts it. The round is recorded before posting.</summary>
-    private async Task PostQuizAsync(string? country, bool lesserKnown, AiQuizDifficulty? difficulty, AiQuizTopic? topic, CancellationToken cancellationToken)
+    private async Task PostQuizAsync(
+        string? country,
+        bool lesserKnown,
+        AiQuizDifficulty? difficulty,
+        AiQuizTopic? topic,
+        CancellationToken cancellationToken,
+        bool whichOne = false)
     {
         if (!await IsQuizChannelAsync().ConfigureAwait(false))
         {
@@ -390,7 +404,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }
 
         var result = await Mediator.Send(
-                new StartQuizRoundCommand(Context.Channel.Id, Context.User.Id, country, lesserKnown, difficulty, topic),
+                new StartQuizRoundCommand(Context.Channel.Id, Context.User.Id, country, lesserKnown, difficulty, topic, WhichOne: whichOne),
                 cancellationToken)
             .ConfigureAwait(false);
         if (result.IsFailure)
@@ -429,6 +443,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         bool lesserKnown,
         AiQuizDifficulty? difficulty,
         AiQuizTopic? topic,
+        bool whichOne,
         CancellationToken cancellationToken)
     {
         if (!await IsQuizChannelAsync().ConfigureAwait(false))
@@ -437,7 +452,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }
 
         var result = await Mediator.Send(
-                new StartQuizSeriesCommand(Context.Channel.Id, Context.User.Id, count, country, lesserKnown, difficulty, topic),
+                new StartQuizSeriesCommand(Context.Channel.Id, Context.User.Id, count, country, lesserKnown, difficulty, topic, whichOne),
                 cancellationToken)
             .ConfigureAwait(false);
         if (result.IsFailure)
