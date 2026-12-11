@@ -180,6 +180,36 @@ public class EfAiQuizRoundRepository(GeoClubBotDbContext dbContext) : IAiQuizRou
     /// <summary>Daily questions read back for a streak: more than a year of them is no streak anyone keeps.</summary>
     private const int DailyStreakDays = 400;
 
+    public async Task<IReadOnlyList<QuizAnswerRecord>> ReadAnswersAsync(ulong userId, CancellationToken cancellationToken = default)
+    {
+        var answers = await dbContext.AiQuizGuesses
+            .AsNoTracking()
+            .Where(guess => guess.UserId == userId)
+            .Join(dbContext.AiQuizRounds, guess => guess.RoundId, round => round.Id, (guess, round) => new
+            {
+                round.Kind,
+                round.CountryName,
+                round.Options,
+                round.CorrectIndex,
+                Topic = dbContext.AiQuizItems.Where(item => item.ChunkId == round.ChunkId).Select(item => item.Topic).FirstOrDefault(),
+                guess.Correct,
+                guess.OptionIndex
+            })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return answers
+            .Select(answer => new QuizAnswerRecord(
+                answer.Kind,
+                // A "which country" round's country is its right answer; the others name the one they are within.
+                answer.Kind == AiQuizQuestionKind.Country ? answer.Options.ElementAtOrDefault(answer.CorrectIndex) : answer.CountryName,
+                answer.Kind == AiQuizQuestionKind.Region ? answer.Options.ElementAtOrDefault(answer.CorrectIndex) : null,
+                answer.Topic,
+                answer.Correct,
+                answer.Options.ElementAtOrDefault(answer.OptionIndex) ?? string.Empty))
+            .ToList();
+    }
+
     public Task<bool> HasDailyAsync(DateOnly date, CancellationToken cancellationToken = default) =>
         dbContext.AiQuizRounds.AnyAsync(round => round.DailyDate == date, cancellationToken);
 

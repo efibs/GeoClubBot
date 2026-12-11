@@ -21,6 +21,9 @@ public static partial class AiQuizFormatter
     /// <summary>Right answers named as the fastest at the reveal.</summary>
     private const int FastestShown = 3;
 
+    /// <summary>The most characters Discord takes in one message.</summary>
+    private const int DiscordMessageLimit = 2000;
+
     /// <summary>Discord's limit on a button's label.</summary>
     private const int MaxLabelLength = 80;
 
@@ -484,6 +487,77 @@ public static partial class AiQuizFormatter
             .Append(Points(-AiQuizScoring.CostOf(round.Difficulty))).AppendLine(")");
         builder.Append("**").Append(Ask(round)).AppendLine("**");
     }
+
+    /// <summary>A member's quiz stats (#586), shown only to whoever asked.</summary>
+    public static string Stats(QuizStats stats, bool own)
+    {
+        ArgumentNullException.ThrowIfNull(stats);
+
+        var builder = new StringBuilder();
+        builder.Append("📊 **Quiz stats** · ").AppendLine(own ? "yours" : $"<@{stats.UserId.ToString(CultureInfo.InvariantCulture)}>");
+        if (stats.Answers == 0)
+        {
+            builder.Append(own ? "You have not answered a quiz question yet: try `/ai quiz`." : "They have not answered a quiz question yet.");
+            return builder.ToString();
+        }
+
+        builder.Append(Count(stats.Answers, "answer")).Append(", ").Append(stats.Right.ToString(CultureInfo.InvariantCulture))
+            .Append(" right (").Append(stats.Percent.ToString(CultureInfo.InvariantCulture)).AppendLine(" %)");
+        AppendAccuracy(builder, "🌍 By country", stats.Countries);
+        AppendAccuracy(builder, "🗺️ Where in the country", stats.Regions);
+        AppendAccuracy(builder, "🏷️ By topic", stats.Topics);
+
+        if (stats.MostMissed.Count > 0)
+        {
+            builder.AppendLine().AppendLine("**❌ Missed most**");
+            foreach (var country in stats.MostMissed)
+            {
+                builder.Append("- ").Append(country.Name).Append(": ").Append(Count(country.Answers - country.Right, "miss", "misses"))
+                    .Append(" of ").Append(country.Answers.ToString(CultureInfo.InvariantCulture)).AppendLine();
+            }
+        }
+
+        if (stats.Confusions.Count > 0)
+        {
+            builder.AppendLine().AppendLine("**🔀 Taken for another country**");
+            foreach (var confusion in stats.Confusions)
+            {
+                builder.Append("- ").Append(confusion.Country).Append(" taken for ").Append(confusion.TakenFor);
+                if (confusion.Times > 1)
+                {
+                    builder.Append(" ×").Append(confusion.Times.ToString(CultureInfo.InvariantCulture));
+                }
+
+                builder.AppendLine();
+            }
+        }
+
+        if (own && stats.MostMissed.Count > 0)
+        {
+            builder.AppendLine().Append("-# Practise: `/ai quiz country:").Append(stats.MostMissed[0].Name).Append('`');
+        }
+
+        return Truncate(builder.ToString().TrimEnd(), DiscordMessageLimit);
+    }
+
+    private static void AppendAccuracy(StringBuilder builder, string title, IReadOnlyList<QuizAccuracy> lines)
+    {
+        if (lines.Count == 0)
+        {
+            return;
+        }
+
+        builder.AppendLine().Append("**").Append(title).AppendLine("**");
+        foreach (var line in lines)
+        {
+            builder.Append("- ").Append(line.Name).Append(": ").Append(line.Right.ToString(CultureInfo.InvariantCulture)).Append(" of ")
+                .Append(line.Answers.ToString(CultureInfo.InvariantCulture)).Append(" (").Append(line.Percent.ToString(CultureInfo.InvariantCulture))
+                .AppendLine(" %)");
+        }
+    }
+
+    private static string Count(int count, string one, string? many = null) =>
+        count == 1 ? $"1 {one}" : $"{count.ToString(CultureInfo.InvariantCulture)} {many ?? one + "s"}";
 
     /// <summary>The daily question's streak (#577): days in a row answered right, or the run a wrong answer ended.</summary>
     private static void AppendDailyStreak(StringBuilder builder, QuizGuessOutcome outcome)

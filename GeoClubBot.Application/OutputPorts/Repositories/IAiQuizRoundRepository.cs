@@ -2,6 +2,17 @@ using Entities;
 
 namespace UseCases.OutputPorts.Repositories;
 
+/// <summary>One answer a member gave, as their quiz stats (#586) read it.</summary>
+/// <param name="Region">For a "where in X" question, the region that was right; null otherwise.</param>
+/// <param name="Chosen">The answer they picked.</param>
+public sealed record QuizAnswerRecord(
+    AiQuizQuestionKind Kind,
+    string? Country,
+    string? Region,
+    AiQuizTopic? Topic,
+    bool Correct,
+    string Chosen);
+
 /// <summary>One member's quiz record over a period: points, right answers, answers.</summary>
 public sealed record QuizScoreLine(ulong UserId, int Points, int Right, int Answered);
 
@@ -23,6 +34,9 @@ public interface IAiQuizRoundRepository
 
     /// <summary>A round with its guesses, tracked for changes; null when there is none.</summary>
     Task<AiQuizRound?> ReadAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>Every answer <paramref name="userId"/> gave, as their quiz stats (#586) read it.</summary>
+    Task<IReadOnlyList<QuizAnswerRecord>> ReadAnswersAsync(ulong userId, CancellationToken cancellationToken = default);
 
     /// <summary>Whether the daily question of <paramref name="date"/> was posted (#577).</summary>
     Task<bool> HasDailyAsync(DateOnly date, CancellationToken cancellationToken = default);

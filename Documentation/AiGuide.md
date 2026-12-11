@@ -1216,6 +1216,13 @@ questions alone. One series runs per channel; ⏹️ *Stop series* (its starter 
 question, deletes the queued ones and posts the scoreboard. Series answers count on the leaderboard and
 for streaks like any other.
 
+**Stats** (#586). `/ai quiz-stats` (ephemeral; admins may pass `user:`) reads every answer a member
+gave (`ReadAnswersAsync`: the round's country, the region that was right for "where in X", the picture's
+topic from `AiQuizItems`, the option picked) and folds them with `QuizStats.Of` (pure): accuracy by
+country, by region and by topic (8 lines each, most answered first), the countries missed most and, from
+"which country" questions, the countries taken for others; it ends with a `/ai quiz country:` hint for the
+country missed most. Every answer counts, series and daily ones included.
+
 **Daily question** (#577). With `Daily:ChannelId` set, `AiQuizDailyJob` (`AI:QuizDailySchedule` in
 `AI:QuizDailyTimeZone`, 18:00 Berlin) sends `PostDailyQuizCommand`: a question drawn at medium, easy when
 none is ready, from the whole pool, through the single question's handler, then made the day's

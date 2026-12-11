@@ -262,6 +262,31 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
     }
 
     [Fact]
+    public async Task Answers_ReadWhatTheMemberPicked_AndThePicturesTopic()
+    {
+        var member = (ulong)Random.Shared.NextInt64(1, long.MaxValue);
+        var round = QuizRounds.Round();
+        var wrong = (round.CorrectIndex + 1) % round.Options.Count;
+        round.Guess(member, wrong, QuizRounds.AskedAt.AddMinutes(1));
+        round.Guess(member + 1, round.CorrectIndex, QuizRounds.AskedAt.AddMinutes(1));
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            dbContext.AiQuizItems.Add(AiQuizItem.Create(round.ChunkId, 1, "hash", null, null, "model", QuizRounds.AskedAt, [], topic: AiQuizTopic.Bollards));
+            new EfAiQuizRoundRepository(dbContext).Add(round);
+            await dbContext.SaveChangesAsync();
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var answers = await new EfAiQuizRoundRepository(dbContext).ReadAnswersAsync(member);
+
+            answers.Should().ContainSingle().Which.Should().Be(new QuizAnswerRecord(
+                round.Kind, "Estonia", null, AiQuizTopic.Bollards, false, round.Options[wrong]), "a \"which country\" round's country is its answer");
+        }
+    }
+
+    [Fact]
     public async Task DailyStreaks_CountDaysInARowAnsweredRight_AndADayIsPostedOnce()
     {
         // Far in the future, so the daily questions other tests post never come after these.

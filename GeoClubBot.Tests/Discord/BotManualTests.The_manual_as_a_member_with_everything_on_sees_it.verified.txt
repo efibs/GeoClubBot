@@ -202,6 +202,10 @@ Handy for finding the guide itself, or checking whether I know anything about a 
 Without a country it asks which country, or where in the country when the picture's clue is regional. A right answer to an easy, medium or hard question scores 10, 20 or 30 points, and a wrong one loses a third of that (3, 7 or 10), so guessing blindly does not pay. A right answer scores in full for the first 30 seconds, then less, down to half by the reveal. Right answers in a row build a streak, and the answer that makes it 5, 10 or 20 scores half again. Once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it. 🚩 *Report* flags a bad question: an admin's report retires it at once, otherwise two members' reports do. With `count` it runs a series, a quiz night: the questions follow one another, each open for a minute, never the same picture twice, and a scoreboard of the series ends it. One series runs per channel; whoever started it, or an admin, may stop it.
 
 **`/ai quiz-scores`** — The quiz leaderboard: points over all time and over the last days
+
+**`/ai quiz-stats`** — Your quiz stats: how you do by country, region and topic, and what you miss most
+- `user` *(optional)* — Admins only: whose stats to show
+Only you see them. Admins can pass `user:` to read a member's. For "which country" questions it also lists the countries you took for others.
 -- Page 1/2
 
 # 🤖 AI assistant
