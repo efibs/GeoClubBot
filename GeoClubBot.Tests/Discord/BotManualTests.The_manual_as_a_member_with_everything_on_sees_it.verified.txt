@@ -197,7 +197,7 @@ Handy for finding the guide itself, or checking whether I know anything about a 
 - `country` *(optional)* — Only pictures of one country, e.g. Vietnam: then it asks where in it, or what is typical
 - `difficulty` *(optional)* — How hard; easy or medium if left out
 - `lesser-known` *(optional, default off)* — Only clues PlonkIt does not have
-Without a country it asks which country, or where in the country when the picture's clue is regional. Easy, medium and hard questions score 1, 2 and 3 points; once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it.
+Without a country it asks which country, or where in the country when the picture's clue is regional. A right answer to an easy, medium or hard question scores 10, 20 or 30 points, and a wrong one loses a third of that (3, 7 or 10), so guessing blindly does not pay. Once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it.
 
 **`/ai quiz-scores`** — The quiz leaderboard: points over all time and over the last days
 

@@ -19,7 +19,7 @@ public sealed class AiQuizFormatterTests
 
         var text = AiQuizFormatter.Question(round);
 
-        text.Should().StartWith("🧩 **Guide quiz** · 🟡 Medium (2 points)\n**Which country is this?**\n");
+        text.Should().StartWith("🧩 **Guide quiz** · 🟡 Medium (20 points, wrong −7 points)\n**Which country is this?**\n");
         text.Should().Contain("one guess each").And.Contain("nobody has guessed yet").And.Contain("<t:");
         text.Should().NotContain("Estonia").And.NotContain("plonkit", "the guide's words and link give the answer away");
     }
@@ -31,7 +31,7 @@ public sealed class AiQuizFormatterTests
     {
         var text = AiQuizFormatter.Question(QuizRounds.Round(kind, AiQuizDifficulty.Hard, countryName: "Mongolia"));
 
-        text.Should().StartWith($"🧩 **Guide quiz** · Mongolia · 🔴 Hard (3 points)\n{asked}");
+        text.Should().StartWith($"🧩 **Guide quiz** · Mongolia · 🔴 Hard (30 points, wrong −10 points)\n{asked}");
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public sealed class AiQuizFormatterTests
 
         var text = AiQuizFormatter.Verdict(outcome);
 
-        text.Should().StartWith("❌ Not quite: you picked **Latvia**, it is **Estonia**.\n> Estonian bollards");
+        text.Should().StartWith("❌ Not quite: you picked **Latvia**, it is **Estonia**. −7 points.\n> Estonian bollards");
         text.Should().EndWith("-# You: 5 points (3 of 4 right) all time · 2 points (1 of 2 right) in the last 7 days. Keep it to yourself until the answer is out!");
     }
 
@@ -77,7 +77,7 @@ public sealed class AiQuizFormatterTests
         var guess = round.Guess(2, 1, QuizRounds.AskedAt)!;
 
         AiQuizFormatter.Verdict(new QuizGuessOutcome(round, guess, new QuizScoreLine(2, 3, 1, 1), new QuizScoreLine(2, 3, 1, 1), 7))
-            .Should().StartWith("✅ Right: **Estonia**! +3 points.");
+            .Should().StartWith("✅ Right: **Estonia**! +30 points.");
     }
 
     [Fact]
@@ -123,6 +123,17 @@ public sealed class AiQuizFormatterTests
         text.Should().Contain("🥇 <@1> · 9 points (4 of 5 right)\n🥇 <@2> · 9 points (5 of 6 right)\n🥉 <@3> · 4 points (2 of 2 right)");
         text.Should().Contain("**Last 7 days**\nNobody has scored yet.");
         text.Should().EndWith("You: #3 with 4 points (2 of 2 right) all time · no answers in the last 7 days");
+    }
+
+    [Fact]
+    public void Leaderboard_NamesTheScoring_AndShowsANegativeTotal()
+    {
+        var board = new QuizLeaderboard([new QuizScoreLine(1, -7, 0, 1)], [], 7, (new QuizScoreLine(1, -7, 0, 1), 1), null);
+
+        var text = AiQuizFormatter.Leaderboard(board);
+
+        text.Should().Contain("-# A right answer scores 10 points when easy, 20 when medium, 30 when hard; a wrong one loses a third of that.");
+        text.Should().Contain("🥇 <@1> · −7 points (0 of 1 right)");
     }
 
     [Fact]
