@@ -165,6 +165,24 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
                 .ConfigureAwait(false);
         }, ephemeral: true, failureMessage: "The quiz leaderboard could not be read just now.");
 
+    [SlashCommand("quiz-stats", "Your quiz stats: how you do by country, region and topic, and what you miss most")]
+    [HelpShownWhen(HelpToggle.AiQuiz)]
+    [HelpDetail("Only you see them. Admins can pass `user:` to read a member's. For \"which country\" questions it also lists the countries you took for others.")]
+    public Task QuizStatsAsync([Summary(description: "Admins only: whose stats to show")] IUser? user = null) =>
+        ExecuteAsync(async ct =>
+        {
+            var whose = user ?? Context.User;
+            var result = await Mediator.Send(new ReadQuizStatsQuery(whose.Id, Context.User.Id, IsQuizAdmin(Context.User)), ct).ConfigureAwait(false);
+            if (result.IsFailure)
+            {
+                await FollowupFailureAsync(result.Error).ConfigureAwait(false);
+                return;
+            }
+
+            await FollowupAsync(AiQuizFormatter.Stats(result.Value, own: whose.Id == Context.User.Id), ephemeral: true, allowedMentions: AllowedMentions.None)
+                .ConfigureAwait(false);
+        }, ephemeral: true, failureMessage: "The quiz stats could not be read just now.");
+
     // One wildcard for all filters: Discord.Net's wildcard needs at least one character, so a separate
     // one for the country never matched a quiz played without a country (#479).
     [ComponentInteraction($"{ComponentIds.AiQuizAgainButtonId}:*", ignoreGroupNames: true)]

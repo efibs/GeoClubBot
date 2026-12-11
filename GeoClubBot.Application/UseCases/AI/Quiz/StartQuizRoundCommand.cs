@@ -40,6 +40,7 @@ public static class QuizErrorCodes
     public const string AlreadyReported = "ai.quiz_already_reported";
     public const string SeriesRunning = "ai.quiz_series_running";
     public const string SeriesNotFound = "ai.quiz_series_not_found";
+    public const string NotYourStats = "ai.quiz_not_your_stats";
     public const string NotYoursToStop = "ai.quiz_not_yours_to_stop";
 }
 

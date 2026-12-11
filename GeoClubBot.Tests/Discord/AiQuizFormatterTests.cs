@@ -295,6 +295,35 @@ public sealed class AiQuizFormatterTests
     }
 
     [Fact]
+    public void Stats_ListAccuracyAndMisses_WithAPractiseHint()
+    {
+        var stats = QuizStats.Of(7,
+        [
+            new QuizAnswerRecord(AiQuizQuestionKind.Country, "Latvia", null, AiQuizTopic.Bollards, false, "Lithuania"),
+            new QuizAnswerRecord(AiQuizQuestionKind.Country, "Estonia", null, AiQuizTopic.Bollards, true, "Estonia"),
+            new QuizAnswerRecord(AiQuizQuestionKind.Region, "Brazil", "Bahia", null, true, "Bahia")
+        ]);
+
+        AiQuizFormatter.Stats(stats, own: true).Should().Be(
+            "📊 **Quiz stats** · yours\n" +
+            "3 answers, 2 right (67 %)\n\n" +
+            "**🌍 By country**\n- Brazil: 1 of 1 (100 %)\n- Estonia: 1 of 1 (100 %)\n- Latvia: 0 of 1 (0 %)\n\n" +
+            "**🗺️ Where in the country**\n- Bahia (Brazil): 1 of 1 (100 %)\n\n" +
+            "**🏷️ By topic**\n- Bollards: 1 of 2 (50 %)\n\n" +
+            "**❌ Missed most**\n- Latvia: 1 miss of 1\n\n" +
+            "**🔀 Taken for another country**\n- Latvia taken for Lithuania\n\n" +
+            "-# Practise: `/ai quiz country:Latvia`");
+    }
+
+    [Fact]
+    public void Stats_OfSomeoneElse_NameThem_AndOfNobodyYet_SaySo()
+    {
+        AiQuizFormatter.Stats(QuizStats.Of(8, []), own: false).Should().Be(
+            "📊 **Quiz stats** · <@8>\nThey have not answered a quiz question yet.");
+        AiQuizFormatter.Stats(QuizStats.Of(7, []), own: true).Should().EndWith("try `/ai quiz`.");
+    }
+
+    [Fact]
     public void TheDailyQuestion_IsHeadedByItsDay_AndOffersNoOther()
     {
         var round = QuizRounds.Round();
