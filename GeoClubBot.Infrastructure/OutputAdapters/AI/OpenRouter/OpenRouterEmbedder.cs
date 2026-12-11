@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Configuration;
 using Infrastructure.OutputAdapters.AI.OpenRouter.Dtos;
+using Infrastructure.OutputAdapters.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Refit;
@@ -163,6 +164,14 @@ public partial class OpenRouterEmbedder(
         {
             LogBatchFailed(logger, (int)ex.StatusCode, Describe(ex), ex);
             return Classify((int)ex.StatusCode, ReadProviderMessage(ex));
+        }
+        catch (ApiRequestException ex) when (ex.InnerException is HostRefusedRequestException refused)
+        {
+            // Told apart from the rest so a caller stops: one night's ingestion asked an open circuit
+            // about 210 times, each a request claimed from the day's allowance and refused unsent.
+            LogBatchFailed(logger, 0, refused.Message, ex);
+            // "The request to openrouter.ai was not sent: The circuit is now open …", which says why.
+            return Error.Unexpected(EmbeddingErrorCodes.NotSent, refused.Message);
         }
         catch (ApiRequestException ex)
         {

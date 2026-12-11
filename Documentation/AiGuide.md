@@ -125,7 +125,7 @@ worth knowing:
 | `AI:Ingestion:DocumentPicturePixels` | 1600 | Longest side a Google document's pictures are downloaded at. Lower it to save disk (about 270 kB a picture at 1600) |
 | `AI:Ingestion:UnavailableRecheckDays` | 30 | How long a deleted or no-longer-shared source waits before it is checked again. The second check in a row that still finds it deleted removes its chunks |
 | `AI:Ingestion:MaxFailingRetriesPerRun` | 5 | How many sources whose last attempt failed one run retries. They are taken last, fewest failures first |
-| `AI:Ingestion:MaxConsecutiveEmbeddingFailures` | 3 | Sources in a row whose text the embedding provider failed to embed on its side (unreachable, overloaded, timed out, open circuit) before the run stops. Such sources are left as they were, never marked failed |
+| `AI:Ingestion:MaxConsecutiveEmbeddingFailures` | 3 | Sources in a row of which the embedding provider failed to embed anything on its side (unreachable, overloaded, timed out, open circuit) before the run stops: their text, or every picture still owed by a source whose text is unchanged. Such sources are left as they were, never marked failed |
 | `AI:Ingestion:RemovedSourceGraceDays` | 30 | Days a source can go unlisted by every catalogue before its chunks leave the index; 0 keeps them |
 | `AI:CaptionSchedule` | `0 30 4 * * ?` | When a free vision model describes indexed pictures that have no words of their own. Before `IngestionSchedule`, so its share of the allowance is claimed first |
 | `AI:Captions:Enabled` | true | Turn describing off without touching what is stored |
@@ -1685,6 +1685,7 @@ The rest are embedded in groups, and a group's failure is judged by its cause:
 | The provider rejected the group without naming anything | Halves it until the image at fault is found; indexes the rest, and that image without its picture |
 | More than three images rejected in one source | Stops narrowing — that reads as the provider refusing images in general — and indexes the rest without their pictures until the source is next due by its schedule (a refusal recurs, so coming back at once only repeated it every run) |
 | The provider failed, timed out, or the allowance ran out | Keeps what succeeded and comes back for the rest next run |
+| The open circuit refused to send the group (`ai.embedding_not_sent`) | The same, and tries none of the source's remaining groups: each would be refused unsent too, while still claiming a request from the day's share |
 | Still rate-limited after waiting | Keeps what succeeded, comes back for the rest, and ends the run |
 
 A source's **text** that cannot be embedded writes nothing, and is judged the same way. A rejection
@@ -1703,7 +1704,11 @@ When its content is unchanged, only the owed pictures are embedded: the index is
 image chunks have no image vector (`ReadPicturesMissingVectorsAsync`), and the vectors are written onto
 those points (`WriteImageVectorsAsync`). The text is not embedded again, which for a guide of 467
 chunks saves fifteen requests. A picture refused for good earlier is among them and is refused again,
-at a request or two.
+at a request or two. When none of the owed pictures could be embedded for the provider's own reasons,
+the source is left as it was and counts towards `MaxConsecutiveEmbeddingFailures` like a source whose
+text failed. Recorded as indexed instead, it reset that count: on 2026-12-11, with Nvidia's content
+screening down for twelve minutes, the run walked all 59 guides owed pictures, reported them "indexed"
+with none embedded, and claimed about 210 requests the open circuit never sent.
 
 Sources indexed before this behaviour existed may have lost their images for good: a failed batch
 used to leave the source recorded as fully indexed, and unchanged content is never embedded again.

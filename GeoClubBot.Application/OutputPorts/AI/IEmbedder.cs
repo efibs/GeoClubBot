@@ -34,6 +34,13 @@ public static class EmbeddingErrorCodes
 
     /// <summary>The provider could not be reached or failed on its side; the same request may succeed later.</summary>
     public const string Failed = "ai.embedding_failed";
+
+    /// <summary>
+    /// A <see cref="Failed"/> request that was never sent: the provider's circuit is open after repeated
+    /// failures, or its queue is full. Every request until it closes is refused the same way, at once, so
+    /// a caller with more to embed stops instead of trying the rest one after another.
+    /// </summary>
+    public const string NotSent = "ai.embedding_not_sent";
 }
 
 /// <summary>
