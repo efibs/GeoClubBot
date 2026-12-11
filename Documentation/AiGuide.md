@@ -1216,6 +1216,16 @@ questions alone. One series runs per channel; ⏹️ *Stop series* (its starter 
 question, deletes the queued ones and posts the scoreboard. Series answers count on the leaderboard and
 for streaks like any other.
 
+**Practice** (#579). `/ai quiz-practice` asks one member privately (ephemeral, ▶️ *Next* keeps going):
+`StartQuizPracticeCommand` takes a question of their queue that is due (`AiQuizPracticeCards`, keyed by
+member, picture and kind), else draws a new one through the single question's handler, leaving out every
+picture already in their queue. The round is an `AiQuizRound` with `PracticeUserId`: never posted, no
+guess stored, so it counts towards no points, streak, stats or learned difficulty; the answer
+(`AnswerQuizPracticeCommand`) reveals it, and the reveal job leaves it be. `QuizPractice.RecordAsync` moves
+the queue for every answer, public ones included: a miss joins it or starts again at a day; a right answer
+to a due question moves it on, 1 → 3 → 7 → 21 days (`AiQuizPracticeCard.Intervals`), then it is learnt. A
+due question whose picture left the index or whose question was retired leaves the queue. No reminders.
+
 **Stats** (#586). `/ai quiz-stats` (ephemeral; admins may pass `user:`) reads every answer a member
 gave (`ReadAnswersAsync`: the round's country, the region that was right for "where in X", the picture's
 topic from `AiQuizItems`, the option picked) and folds them with `QuizStats.Of` (pure): accuracy by

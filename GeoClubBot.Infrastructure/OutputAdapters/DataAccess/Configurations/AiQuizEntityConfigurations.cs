@@ -113,6 +113,24 @@ public class AiQuizRoundEntityConfiguration : IEntityTypeConfiguration<AiQuizRou
 
         // One daily question a day (#577), whatever posts it.
         builder.HasIndex(x => x.DailyDate).IsUnique().HasFilter("\"DailyDate\" IS NOT NULL");
+
+        // A practice question (#579) is its member's alone; the reveal job leaves it be.
+        builder.HasIndex(x => x.PracticeUserId).HasFilter("\"PracticeUserId\" IS NOT NULL");
+    }
+}
+
+public class AiQuizPracticeCardEntityConfiguration : IEntityTypeConfiguration<AiQuizPracticeCard>
+{
+    public void Configure(EntityTypeBuilder<AiQuizPracticeCard> builder)
+    {
+        builder.HasKey(x => new { x.UserId, x.ChunkId, x.Kind });
+        builder.Property(x => x.Step).IsRequired();
+        builder.Property(x => x.DueAtUtc).IsRequired();
+        builder.Property(x => x.Country).HasMaxLength(100);
+        builder.Ignore(x => x.IsLearnt);
+
+        // What a member's practice reads: their questions due, longest due first.
+        builder.HasIndex(x => new { x.UserId, x.LearntAtUtc, x.DueAtUtc });
     }
 }
 

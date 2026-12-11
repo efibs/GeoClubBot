@@ -295,6 +295,43 @@ public sealed class AiQuizFormatterTests
     }
 
     [Fact]
+    public void APracticeQuestion_ShowsNoPoints_AndTheQueue()
+    {
+        var round = QuizRounds.Round();
+        round.ForPractice(7);
+
+        var text = AiQuizFormatter.PracticeQuestion(new QuizPracticeQuestion(round, IsReview: true, new QuizPracticeProgress(2, 5, 1)));
+
+        text.Should().StartWith("🎯 **Practice** · 🟡 Medium\n");
+        text.Should().Contain("🔁 Back from your practice queue");
+        text.Should().EndWith("-# No points, only you see it · your queue: 2 due · 5 coming back · 1 learnt");
+    }
+
+    [Fact]
+    public void APracticeVerdict_SaysWhenTheQuestionComesBack()
+    {
+        var round = QuizRounds.Round();
+        round.ForPractice(7);
+        var card = AiQuizPracticeCard.Missed(7, round.ChunkId, round.Kind, "Estonia", QuizRounds.AskedAt);
+
+        var text = AiQuizFormatter.PracticeVerdict(new QuizPracticeOutcome(round, 0, Right: false, card));
+
+        text.Should().StartWith("❌ Not quite: you picked **Latvia**, it is **Estonia**.");
+        text.Should().EndWith($"-# 🔁 It comes back <t:{card.DueAtUtc.ToUnixTimeSeconds()}:R>.");
+        AiQuizFormatter.PracticeVerdict(new QuizPracticeOutcome(round, 1, Right: true, null)).Should().EndWith("it stays out of your practice queue.");
+    }
+
+    [Fact]
+    public void ThePracticeNextButton_CarriesTheFilters()
+    {
+        var id = AiQuizFormatter.PracticeNextId("Brazil", true, AiQuizDifficulty.Hard, AiQuizTopic.Bollards);
+
+        id.Should().StartWith("ai-quiz-practice-next:");
+        AiQuizFormatter.ReadAgainFilters(id["ai-quiz-practice-next:".Length..])
+            .Should().Be(("Brazil", true, AiQuizDifficulty.Hard, AiQuizTopic.Bollards));
+    }
+
+    [Fact]
     public void Stats_ListAccuracyAndMisses_WithAPractiseHint()
     {
         var stats = QuizStats.Of(7,

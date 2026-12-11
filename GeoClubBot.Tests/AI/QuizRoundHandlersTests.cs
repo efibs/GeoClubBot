@@ -24,6 +24,7 @@ public sealed class QuizRoundHandlersTests
 
     private readonly IAiQuizRoundRepository _rounds = Substitute.For<IAiQuizRoundRepository>();
     private readonly IAiQuizItemRepository _items = Substitute.For<IAiQuizItemRepository>();
+    private readonly IAiQuizPracticeRepository _practice = Substitute.For<IAiQuizPracticeRepository>();
     private readonly FakeTimeProvider _time = new(QuizRounds.AskedAt.AddMinutes(1));
     private readonly AiQuizConfiguration _settings = new();
 
@@ -69,6 +70,16 @@ public sealed class QuizRoundHandlersTests
 
         result.Value.DailyStreakBefore.Should().Be(before);
         result.Value.DailyStreak.Should().Be(after);
+    }
+
+    [Fact]
+    public async Task Guess_AMiss_JoinsTheMembersPractice()
+    {
+        var round = Stored(QuizRounds.Round());
+
+        await Guess().Handle(new GuessQuizCommand(round.Id, 7, (round.CorrectIndex + 1) % 4), CancellationToken.None);
+
+        _practice.Received(1).Add(Arg.Is<AiQuizPracticeCard>(card => card.UserId == 7 && card.ChunkId == round.ChunkId));
     }
 
     [Fact]
@@ -252,5 +263,5 @@ public sealed class QuizRoundHandlersTests
         return round;
     }
 
-    private GuessQuizHandler Guess() => new(_rounds, _items, Options.Create(_settings), _time);
+    private GuessQuizHandler Guess() => new(_rounds, _items, _practice, Options.Create(_settings), _time);
 }

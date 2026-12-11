@@ -262,6 +262,49 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
     }
 
     [Fact]
+    public async Task Practice_ReadsDueQuestionsByCountryAndTopic_AndTheRevealJobLeavesPracticeRoundsBe()
+    {
+        var member = (ulong)Random.Shared.NextInt64(1, long.MaxValue);
+        var bollards = Guid.NewGuid();
+        var poles = Guid.NewGuid();
+        var estonia = AiQuizPracticeCard.Missed(member, bollards, AiQuizQuestionKind.Country, "Estonia", QuizRounds.AskedAt.AddDays(-3));
+        var brazil = AiQuizPracticeCard.Missed(member, poles, AiQuizQuestionKind.Region, "Brazil", QuizRounds.AskedAt.AddDays(-2));
+        var later = AiQuizPracticeCard.Missed(member, Guid.NewGuid(), AiQuizQuestionKind.Country, "Estonia", QuizRounds.AskedAt);
+        var learnt = AiQuizPracticeCard.Missed(member, Guid.NewGuid(), AiQuizQuestionKind.Country, "Latvia", QuizRounds.AskedAt.AddDays(-40));
+        foreach (var at in new[] { -39, -36, -29, -8 })
+        {
+            learnt.Answered(right: true, QuizRounds.AskedAt.AddDays(at));
+        }
+
+        var practised = QuizRounds.Round();
+        practised.ForPractice(member);
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            dbContext.AiQuizItems.Add(AiQuizItem.Create(bollards, 1, "hash", null, null, "model", QuizRounds.AskedAt, [], topic: AiQuizTopic.Bollards));
+            dbContext.AiQuizItems.Add(AiQuizItem.Create(poles, 1, "hash", null, null, "model", QuizRounds.AskedAt, [], topic: AiQuizTopic.UtilityPoles));
+            var practice = new EfAiQuizPracticeRepository(dbContext);
+            new[] { estonia, brazil, later, learnt }.ToList().ForEach(practice.Add);
+            new EfAiQuizRoundRepository(dbContext).Add(practised);
+            await dbContext.SaveChangesAsync();
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var practice = new EfAiQuizPracticeRepository(dbContext);
+            var now = QuizRounds.AskedAt;
+            (await practice.ReadDueAsync(member, now, null, null, 10)).Select(card => card.ChunkId).Should().Equal(bollards, poles);
+            (await practice.ReadDueAsync(member, now, "estonia", null, 10)).Select(card => card.ChunkId).Should().Equal(bollards);
+            (await practice.ReadDueAsync(member, now, null, AiQuizTopic.UtilityPoles, 10)).Select(card => card.ChunkId).Should().Equal(poles);
+            (await practice.ReadProgressAsync(member, now)).Should().Be(new QuizPracticeProgress(2, 3, 1));
+            (await practice.ReadChunkIdsAsync(member)).Should().HaveCount(4);
+
+            var due = await new EfAiQuizRoundRepository(dbContext).ReadDueAsync(practised.RevealAtUtc.AddYears(1), 1000);
+            due.Should().NotContain(round => round.Id == practised.Id);
+        }
+    }
+
+    [Fact]
     public async Task Answers_ReadWhatTheMemberPicked_AndThePicturesTopic()
     {
         var member = (ulong)Random.Shared.NextInt64(1, long.MaxValue);
