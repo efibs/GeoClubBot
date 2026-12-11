@@ -535,6 +535,29 @@ public sealed class AiQuizFormatterTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AWhichOneQuestion_AsksForAnother_OfItsKind(bool lesserKnownOnly, bool whichOne)
+    {
+        var filters = AiQuizFormatter.AgainId("Estonia", lesserKnownOnly, AiQuizDifficulty.Medium, AiQuizTopic.Bollards, whichOne)["ai-quiz-again:".Length..];
+
+        AiQuizFormatter.IsWhichOne(filters).Should().Be(whichOne);
+        AiQuizFormatter.ReadAgainFilters(filters).Should().Be(("Estonia", lesserKnownOnly, AiQuizDifficulty.Medium, AiQuizTopic.Bollards));
+    }
+
+    [Fact]
+    public void AWhichOneQuestion_AsksWhichPictureIsFromTheCountry()
+    {
+        var round = AiQuizRound.Create(Guid.NewGuid(), AiQuizQuestionKind.WhichOne, AiQuizDifficulty.Medium, ["A", "B", "C", "D"], 2, "Estonia",
+            "PlonkIt", "Bollards", "Estonian bollards carry a red reflector.", "https://www.plonkit.net/estonia", "https://bot.example/composed.jpg",
+            null, false, null, 1, 2, QuizRounds.AskedAt, TimeSpan.FromMinutes(10));
+
+        AiQuizFormatter.Ask(round).Should().Be("Which of these four pictures is from Estonia?");
+    }
+
+    [Theory]
     [InlineData("1:Vietnam", "Vietnam", true)]
     [InlineData("0:", null, false)]
     public void ReadAgainFilters_StillReadsTheButtonsOfOldMessages(string filters, string? country, bool lesserKnownOnly) =>

@@ -247,6 +247,9 @@ public static class QuizCommand
 
         public Task RemoveAsync(IReadOnlyCollection<Guid> chunkIds, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
+        public Task<IReadOnlySet<Guid>> ReadAskableAsync(IReadOnlyCollection<Guid> chunkIds, int version, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+
         public Task<AiQuizItemQuestion?> ReadQuestionAsync(Guid chunkId, AiQuizQuestionKind kind, CancellationToken cancellationToken = default) =>
             Task.FromResult<AiQuizItemQuestion?>(null);
 

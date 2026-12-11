@@ -76,6 +76,22 @@ public class EfAiQuizItemRepository(GeoClubBotDbContext dbContext) : IAiQuizItem
         return [.. chunkIds.Select(id => items.First(item => item.ChunkId == id))];
     }
 
+    public async Task<IReadOnlySet<Guid>> ReadAskableAsync(IReadOnlyCollection<Guid> chunkIds, int version, CancellationToken cancellationToken = default)
+    {
+        if (chunkIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var ids = chunkIds.ToList();
+        return (await dbContext.AiQuizItems
+            .AsNoTracking()
+            .Where(item => item.Version == version && ids.Contains(item.ChunkId) && item.Questions.Any())
+            .Select(item => item.ChunkId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false)).ToHashSet();
+    }
+
     public async Task<IReadOnlyDictionary<Guid, string>> ReadContentHashesAsync(
         IReadOnlyCollection<Guid> chunkIds,
         int version,

@@ -246,6 +246,9 @@ public static class AiServices
         services.AddSingleton<QuizSeriesActivity>();
         // When the daily question is posted and revealed (#577), read from the job's own schedule keys.
         services.AddSingleton<IQuizDailySchedule, CronQuizDailySchedule>();
+        // The 2×2 picture of a "which one is from X" question (#580).
+        services.AddSingleton<IQuizPictureComposer, SkiaQuizPictureComposer>();
+        services.AddScoped<QuizLookAlikeQuestion>();
 
         // Scoped, like the budget repository it claims requests through.
         services.AddScoped<AiAnswerLoop>();

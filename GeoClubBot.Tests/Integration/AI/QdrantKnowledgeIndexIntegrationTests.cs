@@ -832,6 +832,38 @@ public sealed class QdrantKnowledgeIndexIntegrationTests(QdrantFixture fixture)
     }
 
     [Fact]
+    public async Task ReadLookAlikes_FindsTheClosestPicturesOfOtherCountries_ByTheStoredImageVector()
+    {
+        var index = await CreateIndexAsync();
+        var bollard = Chunk("bollard", KnowledgeChunkKind.Image, imageUrl: "https://i.imgur.com/ee.png", country: "estonia", sourceKey: "estonia");
+        await index.UpsertAsync(
+        [
+            new KnowledgePoint(bollard, Axis(0), Axis(0)),
+            new KnowledgePoint(Chunk("same-country", KnowledgeChunkKind.Image, imageUrl: "https://i.imgur.com/ee2.png", country: "estonia", sourceKey: "estonia"), Axis(1), Axis(0)),
+            new KnowledgePoint(Chunk("latvia", KnowledgeChunkKind.Image, imageUrl: "https://i.imgur.com/lv.png", country: "latvia", sourceKey: "latvia"), Axis(2), Between(0, 1)),
+            new KnowledgePoint(Chunk("finland", KnowledgeChunkKind.Image, imageUrl: "https://i.imgur.com/fi.png", country: "finland", sourceKey: "finland"), Axis(3), Axis(1)),
+            new KnowledgePoint(Chunk("words", KnowledgeChunkKind.Text, text: "Latvian bollards", country: "latvia", sourceKey: "latvia"), Axis(0))
+        ], "run-1");
+        var target = (await index.ReadChunksAsync([bollard.PointId])).Single();
+
+        var lookAlikes = await index.ReadLookAlikesAsync(target, ["Estonia"], 10);
+
+        lookAlikes.Select(hit => hit.LocalKey).Should().Equal("latvia", "finland");
+        lookAlikes[0].Score.Should().BeGreaterThan(lookAlikes[1].Score);
+    }
+
+    [Fact]
+    public async Task ReadLookAlikes_OfAPictureNeverEmbedded_IsEmpty()
+    {
+        var index = await CreateIndexAsync();
+        var words = Chunk("words", KnowledgeChunkKind.Text, text: "Only words");
+        await index.UpsertAsync([new KnowledgePoint(words, Axis(0))], "run-1");
+        var target = (await index.ReadChunksAsync([words.PointId])).Single();
+
+        (await index.ReadLookAlikesAsync(target, [], 10)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ReadNearestOfSource_FindsTheTipMostLikeAChunk_WithinItsCountryHoweverSpelt()
     {
         // A document files the United States as "usa", PlonkIt as "united states".

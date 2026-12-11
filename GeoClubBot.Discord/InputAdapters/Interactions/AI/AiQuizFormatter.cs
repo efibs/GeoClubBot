@@ -183,7 +183,8 @@ public static partial class AiQuizFormatter
             return new ComponentBuilder().AddRow(answers).AddRow(actions).Build();
         }
 
-        actions.WithButton("Another", AgainId(round.AskedCountry, round.LesserKnownOnly, round.AskedDifficulty, round.AskedTopic), ButtonStyle.Primary, new Emoji("▶️"));
+        actions.WithButton("Another", AgainId(round.AskedCountry, round.LesserKnownOnly, round.AskedDifficulty, round.AskedTopic,
+            round.Kind == AiQuizQuestionKind.WhichOne), ButtonStyle.Primary, new Emoji("▶️"));
         actions.WithButton("Report", ReportId(round.Id), ButtonStyle.Secondary, new Emoji("🚩"));
 
         return new ComponentBuilder().AddRow(answers).AddRow(actions).Build();
@@ -378,7 +379,7 @@ public static partial class AiQuizFormatter
     /// The "another" button's id, carrying the filters: <c>ai-quiz-again:{lesser}:{difficulty}:{country}</c>,
     /// the difficulty 0 when left to the quiz, within Discord's 100 characters.
     /// </summary>
-    public static string AgainId(string? askedCountry, bool lesserKnownOnly, AiQuizDifficulty? difficulty, AiQuizTopic? topic = null)
+    public static string AgainId(string? askedCountry, bool lesserKnownOnly, AiQuizDifficulty? difficulty, AiQuizTopic? topic = null, bool whichOne = false)
     {
         // A topic (#581) goes before the country as "t{n}:", which no country name looks like.
         var topicPart = topic is { } t ? string.Create(CultureInfo.InvariantCulture, $"t{(int)t}:") : string.Empty;
@@ -390,7 +391,9 @@ public static partial class AiQuizFormatter
         }
 
         var level = difficulty is { } d ? ((int)d).ToString(CultureInfo.InvariantCulture) : "0";
-        return $"{ComponentIds.AiQuizAgainButtonId}:{(lesserKnownOnly ? "1" : "0")}:{level}:{topicPart}{country}";
+        // "Which one is from X" (#580) adds 2 to the lesser-known flag, which buttons from before read as 0 or 1.
+        var flags = (lesserKnownOnly ? 1 : 0) + (whichOne ? 2 : 0);
+        return $"{ComponentIds.AiQuizAgainButtonId}:{flags.ToString(CultureInfo.InvariantCulture)}:{level}:{topicPart}{country}";
     }
 
     /// <summary>
@@ -422,7 +425,14 @@ public static partial class AiQuizFormatter
         }
 
         var country = rest.Trim();
-        return (country.Length == 0 ? null : country, lesser == "1", difficulty, topic);
+        return (country.Length == 0 ? null : country, lesser is "1" or "3", difficulty, topic);
+    }
+
+    /// <summary>Whether <see cref="AgainId"/>'s filters ask "which one is from X" (#580).</summary>
+    public static bool IsWhichOne(string filters)
+    {
+        ArgumentNullException.ThrowIfNull(filters);
+        return filters.StartsWith('2') || filters.StartsWith('3');
     }
 
     [System.Text.RegularExpressions.GeneratedRegex(@"^t(?<n>\d{1,2}):", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
@@ -452,6 +462,7 @@ public static partial class AiQuizFormatter
         {
             AiQuizQuestionKind.Region => $"Where in {country} was this picture taken?",
             AiQuizQuestionKind.Clue => $"What in this picture is typical of {country}?",
+            AiQuizQuestionKind.WhichOne => $"Which of these four pictures is from {country}?",
             _ => "Which country is this?"
         };
     }

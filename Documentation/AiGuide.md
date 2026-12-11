@@ -1226,6 +1226,20 @@ the queue for every answer, public ones included: a miss joins it or starts agai
 to a due question moves it on, 1 → 3 → 7 → 21 days (`AiQuizPracticeCard.Intervals`), then it is learnt. A
 due question whose picture left the index or whose question was retired leaves the queue. No reminders.
 
+**Which one is from X** (#580). `/ai quiz kind:which one` (also for a series, and ▶️ *Another* keeps the
+kind) shows four pictures lettered A–D and asks which is from the country. `QuizLookAlikeQuestion` draws a
+rated picture of X (any of its questions, the topic and lesser-known filters applied), then its 40 nearest
+pictures of other countries by the stored image vector (`IKnowledgeIndex.ReadLookAlikesAsync`: a Qdrant
+query by point id, no embedding request), keeping the closest of three different countries among those
+rated askable in the current rating (`ReadAskableAsync`, so no giveaway or map). The four, shuffled, are
+drawn 2×2 by `SkiaQuizPictureComposer` (cover-cropped, lettered badges), and a free vision model asked once
+(`QuizLookAlikeCheckPrompt`, pure) must answer that they show the same kind of thing and that none gives its
+country away; else the next picture of X is tried (3 at most). Without a model or allowance it is not asked
+at all. The composed picture is stored in the image relay; each wrong letter's note names its country and
+quotes that picture's guide words. The difficulty is the one asked for, else medium; such a question never
+joins the practice queue, since it is put together when asked. A report retires the target picture as a
+"which one" target; the review walk lists only rated questions, so it does not show these.
+
 **Stats** (#586). `/ai quiz-stats` (ephemeral; admins may pass `user:`) reads every answer a member
 gave (`ReadAnswersAsync`: the round's country, the region that was right for "where in X", the picture's
 topic from `AiQuizItems`, the option picked) and folds them with `QuizStats.Of` (pure): accuracy by

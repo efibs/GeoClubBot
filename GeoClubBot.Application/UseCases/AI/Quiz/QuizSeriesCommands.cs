@@ -43,7 +43,8 @@ public sealed record StartQuizSeriesCommand(
     string? Country = null,
     bool LesserKnownOnly = false,
     AiQuizDifficulty? Difficulty = null,
-    AiQuizTopic? Topic = null) : ICommand<Result<QuizSeriesStart>>;
+    AiQuizTopic? Topic = null,
+    bool WhichOne = false) : ICommand<Result<QuizSeriesStart>>;
 
 public sealed partial class StartQuizSeriesHandler(
     IRequestHandler<StartQuizRoundCommand, Result<AiQuizRound>> drawQuestion,
@@ -72,7 +73,7 @@ public sealed partial class StartQuizSeriesHandler(
         {
             var result = await drawQuestion.Handle(
                     new StartQuizRoundCommand(request.ChannelId, request.UserId, request.Country, request.LesserKnownOnly, request.Difficulty,
-                        request.Topic, excluded),
+                        request.Topic, excluded, request.WhichOne),
                     cancellationToken)
                 .ConfigureAwait(false);
 

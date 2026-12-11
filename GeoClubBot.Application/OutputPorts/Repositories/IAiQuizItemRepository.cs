@@ -33,6 +33,12 @@ public interface IAiQuizItemRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>A picture's question of one kind, tracked for changes; null when its rating makes none.</summary>
+    /// <summary>
+    /// Of <paramref name="chunkIds"/>, the pictures rated under <paramref name="version"/> with at least one
+    /// fair question: no giveaway, no map, nothing their writing names (#580's look-alikes must pass as much).
+    /// </summary>
+    Task<IReadOnlySet<Guid>> ReadAskableAsync(IReadOnlyCollection<Guid> chunkIds, int version, CancellationToken cancellationToken = default);
+
     Task<AiQuizItemQuestion?> ReadQuestionAsync(Guid chunkId, AiQuizQuestionKind kind, CancellationToken cancellationToken = default);
 
     /// <summary>Stores a rating in place of any earlier one of the same picture.</summary>

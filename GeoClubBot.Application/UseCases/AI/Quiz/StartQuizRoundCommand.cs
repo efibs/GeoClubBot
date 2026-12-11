@@ -26,7 +26,8 @@ public sealed record StartQuizRoundCommand(
     bool LesserKnownOnly = false,
     AiQuizDifficulty? Difficulty = null,
     AiQuizTopic? Topic = null,
-    IReadOnlySet<Guid>? ExcludedChunkIds = null) : ICommand<Result<AiQuizRound>>;
+    IReadOnlySet<Guid>? ExcludedChunkIds = null,
+    bool WhichOne = false) : ICommand<Result<AiQuizRound>>;
 
 public static class QuizErrorCodes
 {
@@ -61,6 +62,7 @@ public sealed partial class StartQuizRoundHandler(
     QuizPictureDraw pictureDraw,
     MainGuideOverlap mainGuide,
     KnowledgeCountryDirectory countryDirectory,
+    QuizLookAlikeQuestion lookAlikes,
     IOptions<AiQuizConfiguration> configuration,
     IOptions<AiConfiguration> aiConfiguration,
     TimeProvider timeProvider,
@@ -93,6 +95,20 @@ public sealed partial class StartQuizRoundHandler(
             }
 
             (spellings, countryName) = resolved.Value;
+        }
+
+        // "Which one is from X?" (#580): built from a rated picture and its look-alikes, never rated itself.
+        if (request.WhichOne)
+        {
+            if (await lookAlikes.BuildAsync(request, spellings, settings, cancellationToken).ConfigureAwait(false) is not { } built)
+            {
+                LogNotReady(logger, request.Country ?? "any country", "which one", request.Topic?.ToString() ?? "any topic", request.LesserKnownOnly);
+                return Error.NotFound(QuizErrorCodes.NotReady,
+                    "No \"which one\" question could be put together just now: it needs four look-alike pictures and a model to check them. Try again later, or without the option.");
+            }
+
+            rounds.Add(built);
+            return built;
         }
 
         var wanted = new QuizWanted(
@@ -262,18 +278,7 @@ public sealed partial class StartQuizRoundHandler(
         var options = question.Decoys.Take(AiQuizRound.OptionCount - 1).Append(question.Answer).ToArray();
         Random.Shared.Shuffle(options);
 
-        var guide = string.IsNullOrWhiteSpace(hit.Title) ? "a community guide" : hit.Title.Trim();
-        var section = SectionLabel.Clean(hit.SectionPath);
-        if (section.StartsWith(guide, StringComparison.OrdinalIgnoreCase))
-        {
-            section = section[guide.Length..].TrimStart(' ', '>', '—').Trim();
-        }
-
-        var explanation = string.Join(' ', hit.Text.Split(default(char[]), StringSplitOptions.RemoveEmptyEntries));
-        if (explanation.Length > MaxExplanationLength)
-        {
-            explanation = $"{explanation[..MaxExplanationLength].TrimEnd()}…";
-        }
+        var (guide, section, explanation) = GuideOf(hit);
 
         // "Where in Mongolia…": the country the question is within, the picture's own for a regional or
         // clue question even when the member spelt it otherwise.
@@ -307,6 +312,25 @@ public sealed partial class StartQuizRoundHandler(
     }
 
     /// <summary>How right answers' points fall with time (#578); null when speed points are off.</summary>
+    /// <summary>The guide a picture is from, its section, and its words as a question's explanation.</summary>
+    internal static (string Guide, string Section, string Explanation) GuideOf(KnowledgeHit hit, int maxLength = MaxExplanationLength)
+    {
+        var guide = string.IsNullOrWhiteSpace(hit.Title) ? "a community guide" : hit.Title.Trim();
+        var section = SectionLabel.Clean(hit.SectionPath);
+        if (section.StartsWith(guide, StringComparison.OrdinalIgnoreCase))
+        {
+            section = section[guide.Length..].TrimStart(' ', '>', '—').Trim();
+        }
+
+        var explanation = string.Join(' ', hit.Text.Split(default(char[]), StringSplitOptions.RemoveEmptyEntries));
+        if (explanation.Length > maxLength)
+        {
+            explanation = $"{explanation[..maxLength].TrimEnd()}…";
+        }
+
+        return (guide, section, explanation);
+    }
+
     /// <summary>A country as a member typed it: the index's spellings to draw by, and the name a question uses.</summary>
     public static Result<(IReadOnlyList<string> Spellings, string Name)> ResolveCountry(CountryGazetteer gazetteer, string country)
     {
