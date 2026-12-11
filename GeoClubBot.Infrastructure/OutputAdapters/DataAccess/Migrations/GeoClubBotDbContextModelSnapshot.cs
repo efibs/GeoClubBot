@@ -17,7 +17,7 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211205454_AddQuizSeries";
+    public override string LastMigrationId => "20261211210129_AddQuizDailyQuestion";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -530,6 +530,9 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(128)
                     .HasColumnType("character varying(128)");
 
+                b.Property<DateOnly?>("DailyDate")
+                    .HasColumnType("date");
+
                 b.Property<string>("Difficulty")
                     .IsRequired()
                     .HasMaxLength(16)
@@ -614,6 +617,10 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("ChunkId");
+
+                b.HasIndex("DailyDate")
+                    .IsUnique()
+                    .HasFilter("\"DailyDate\" IS NOT NULL");
 
                 b.HasIndex("RevealedAtUtc", "RevealAtUtc");
 

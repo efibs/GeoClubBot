@@ -262,6 +262,51 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
     }
 
     [Fact]
+    public async Task DailyStreaks_CountDaysInARowAnsweredRight_AndADayIsPostedOnce()
+    {
+        // Far in the future, so the daily questions other tests post never come after these.
+        var first = new DateOnly(2900 + Random.Shared.Next(0, 90), 1, 1);
+        var member = (ulong)Random.Shared.NextInt64(1, long.MaxValue);
+        var other = member + 1;
+        var days = Enumerable.Range(0, 4).Select(offset =>
+        {
+            var round = QuizRounds.Round();
+            round.MakeDaily(first.AddDays(offset), QuizRounds.AskedAt.AddDays(1));
+            return round;
+        }).ToList();
+        days[0].Guess(member, (days[0].CorrectIndex + 1) % 4, QuizRounds.AskedAt.AddMinutes(1));
+        days[1].Guess(member, days[1].CorrectIndex, QuizRounds.AskedAt.AddMinutes(1));
+        days[2].Guess(member, days[2].CorrectIndex, QuizRounds.AskedAt.AddMinutes(1));
+        days[2].Guess(other, days[2].CorrectIndex, QuizRounds.AskedAt.AddMinutes(1));
+        days.Take(3).ToList().ForEach(round => round.Reveal(QuizRounds.AskedAt.AddDays(1)));
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var rounds = new EfAiQuizRoundRepository(dbContext);
+            days.ForEach(rounds.Add);
+            await dbContext.SaveChangesAsync();
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var rounds = new EfAiQuizRoundRepository(dbContext);
+            (await rounds.ReadDailyStreaksAsync([member, other, other + 1])).Should().BeEquivalentTo(new Dictionary<ulong, int>
+            {
+                [member] = 2,
+                [other] = 1
+            }, "today's question is still open, and a wrong answer before ends the run");
+            (await rounds.HasDailyAsync(first.AddDays(3))).Should().BeTrue();
+            (await rounds.HasDailyAsync(first.AddDays(4))).Should().BeFalse();
+
+            var twice = QuizRounds.Round();
+            twice.MakeDaily(first, QuizRounds.AskedAt.AddDays(1));
+            rounds.Add(twice);
+            var save = () => dbContext.SaveChangesAsync();
+            await save.Should().ThrowAsync<DbUpdateException>("one daily question a day");
+        }
+    }
+
+    [Fact]
     public async Task ASeries_KeepsItsQuestionsInOrder_WhichTheRevealJobLeavesToIt()
     {
         var series = AiQuizSeries.Create(100, 1, 3, TimeSpan.FromSeconds(60), QuizRounds.AskedAt);

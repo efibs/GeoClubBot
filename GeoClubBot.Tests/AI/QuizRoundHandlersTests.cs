@@ -54,6 +54,34 @@ public sealed class QuizRoundHandlersTests
         result.Value.Guess.Points.Should().Be(30, "the round keeps the points it was posted with");
     }
 
+    [Theory]
+    [InlineData(true, 4, 5)]
+    [InlineData(false, 4, 0)]
+    public async Task Guess_AtTheDailyQuestion_CarriesTheDailyStreak(bool right, int before, int after)
+    {
+        var round = QuizRounds.Round();
+        round.MakeDaily(new DateOnly(2026, 11, 21), QuizRounds.AskedAt.AddDays(1));
+        Stored(round);
+        _rounds.ReadDailyStreaksAsync(Arg.Is<IReadOnlyCollection<ulong>>(users => users.Contains(7UL)), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyDictionary<ulong, int>>(new Dictionary<ulong, int> { [7] = before }));
+
+        var result = await Guess().Handle(new GuessQuizCommand(round.Id, 7, right ? round.CorrectIndex : (round.CorrectIndex + 1) % 4), CancellationToken.None);
+
+        result.Value.DailyStreakBefore.Should().Be(before);
+        result.Value.DailyStreak.Should().Be(after);
+    }
+
+    [Fact]
+    public async Task Guess_AtAnyOtherQuestion_HasNoDailyStreak()
+    {
+        var round = Stored(QuizRounds.Round());
+
+        var result = await Guess().Handle(new GuessQuizCommand(round.Id, 7, round.CorrectIndex), CancellationToken.None);
+
+        result.Value.DailyStreak.Should().BeNull();
+        await _rounds.DidNotReceiveWithAnyArgs().ReadDailyStreaksAsync(default!);
+    }
+
     [Fact]
     public async Task Guess_KeepsTheModelsDifficulty_UntilEnoughMembersGuessed()
     {

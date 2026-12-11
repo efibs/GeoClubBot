@@ -66,6 +66,9 @@ public class AiQuizConfiguration : IValidatableObject
     /// <summary>Series of questions, <c>/ai quiz count:</c> (#576).</summary>
     public AiQuizSeriesConfiguration Series { get; set; } = new();
 
+    /// <summary>The daily question (#577), posted on <c>AI:QuizDailySchedule</c>.</summary>
+    public AiQuizDailyConfiguration Daily { get; set; } = new();
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         // Data annotations stop at the section; the nested sections' own ranges are read here.
@@ -166,6 +169,16 @@ public class AiQuizSeriesConfiguration
     /// <summary>The most questions one series asks.</summary>
     [Range(2, 20)]
     public int MaxQuestions { get; set; } = 20;
+}
+
+/// <summary>
+/// One question a day in a channel of its own (#577), open until the next is posted, with a streak of
+/// days answered right. Off until a channel is set.
+/// </summary>
+public class AiQuizDailyConfiguration
+{
+    /// <summary>The channel the daily question is posted in; null leaves it off.</summary>
+    public ulong? ChannelId { get; set; }
 }
 
 public class AiQuizReportsConfiguration

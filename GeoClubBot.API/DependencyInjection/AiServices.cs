@@ -13,6 +13,7 @@ using Infrastructure.OutputAdapters.AI.PlantNet;
 using Infrastructure.OutputAdapters.AI.Regions;
 using Infrastructure.OutputAdapters.AI.StreetView;
 using Infrastructure.OutputAdapters.Http;
+using Infrastructure.OutputAdapters.Scheduling;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Qdrant.Client;
@@ -243,6 +244,8 @@ public static class AiServices
         services.AddScoped<QuizPictureDraw>();
         // Whether a quiz series may be running (#576), so its five-second job reads the database only then.
         services.AddSingleton<QuizSeriesActivity>();
+        // When the daily question is posted and revealed (#577), read from the job's own schedule keys.
+        services.AddSingleton<IQuizDailySchedule, CronQuizDailySchedule>();
 
         // Scoped, like the budget repository it claims requests through.
         services.AddScoped<AiAnswerLoop>();

@@ -295,6 +295,46 @@ public sealed class AiQuizFormatterTests
     }
 
     [Fact]
+    public void TheDailyQuestion_IsHeadedByItsDay_AndOffersNoOther()
+    {
+        var round = QuizRounds.Round();
+        round.MakeDaily(new DateOnly(2026, 11, 21), QuizRounds.AskedAt.AddDays(1));
+
+        var text = AiQuizFormatter.Question(round);
+        text.Should().StartWith("📅 **Daily quiz** · 21 November · 🟡 Medium");
+        text.Should().Contain("Get it right day after day for a daily streak.");
+        text.Should().NotContain("Full points for");
+        AiQuizFormatter.Buttons(round).Components.OfType<ActionRowComponent>().SelectMany(row => row.Components).OfType<ButtonComponent>()
+            .Select(button => button.Label).Should().NotContain("Another");
+    }
+
+    [Theory]
+    [InlineData(true, 4, "📅 Daily streak: **5 days** in a row.")]
+    [InlineData(true, 0, "📅 Daily streak: **1 day** in a row.")]
+    [InlineData(false, 4, "📅 Your daily streak of 4 days ends here.")]
+    public void TheVerdictOnTheDailyQuestion_ShowsTheDailyStreak(bool right, int before, string expected)
+    {
+        var round = QuizRounds.Round();
+        round.MakeDaily(new DateOnly(2026, 11, 21), QuizRounds.AskedAt.AddDays(1));
+        var guess = round.Guess(7, right ? round.CorrectIndex : 0, QuizRounds.AskedAt.AddHours(3))!;
+        var line = new QuizScoreLine(7, guess.Points, right ? 1 : 0, 1);
+
+        AiQuizFormatter.Verdict(new QuizGuessOutcome(round, guess, line, line, 7, DailyStreakBefore: before)).Should().Contain(expected);
+    }
+
+    [Fact]
+    public void TheLeaderboard_ShowsDailyStreaksOfTwoOrMore_AndTheMembersOwn()
+    {
+        var board = new QuizLeaderboard([new QuizScoreLine(7, 50, 3, 4), new QuizScoreLine(8, 20, 1, 1)], [], 7,
+            (new QuizScoreLine(8, 20, 1, 1), 2), null, null, 8, new Dictionary<ulong, int> { [7] = 3, [8] = 1 });
+
+        var text = AiQuizFormatter.Leaderboard(board);
+        text.Should().Contain("🥇 <@7> · 50 points (3 of 4 right) · 📅 3\n");
+        text.Should().Contain("🥈 <@8> · 20 points (1 of 1 right)\n");
+        text.Should().EndWith("📅 Your daily streak: 1 day");
+    }
+
+    [Fact]
     public void TheLastSeriesQuestion_SaysTheScoreboardFollows()
     {
         var round = QuizRounds.Round();

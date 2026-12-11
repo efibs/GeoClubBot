@@ -213,6 +213,9 @@ worth knowing:
 | `AI:Quiz:Reports:MembersToRetire` | 2 | Different members whose reports retire a question; an admin's alone does |
 | `AI:Quiz:Series:QuestionSeconds` | 60 | How long each question of a series stays open (15–600); speed points fall to their lowest by then |
 | `AI:Quiz:Series:MaxQuestions` | 20 | The most questions one series asks (2–20) |
+| `AI:Quiz:Daily:ChannelId` | null | The channel the daily question is posted in; null leaves it off |
+| `AI:QuizDailySchedule` | `0 0 18 * * ?` | When the daily question is posted, in `AI:QuizDailyTimeZone`; each is revealed as the next is due |
+| `AI:QuizDailyTimeZone` | `Europe/Berlin` | IANA or Windows id the daily schedule and its dates are read in; empty means UTC |
 | `AI:QuizSeriesSchedule` | `0/5 * * * * ?` | How often running series are moved on: how late a series question may be revealed. Reads nothing while none runs |
 | `AI:AllowedChannelIds` | `[]` (all) | Restrict which channels the bot answers in |
 | `AI:Retrieval:ExcerptLimit` | 10 | Guide excerpts offered per question |
@@ -1212,6 +1215,20 @@ cleared when a look finds none, so a restart carries a series on. The minute rev
 questions alone. One series runs per channel; ⏹️ *Stop series* (its starter or an admin) reveals the open
 question, deletes the queued ones and posts the scoreboard. Series answers count on the leaderboard and
 for streaks like any other.
+
+**Daily question** (#577). With `Daily:ChannelId` set, `AiQuizDailyJob` (`AI:QuizDailySchedule` in
+`AI:QuizDailyTimeZone`, 18:00 Berlin) sends `PostDailyQuizCommand`: a question drawn at medium, easy when
+none is ready, from the whole pool, through the single question's handler, then made the day's
+(`AiQuizRound.MakeDaily`: `DailyDate`, revealed when the next is due as `IQuizDailySchedule` reads the same
+keys, no speed points since everyone gets the day). It is posted through `IAiQuizMessages.PostRoundAsync`;
+a unique index on `DailyDate` and a check before drawing keep it to one a day, and a question whose post
+failed is kept so the day is not drawn twice. The minute reveal job shows its answer. Nobody asked it, so
+only admins may reveal it early; it offers no ▶️ *Another*. `/ai quiz-admin daily-now` posts today's
+ahead of time. The **daily streak** is computed from the guesses (`AiQuizDailyStreak`, Domain,
+`ReadDailyStreaksAsync` over the last 400 daily questions): days in a row answered right, back from the
+latest; a wrong answer or a day left unanswered once revealed ends it, while today's open question neither
+counts nor ends it until answered. The verdict shows it, or the run a wrong answer ended; `/ai quiz-scores`
+shows runs of 2 or more (📅) and the member's own.
 `/ai quiz-scores` shows the best members over all time and over the last `LeaderboardRecentDays`, ties
 sharing a rank, with the member's own standing. Buttons of messages from before #491 still work:
 *Another* draws a new question, and the old self-judged buttons say the old quiz kept no score.
