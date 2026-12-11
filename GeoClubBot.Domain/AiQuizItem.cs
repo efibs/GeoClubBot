@@ -41,6 +41,9 @@ public class AiQuizItem : BaseEntity
 
     public const int MaxPictureTextLength = 2048;
 
+    /// <summary>What the picture is about, as the rating model tagged it (#581); null for ratings from before.</summary>
+    public AiQuizTopic? Topic { get; private set; }
+
     public static AiQuizItem Create(
         Guid chunkId,
         int version,
@@ -51,7 +54,8 @@ public class AiQuizItem : BaseEntity
         DateTimeOffset ratedAtUtc,
         IEnumerable<AiQuizItemQuestion> questions,
         string? pictureText = null,
-        IEnumerable<string>? withheld = null)
+        IEnumerable<string>? withheld = null,
+        AiQuizTopic? topic = null)
     {
         ArgumentNullException.ThrowIfNull(questions);
 
@@ -66,7 +70,8 @@ public class AiQuizItem : BaseEntity
             RatedAtUtc = ratedAtUtc,
             Questions = [.. questions.Select(question => question.For(chunkId))],
             PictureText = pictureText is { Length: > MaxPictureTextLength } ? pictureText[..MaxPictureTextLength] : pictureText,
-            Withheld = [.. withheld ?? []]
+            Withheld = [.. withheld ?? []],
+            Topic = topic
         };
     }
 

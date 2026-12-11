@@ -196,7 +196,7 @@ worth knowing:
 | `AI:Quiz:Rating:Enabled` | true | The nightly rating run (`AI:QuizRatingSchedule`, 04:45 UTC) |
 | `AI:Quiz:Rating:MaxDailyBudgetPercent` | 20 | Ceiling on the day's shared counter while rating |
 | `AI:Quiz:Rating:MaxPicturesPerRun` | 60 | Pictures rated per run |
-| `AI:Quiz:Rating:Version` | 4 | Raise after a prompt change: every picture is rated again (2: maps, writing and lesson, #538; 3: "how to tell", #583; 4: why the wrong answers are wrong, #584) |
+| `AI:Quiz:Rating:Version` | 5 | Raise after a prompt change: every picture is rated again (2: maps, writing and lesson, #538; 3: "how to tell", #583; 4: why the wrong answers are wrong, #584; 5: topic, #581) |
 | `AI:Quiz:Rating:TimeoutSeconds` | 90 | How long one picture may take the model |
 | `AI:Quiz:Rating:Reasoning` | `low` | How much a reasoning model thinks first: `off`, `low`, `medium`, `high`, `default` |
 | `AI:Quiz:Rating:MaxReplyTokens` | 8000 | Reply budget, thinking included |
@@ -1115,6 +1115,14 @@ drawn a random country at a time (`QuizPictureDraw`), so a country with a large 
 quiz. When no rated picture fits a member's choice, `StartQuizRoundCommand` rates up to
 `OnTheSpotRatings` drawn pictures from the day's whole allowance while they wait. If those requests aren't
 available, it says the choice is not ready yet.
+
+**Topics** (#581). The model also tags each picture with one topic from a fixed list — bollards, utility
+poles, road signs, licence plates, road lines, vegetation, architecture, landscape, cars & vehicles,
+Google car & camera, writing & language, other — with the guide's section as a hint (`AiQuizTopics.Parse`
+also reads common words such as "trees" or "license plates"; anything else is *other*). `/ai quiz topic:`
+draws only that topic, from the stored ratings or a picture rated on the spot; the topic is shown in the
+question's heading and kept by ▶️ *Another* (its button id carries `t{n}:` before the country). Pictures
+rated before version 5 have no topic and are never drawn for one until rated again.
 
 Measured with the probe on 2026-11-21 (`quiz`, about 70 production pictures). The only free vision
 model that day, `nvidia/nemotron-3.5-super-vl:free`, reasons before answering. With no bound on that, it

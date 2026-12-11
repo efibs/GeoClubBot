@@ -7,12 +7,14 @@ namespace UseCases.OutputPorts.Repositories;
 /// <param name="Version">Only ratings of this generation.</param>
 /// <param name="Countries">Every spelling the index files the country under; null for any country.</param>
 /// <param name="ExcludedSourceType">A guide family to leave out (PlonkIt, for a lesser-known quiz); null for none.</param>
+/// <param name="Topic">Only pictures of this topic (#581); null for any.</param>
 public sealed record QuizItemDraw(
     IReadOnlyCollection<AiQuizQuestionKind> Kinds,
     IReadOnlyCollection<AiQuizDifficulty> Difficulties,
     int Version,
     IReadOnlyCollection<string>? Countries = null,
-    string? ExcludedSourceType = null);
+    string? ExcludedSourceType = null,
+    AiQuizTopic? Topic = null);
 
 public interface IAiQuizItemRepository
 {

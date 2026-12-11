@@ -23,7 +23,8 @@ public sealed record StartQuizRoundCommand(
     ulong UserId,
     string? Country = null,
     bool LesserKnownOnly = false,
-    AiQuizDifficulty? Difficulty = null) : ICommand<Result<AiQuizRound>>;
+    AiQuizDifficulty? Difficulty = null,
+    AiQuizTopic? Topic = null) : ICommand<Result<AiQuizRound>>;
 
 public static class QuizErrorCodes
 {
@@ -98,7 +99,8 @@ public sealed partial class StartQuizRoundHandler(
             spellings is null
                 ? [[AiQuizQuestionKind.Country, AiQuizQuestionKind.Region]]
                 : [[AiQuizQuestionKind.Region], [AiQuizQuestionKind.Clue]],
-            request.Difficulty is { } difficulty ? [difficulty] : [AiQuizDifficulty.Easy, AiQuizDifficulty.Medium]);
+            request.Difficulty is { } difficulty ? [difficulty] : [AiQuizDifficulty.Easy, AiQuizDifficulty.Medium],
+            request.Topic);
         var excluded = request.LesserKnownOnly ? MainGuideOverlap.MainGuide : null;
 
         var picked = await DrawRatedAsync(wanted, spellings, excluded, request.LesserKnownOnly, cancellationToken).ConfigureAwait(false)
@@ -106,10 +108,11 @@ public sealed partial class StartQuizRoundHandler(
 
         if (picked is not { } pick)
         {
-            LogNotReady(logger, request.Country ?? "any country", request.Difficulty?.ToString() ?? "easy or medium", request.LesserKnownOnly);
+            LogNotReady(logger, request.Country ?? "any country", request.Difficulty?.ToString() ?? "easy or medium",
+                request.Topic?.ToString() ?? "any topic", request.LesserKnownOnly);
             return Error.NotFound(QuizErrorCodes.NotReady,
                 "No picture is ready for that choice yet. Pictures are rated for the quiz every night, so try again later"
-                + (request.Difficulty is null && request.Country is null && !request.LesserKnownOnly ? "." : ", or with fewer filters."));
+                + (request.Difficulty is null && request.Country is null && !request.LesserKnownOnly && request.Topic is null ? "." : ", or with fewer filters."));
         }
 
         var round = ToRound(pick.Hit, pick.Question, countryName, request, settings, timeProvider.GetUtcNow());
@@ -129,7 +132,7 @@ public sealed partial class StartQuizRoundHandler(
         foreach (var kinds in wanted.KindGroups)
         {
             var drawn = await items.DrawAsync(
-                    new QuizItemDraw(kinds, wanted.Difficulties, rater.Version, spellings?.ToList(), excluded),
+                    new QuizItemDraw(kinds, wanted.Difficulties, rater.Version, spellings?.ToList(), excluded, wanted.Topic),
                     CandidatesPerDraw,
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -295,7 +298,8 @@ public sealed partial class StartQuizRoundHandler(
             TimeSpan.FromMinutes(Math.Max(1, settings.RevealAfterMinutes)),
             SpeedOf(settings),
             question.HowToTell,
-            question.DecoyNotes.Count > 0 ? [.. options.Select(option => question.NoteOn(option) ?? string.Empty)] : null);
+            question.DecoyNotes.Count > 0 ? [.. options.Select(option => question.NoteOn(option) ?? string.Empty)] : null,
+            request.Topic);
     }
 
     /// <summary>How right answers' points fall with time (#578); null when speed points are off.</summary>
@@ -308,14 +312,19 @@ public sealed partial class StartQuizRoundHandler(
     }
 
     /// <param name="KindGroups">The kinds of question asked, a group at a time: each group drawn together, the next only when it has none.</param>
-    private sealed record QuizWanted(IReadOnlyList<IReadOnlyList<AiQuizQuestionKind>> KindGroups, IReadOnlyList<AiQuizDifficulty> Difficulties)
+    private sealed record QuizWanted(
+        IReadOnlyList<IReadOnlyList<AiQuizQuestionKind>> KindGroups,
+        IReadOnlyList<AiQuizDifficulty> Difficulties,
+        AiQuizTopic? Topic)
     {
         /// <summary>The item's first question of one of the kinds, at a difficulty wanted and not retired; null when it has none.</summary>
         public AiQuizItemQuestion? QuestionOf(
             AiQuizItem item,
             IReadOnlyList<AiQuizQuestionKind> kinds,
             IReadOnlyCollection<(Guid ChunkId, AiQuizQuestionKind Kind)> retired) =>
-            kinds.Select(item.QuestionOf).FirstOrDefault(question =>
+            Topic is { } topic && item.Topic != topic
+                ? null
+                : kinds.Select(item.QuestionOf).FirstOrDefault(question =>
                 question is not null
                 && Difficulties.Contains(question.Difficulty)
                 && !retired.Contains((item.ChunkId, question.Kind)));
@@ -324,6 +333,6 @@ public sealed partial class StartQuizRoundHandler(
     [LoggerMessage(LogLevel.Information, "Quiz: asking {SourceUrl} as a {Kind} question ({Difficulty}) for {Country}.")]
     static partial void LogStarted(ILogger logger, string sourceUrl, AiQuizQuestionKind kind, AiQuizDifficulty difficulty, string country);
 
-    [LoggerMessage(LogLevel.Information, "Quiz: nothing ready for {Country}, {Difficulty} (lesser-known only: {LesserKnown}).")]
-    static partial void LogNotReady(ILogger logger, string country, string difficulty, bool lesserKnown);
+    [LoggerMessage(LogLevel.Information, "Quiz: nothing ready for {Country}, {Difficulty}, {Topic} (lesser-known only: {LesserKnown}).")]
+    static partial void LogNotReady(ILogger logger, string country, string difficulty, string topic, bool lesserKnown);
 }

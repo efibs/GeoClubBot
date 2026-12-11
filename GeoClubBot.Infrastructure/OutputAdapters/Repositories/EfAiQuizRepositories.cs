@@ -28,6 +28,11 @@ public class EfAiQuizItemRepository(GeoClubBotDbContext dbContext) : IAiQuizItem
             query = query.Where(item => item.Country != null && spellings.Contains(item.Country));
         }
 
+        if (draw.Topic is { } topic)
+        {
+            query = query.Where(item => item.Topic == topic);
+        }
+
         if (draw.ExcludedSourceType is { } excluded)
         {
             query = query.Where(item => item.SourceType == null || item.SourceType != excluded);

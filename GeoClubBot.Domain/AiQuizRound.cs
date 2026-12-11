@@ -57,6 +57,9 @@ public class AiQuizRound : BaseEntity
     /// <summary>The difficulty asked for; null when the member left it to the quiz.</summary>
     public AiQuizDifficulty? AskedDifficulty { get; private set; }
 
+    /// <summary>The topic the member asked for (#581), so "another" draws the same; null for any.</summary>
+    public AiQuizTopic? AskedTopic { get; private set; }
+
     public ulong ChannelId { get; private set; }
 
     /// <summary>The message the question was posted as; null until it is posted.</summary>
@@ -112,7 +115,8 @@ public class AiQuizRound : BaseEntity
         TimeSpan revealAfter,
         AiQuizSpeedRule? speed = null,
         string? howToTell = null,
-        IReadOnlyList<string>? optionNotes = null)
+        IReadOnlyList<string>? optionNotes = null,
+        AiQuizTopic? askedTopic = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (options.Count != OptionCount)
@@ -147,7 +151,8 @@ public class AiQuizRound : BaseEntity
             SpeedFullSeconds = speed is null ? null : (int)speed.FullFor.TotalSeconds,
             SpeedLowestPercent = speed?.LowestPercent ?? 100,
             HowToTell = howToTell,
-            OptionNotes = optionNotes is { Count: OptionCount } ? [.. optionNotes] : []
+            OptionNotes = optionNotes is { Count: OptionCount } ? [.. optionNotes] : [],
+            AskedTopic = askedTopic
         };
     }
 

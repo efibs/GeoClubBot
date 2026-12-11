@@ -273,6 +273,19 @@ public sealed class AiQuizFormatterTests
     }
 
     [Fact]
+    public void ATopicsQuestion_NamesTheTopic_AndAnotherAsksTheSame()
+    {
+        var template = QuizRounds.Round();
+        var round = AiQuizRound.Create(template.ChunkId, template.Kind, template.Difficulty, template.Options, template.CorrectIndex, null,
+            template.Guide, template.Section, template.Explanation, template.SourceUrl, template.ImageUrl, null, false, null, 100, 1,
+            QuizRounds.AskedAt, TimeSpan.FromMinutes(10), askedTopic: AiQuizTopic.UtilityPoles);
+
+        AiQuizFormatter.Question(round).Should().StartWith("🧩 **Guide quiz** · Utility poles · 🟡 Medium");
+        AiQuizFormatter.Buttons(round).Components.OfType<ActionRowComponent>().SelectMany(row => row.Components).OfType<ButtonComponent>()
+            .Single(button => button.Label == "Another").CustomId.Should().Be("ai-quiz-again:0:0:t1:");
+    }
+
+    [Fact]
     public void ReportReasons_RoundTrip_ThroughTheirButtons()
     {
         var round = Guid.NewGuid();
@@ -336,25 +349,29 @@ public sealed class AiQuizFormatterTests
         AiQuizFormatter.AgainId(null, false, null).Should().Be("ai-quiz-again:0:0:");
         AiQuizFormatter.AgainId(new string('x', 200), false, null).Length.Should().BeLessThanOrEqualTo(100);
         AiQuizFormatter.AgainId("a:b", false, null).Should().Be("ai-quiz-again:0:0:a b", "a colon would split the id's parts");
+        AiQuizFormatter.AgainId("Japan", false, null, AiQuizTopic.UtilityPoles).Should().Be("ai-quiz-again:0:0:t1:Japan");
+        AiQuizFormatter.AgainId(new string('x', 200), false, null, AiQuizTopic.WritingAndLanguage).Length.Should().BeLessThanOrEqualTo(100);
     }
 
     [Theory]
-    [InlineData(null, false, null)]
-    [InlineData(null, true, AiQuizDifficulty.Easy)]
-    [InlineData("Vietnam", false, AiQuizDifficulty.Hard)]
-    [InlineData("South Africa", true, null)]
-    public void ReadAgainFilters_ReadsBackWhatAgainIdWrote(string? country, bool lesserKnownOnly, AiQuizDifficulty? difficulty)
+    [InlineData(null, false, null, null)]
+    [InlineData(null, true, AiQuizDifficulty.Easy, AiQuizTopic.Bollards)]
+    [InlineData("Vietnam", false, AiQuizDifficulty.Hard, AiQuizTopic.Other)]
+    [InlineData("South Africa", true, null, null)]
+    [InlineData("Thailand", false, null, AiQuizTopic.WritingAndLanguage)]
+    [InlineData("t1:", false, null, null)]
+    public void ReadAgainFilters_ReadsBackWhatAgainIdWrote(string? country, bool lesserKnownOnly, AiQuizDifficulty? difficulty, AiQuizTopic? topic)
     {
-        var filters = AiQuizFormatter.AgainId(country, lesserKnownOnly, difficulty)["ai-quiz-again:".Length..];
+        var filters = AiQuizFormatter.AgainId(country, lesserKnownOnly, difficulty, topic)["ai-quiz-again:".Length..];
 
-        AiQuizFormatter.ReadAgainFilters(filters).Should().Be((country, lesserKnownOnly, difficulty));
+        AiQuizFormatter.ReadAgainFilters(filters).Should().Be((country?.Replace(':', ' ').Trim(), lesserKnownOnly, difficulty, topic));
     }
 
     [Theory]
     [InlineData("1:Vietnam", "Vietnam", true)]
     [InlineData("0:", null, false)]
     public void ReadAgainFilters_StillReadsTheButtonsOfOldMessages(string filters, string? country, bool lesserKnownOnly) =>
-        AiQuizFormatter.ReadAgainFilters(filters).Should().Be((country, lesserKnownOnly, (AiQuizDifficulty?)null));
+        AiQuizFormatter.ReadAgainFilters(filters).Should().Be((country, lesserKnownOnly, (AiQuizDifficulty?)null, (AiQuizTopic?)null));
 
     [Fact]
     public void PickId_ReadsBack()

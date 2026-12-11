@@ -91,6 +91,36 @@ public sealed class StartQuizRoundHandlerTests
     }
 
     [Fact]
+    public async Task ATopic_DrawsOnlyItsPictures_AndIsKeptForAnother()
+    {
+        var picture = QuizRounds.Picture("Estonian bollards carry a red reflector on a black band.");
+        _chunks.Add(picture);
+        var item = AiQuizItem.Create(picture.Id, 1, QuizPictureRater.ContentHashOf(picture), picture.Country, picture.SourceType, Model, QuizRounds.AskedAt,
+            [AiQuizItemQuestion.Create(AiQuizQuestionKind.Country, "Estonia", ["Decoy 1", "Decoy 2", "Decoy 3"], AiQuizDifficulty.Easy)],
+            topic: AiQuizTopic.Bollards);
+        _items.DrawAsync(Arg.Is<QuizItemDraw>(draw => draw.Topic == AiQuizTopic.Bollards), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<AiQuizItem>>([item]));
+
+        var result = await Handler().Handle(Command() with { Topic = AiQuizTopic.Bollards }, CancellationToken.None);
+
+        result.Value.AskedTopic.Should().Be(AiQuizTopic.Bollards);
+    }
+
+    [Fact]
+    public async Task ATopic_IsNeverAskedOfAPictureRatedOnTheSpotAsAnotherTopic()
+    {
+        _index.SampleAsync(Arg.Any<KnowledgeSample>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<KnowledgeHit>>([QuizRounds.Picture("Estonian bollards carry a red reflector on a black band, unlike Latvian ones.")]));
+        _chat.CompleteAsync(Arg.Any<AiChatRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result<AiChatResponse>.Success(new AiChatResponse("Topic: vegetation\n" + Rating, Model, new AiTokenUsage(100, 50)))));
+
+        var result = await Handler().Handle(Command() with { Topic = AiQuizTopic.Bollards }, CancellationToken.None);
+
+        result.Error.Code.Should().Be(QuizErrorCodes.NotReady);
+        await _items.Received(1).ReplaceAsync(Arg.Is<AiQuizItem>(rated => rated.Topic == AiQuizTopic.Vegetation), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task WithoutACountry_AsksWhichCountry_FromARatedPicture()
     {
         Rated(AiQuizQuestionKind.Country, "Estonia", AiQuizDifficulty.Easy);
