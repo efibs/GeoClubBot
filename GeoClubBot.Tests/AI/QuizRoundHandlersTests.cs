@@ -83,6 +83,23 @@ public sealed class QuizRoundHandlersTests
     }
 
     [Fact]
+    public async Task Guess_ContinuesTheMembersRun_AndPaysTheMilestoneBonus()
+    {
+        var round = Stored(QuizRounds.Round(difficulty: AiQuizDifficulty.Hard));
+        _rounds.ReadStreaksAsync(Arg.Is<IReadOnlyCollection<ulong>>(ids => ids.Contains(7UL)), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyDictionary<ulong, QuizStreak>>(new Dictionary<ulong, QuizStreak> { [7] = new(4, 4) }));
+
+        var result = await Guess().Handle(new GuessQuizCommand(round.Id, 7, round.CorrectIndex), CancellationToken.None);
+
+        result.Value.Guess.Streak.Should().Be(5);
+        result.Value.Guess.BonusPoints.Should().Be(15);
+        result.Value.Guess.Points.Should().Be(45);
+        result.Value.StreakBefore.Should().Be(4);
+        result.Value.BestStreak.Should().Be(5);
+        result.Value.NextMilestone.Should().Be(10);
+    }
+
+    [Fact]
     public async Task Guess_RecordsTheGuess_AndAddsItToTheMembersScores()
     {
         var round = Stored(QuizRounds.Round(difficulty: AiQuizDifficulty.Hard));

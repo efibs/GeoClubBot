@@ -17,7 +17,7 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211201656_AddQuizSpeedPoints";
+    public override string LastMigrationId => "20261211202126_AddQuizAnswerStreaks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -301,6 +301,9 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("AnsweredAtUtc")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<int>("BonusPoints")
+                    .HasColumnType("integer");
+
                 b.Property<bool>("Correct")
                     .HasColumnType("boolean");
 
@@ -310,9 +313,14 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Points")
                     .HasColumnType("integer");
 
+                b.Property<int>("Streak")
+                    .HasColumnType("integer");
+
                 b.HasKey("RoundId", "UserId");
 
                 b.HasIndex("AnsweredAtUtc", "UserId");
+
+                b.HasIndex("UserId", "AnsweredAtUtc");
 
                 b.ToTable("AiQuizGuesses");
             });

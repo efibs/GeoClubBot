@@ -147,7 +147,9 @@ public class AiQuizRound : BaseEntity
     /// it lost when wrong (#588). Null when they have
     /// guessed already, the answer is out, or the option is none of the four.
     /// </summary>
-    public AiQuizGuess? Guess(ulong userId, int optionIndex, DateTimeOffset nowUtc)
+    /// <param name="streakBefore">The member's right answers in a row before this one (#587).</param>
+    /// <param name="streaks">The bonus for reaching a run of right answers; null pays none.</param>
+    public AiQuizGuess? Guess(ulong userId, int optionIndex, DateTimeOffset nowUtc, int streakBefore = 0, AiQuizStreakBonus? streaks = null)
     {
         if (IsRevealed || optionIndex < 0 || optionIndex >= Options.Count || GuessOf(userId) is not null)
         {
@@ -158,7 +160,9 @@ public class AiQuizRound : BaseEntity
         var points = correct && Speed is { } speed
             ? speed.PointsFor(AiQuizScoring.ValueOf(Difficulty), nowUtc - AskedAtUtc, RevealAtUtc - AskedAtUtc)
             : AiQuizScoring.PointsFor(Difficulty, correct);
-        var guess = AiQuizGuess.Create(Id, userId, optionIndex, correct, points, nowUtc);
+        var streak = correct ? Math.Max(0, streakBefore) + 1 : 0;
+        var bonus = correct && streaks is not null ? streaks.BonusFor(points, streak) : 0;
+        var guess = AiQuizGuess.Create(Id, userId, optionIndex, correct, points + bonus, nowUtc, streak, bonus);
         Guesses.Add(guess);
         return guess;
     }
@@ -191,12 +195,29 @@ public class AiQuizGuess
 
     public bool Correct { get; private set; }
 
-    /// <summary>What the guess scored: the question's value when right, minus a third of it when wrong (#588).</summary>
+    /// <summary>
+    /// What the guess scored: the question's value when right (less for a slow answer, #578, plus any
+    /// streak bonus), minus a third of it when wrong (#588).
+    /// </summary>
     public int Points { get; private set; }
 
     public DateTimeOffset AnsweredAtUtc { get; private set; }
 
-    internal static AiQuizGuess Create(Guid roundId, ulong userId, int optionIndex, bool correct, int points, DateTimeOffset answeredAtUtc) =>
+    /// <summary>The member's right answers in a row with this one (#587); 0 for a wrong answer.</summary>
+    public int Streak { get; private set; }
+
+    /// <summary>Of <see cref="Points"/>, the bonus for reaching a streak milestone.</summary>
+    public int BonusPoints { get; private set; }
+
+    internal static AiQuizGuess Create(
+        Guid roundId,
+        ulong userId,
+        int optionIndex,
+        bool correct,
+        int points,
+        DateTimeOffset answeredAtUtc,
+        int streak,
+        int bonusPoints) =>
         new()
         {
             RoundId = roundId,
@@ -204,7 +225,9 @@ public class AiQuizGuess
             OptionIndex = optionIndex,
             Correct = correct,
             Points = points,
-            AnsweredAtUtc = answeredAtUtc
+            AnsweredAtUtc = answeredAtUtc,
+            Streak = streak,
+            BonusPoints = bonusPoints
         };
 
     private AiQuizGuess()
@@ -255,4 +278,23 @@ public sealed record AiQuizSpeedRule(TimeSpan FullFor, int LowestPercent)
         var lowest = Math.Clamp(LowestPercent, 0, 100) / 100.0;
         return (int)Math.Round(value * (1.0 - (share * (1.0 - lowest))), MidpointRounding.AwayFromZero);
     }
+}
+
+/// <summary>
+/// The bonus for right answers in a row (#587): the answer that makes a run reach one of
+/// <paramref name="Milestones"/> scores <paramref name="BonusPercent"/> more. A run passes each milestone
+/// once, so each pays once per run.
+/// </summary>
+public sealed record AiQuizStreakBonus(IReadOnlyList<int> Milestones, int BonusPercent)
+{
+    /// <param name="points">What the answer scored before the bonus.</param>
+    /// <param name="streak">The run with this answer.</param>
+    public int BonusFor(int points, int streak) =>
+        points > 0 && Milestones.Contains(streak)
+            ? (int)Math.Round(points * Math.Max(0, BonusPercent) / 100.0, MidpointRounding.AwayFromZero)
+            : 0;
+
+    /// <summary>The next milestone after a run of <paramref name="streak"/>; null when none is left.</summary>
+    public int? NextAfter(int streak) =>
+        Milestones.Where(milestone => milestone > streak).Order().Cast<int?>().FirstOrDefault();
 }

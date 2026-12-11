@@ -82,20 +82,27 @@ public static class AiQuizFormatter
         if (outcome.Guess.Correct)
         {
             var value = AiQuizScoring.ValueOf(round.Difficulty);
+            var scored = outcome.Guess.Points - outcome.Guess.BonusPoints;
             builder.Append("✅ Right: **").Append(Escape(round.CorrectOption)).Append("**! +")
-                .Append(Points(outcome.Guess.Points));
-            if (outcome.Guess.Points < value)
+                .Append(Points(scored));
+            if (scored < value)
             {
                 builder.Append(" of ").Append(value.ToString(CultureInfo.InvariantCulture));
             }
 
             builder.Append(": answered after ").Append(Duration(outcome.Guess.AnsweredAtUtc - round.AskedAtUtc)).AppendLine(".");
+            AppendStreak(builder, outcome);
         }
         else
         {
             builder.Append("❌ Not quite: you picked **").Append(Escape(round.Options[outcome.Guess.OptionIndex]))
                 .Append("**, it is **").Append(Escape(round.CorrectOption)).Append("**. ")
                 .Append(Points(outcome.Guess.Points)).AppendLine(".");
+            if (outcome.StreakBefore >= 2)
+            {
+                builder.Append("Your run of ").Append(outcome.StreakBefore.ToString(CultureInfo.InvariantCulture))
+                    .AppendLine(" right answers in a row ends here.");
+            }
         }
 
         AppendExplanation(builder, round);
@@ -144,15 +151,21 @@ public static class AiQuizFormatter
         builder.AppendLine(ScoringLegend);
         builder.AppendLine();
         builder.AppendLine("**All time**");
-        AppendBoard(builder, board.AllTime);
+        AppendBoard(builder, board.AllTime, board.Streaks);
         builder.AppendLine();
         builder.Append("**Last ").Append(board.RecentDays.ToString(CultureInfo.InvariantCulture)).AppendLine(" days**");
-        AppendBoard(builder, board.Recent);
+        AppendBoard(builder, board.Recent, board.Streaks);
         builder.AppendLine();
 
         builder.Append("You: ").Append(Standing(board.Player)).Append(" all time · ")
             .Append(Standing(board.PlayerRecent)).Append(" in the last ")
             .Append(board.RecentDays.ToString(CultureInfo.InvariantCulture)).Append(" days");
+        if (board.Streaks?.GetValueOrDefault(board.PlayerId) is { Best: > 0 } own)
+        {
+            builder.AppendLine().Append("🔥 Your streak: ").Append(own.Current.ToString(CultureInfo.InvariantCulture))
+                .Append(" right in a row · best ").Append(own.Best.ToString(CultureInfo.InvariantCulture));
+        }
+
         return builder.ToString();
     }
 
@@ -245,6 +258,27 @@ public static class AiQuizFormatter
         builder.Append("**").Append(Ask(round)).AppendLine("**");
     }
 
+    /// <summary>A right answer's run (#587): the bonus when it reached a milestone, else how far the next one is.</summary>
+    private static void AppendStreak(StringBuilder builder, QuizGuessOutcome outcome)
+    {
+        var streak = outcome.Guess.Streak;
+        if (outcome.Guess.BonusPoints > 0)
+        {
+            builder.Append("🔥 **").Append(streak.ToString(CultureInfo.InvariantCulture)).Append(" in a row!** +")
+                .Append(Points(outcome.Guess.BonusPoints)).AppendLine(" bonus.");
+        }
+        else if (streak >= 2)
+        {
+            builder.Append("🔥 ").Append(streak.ToString(CultureInfo.InvariantCulture)).Append(" in a row");
+            if (outcome.NextMilestone is { } next)
+            {
+                builder.Append(" · bonus at ").Append(next.ToString(CultureInfo.InvariantCulture));
+            }
+
+            builder.AppendLine(".");
+        }
+    }
+
     /// <summary>The fastest right answers (#578), so speed shows at the reveal.</summary>
     private static void AppendFastest(StringBuilder builder, AiQuizRound round)
     {
@@ -300,7 +334,7 @@ public static class AiQuizFormatter
         builder.Append(" · <").Append(round.SourceUrl).AppendLine(">");
     }
 
-    private static void AppendBoard(StringBuilder builder, IReadOnlyList<QuizScoreLine> lines)
+    private static void AppendBoard(StringBuilder builder, IReadOnlyList<QuizScoreLine> lines, IReadOnlyDictionary<ulong, QuizStreak>? streaks)
     {
         if (lines.Count == 0)
         {
@@ -320,7 +354,13 @@ public static class AiQuizFormatter
             var line = lines[index];
             var medal = rank switch { 1 => "🥇", 2 => "🥈", 3 => "🥉", _ => $"{rank.ToString(CultureInfo.InvariantCulture)}." };
             builder.Append(medal).Append(" <@").Append(line.UserId.ToString(CultureInfo.InvariantCulture)).Append("> · ")
-                .AppendLine(Record(line));
+                .Append(Record(line));
+            if (streaks?.GetValueOrDefault(line.UserId) is { Current: >= 2 } streak)
+            {
+                builder.Append(" · 🔥 ").Append(streak.Current.ToString(CultureInfo.InvariantCulture));
+            }
+
+            builder.AppendLine();
         }
     }
 

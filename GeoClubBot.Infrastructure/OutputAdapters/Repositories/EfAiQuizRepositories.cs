@@ -184,4 +184,30 @@ public class EfAiQuizRoundRepository(GeoClubBotDbContext dbContext) : IAiQuizRou
                 .ThenBy(line => line.UserId)
         ];
     }
+
+    public async Task<IReadOnlyDictionary<ulong, QuizStreak>> ReadStreaksAsync(
+        IReadOnlyCollection<ulong> userIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (userIds.Count == 0)
+        {
+            return new Dictionary<ulong, QuizStreak>();
+        }
+
+        var ids = userIds.Distinct().ToList();
+        var streaks = await dbContext.AiQuizGuesses
+            .AsNoTracking()
+            .Where(guess => ids.Contains(guess.UserId))
+            .GroupBy(guess => guess.UserId)
+            .Select(group => new
+            {
+                UserId = group.Key,
+                Current = group.OrderByDescending(guess => guess.AnsweredAtUtc).ThenByDescending(guess => guess.RoundId).Select(guess => guess.Streak).First(),
+                Best = group.Max(guess => guess.Streak)
+            })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return streaks.ToDictionary(streak => streak.UserId, streak => new QuizStreak(streak.Current, streak.Best));
+    }
 }

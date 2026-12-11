@@ -57,10 +57,13 @@ public class AiQuizConfiguration : IValidatableObject
     [Required]
     public AiQuizSpeedConfiguration Speed { get; set; } = new();
 
+    [Required]
+    public AiQuizStreakConfiguration Streaks { get; set; } = new();
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         // Data annotations stop at the section; the nested sections' own ranges are read here.
-        foreach (var (name, section) in new (string, object?)[] { (nameof(Rating), Rating), (nameof(Learning), Learning), (nameof(Speed), Speed) })
+        foreach (var (name, section) in new (string, object?)[] { (nameof(Rating), Rating), (nameof(Learning), Learning), (nameof(Speed), Speed), (nameof(Streaks), Streaks) })
         {
             var results = new List<ValidationResult>();
             if (section is not null && !Validator.TryValidateObject(section, new ValidationContext(section), results, validateAllProperties: true))
@@ -118,6 +121,26 @@ public class AiQuizSpeedConfiguration
     /// <summary>The share of its value (in percent) a right answer scores just before the reveal.</summary>
     [Range(0, 100)]
     public int LowestPercent { get; set; } = 50;
+}
+
+/// <summary>
+/// Answer streaks (#587): right answers in a row over the public questions, a wrong one ending the run.
+/// The answer that brings a run to one of <see cref="Milestones"/> scores <see cref="BonusPercent"/> more.
+/// </summary>
+public class AiQuizStreakConfiguration
+{
+    /// <summary>
+    /// Runs that earn the bonus; empty pays none (streaks are still shown). Null until configured: the
+    /// configuration binder adds a list's items to any it finds, so a default list here could never shrink.
+    /// </summary>
+    public List<int>? Milestones { get; set; }
+
+    /// <summary>The milestones in effect: the configured ones, else 5, 10 and 20.</summary>
+    public IReadOnlyList<int> EffectiveMilestones => Milestones ?? [5, 10, 20];
+
+    /// <summary>The bonus, as a share (in percent) of what the milestone answer scored.</summary>
+    [Range(0, 1_000)]
+    public int BonusPercent { get; set; } = 50;
 }
 
 /// <summary>
