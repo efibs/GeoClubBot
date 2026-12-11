@@ -515,6 +515,129 @@ public sealed class KnowledgeIngestionUseCaseIntegrationTests(PostgresFixture fi
     }
 
     [Fact]
+    public async Task Ingest_StopsASourcesPictures_WhenTheOpenCircuitRefusedToSendThem()
+    {
+        // Unlike a batch that failed on its own, a request the open circuit refused says every batch after
+        // it will be refused too, each claiming a request from the day's allowance all the same: about 210
+        // of the 264 counted on 2026-12-11 were never sent.
+        await ResetSourcesAsync();
+        await ResetTodaysBudgetAsync();
+
+        using var host = CreateHost(batchSize: 2);
+        var key = NewKey();
+        ArrangeCatalog(host, Descriptor(key));
+        await host.SendAsync(new SyncSourceCatalogsCommand());
+
+        var index = ArrangeExtraction(
+            host,
+            WhenEmbeddingImages(_ => NotSent()),
+            ImageChunks("a", "b", "c", "d", "e", "f"));
+
+        var result = await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
+
+        ImageCalls(host).Should().ContainSingle("the groups after the refused one are not tried");
+        (await ReadTodaysRequestCountAsync()).Should().Be(4,
+            "three for the text in batches of two, and one for the refused pictures rather than three");
+
+        result.Value.Ingested.Should().Be(1, "the text was written");
+        LastWrite(index).Should().OnlyContain(point => point.ImageVector == null);
+        (await ReadSourceAsync(key))!.ImagesDeferred.Should().BeTrue("the pictures are still owed");
+    }
+
+    [Fact]
+    public async Task Ingest_LeavesASourceOwedPicturesAsItWas_WhenTheProviderFailedOnEveryOne()
+    {
+        // 2026-12-11: a source owed only its pictures was recorded as indexed with none of them embedded,
+        // and its run reported "60 indexed, 0 failed" while the provider was down.
+        await ResetSourcesAsync();
+
+        using var host = CreateHost();
+        var key = NewKey();
+        ArrangeCatalog(host, Descriptor(key));
+        await host.SendAsync(new SyncSourceCatalogsCommand());
+
+        var index = ArrangeOwedPictures(host, ImageChunks("a", "b"));
+        await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
+        var before = await ReadSourceAsync(key);
+
+        var result = await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
+
+        result.Value.Ingested.Should().Be(0);
+        result.Value.Attempted.Should().Be(0);
+        result.Value.EmbeddingFailed.Should().Be(1);
+        await index.DidNotReceive().WriteImageVectorsAsync(
+            Arg.Any<IReadOnlyList<PictureVector>>(), Arg.Any<CancellationToken>());
+
+        var stored = await ReadSourceAsync(key);
+        stored!.ImagesDeferred.Should().BeTrue();
+        stored.LastAttemptedAtUtc.Should().Be(before!.LastAttemptedAtUtc,
+            "an untouched source keeps its place at the front of the queue");
+        stored.IsDueForIngest(DateTimeOffset.UtcNow, TimeSpan.FromDays(14)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Ingest_StopsTheRun_WhenSourcesOwedPicturesFailOnTheProviderInARow()
+    {
+        // Each of them used to reset the count of failures in a row, so the run went on through all 59
+        // guides owed pictures with the circuit open.
+        await ResetSourcesAsync();
+
+        using var host = CreateHost(maxEmbeddingFailures: 3);
+        var keys = Enumerable.Range(0, 5).Select(_ => NewKey()).ToArray();
+        ArrangeCatalog(host, [.. keys.Select(key => Descriptor(key))]);
+        await host.SendAsync(new SyncSourceCatalogsCommand());
+
+        ArrangeOwedPictures(host, ImageChunks("a"));
+        await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
+        host.Mock<IEmbedder>().ClearReceivedCalls();
+        await ResetTodaysBudgetAsync();
+
+        var result = await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
+
+        result.Value.EmbedderUnavailable.Should().BeTrue();
+        result.Value.EmbeddingFailed.Should().Be(3);
+        result.Value.Ingested.Should().Be(0);
+        ImageCalls(host).Should().HaveCount(3, "the run stops at the third source instead of trying the other two");
+        (await ReadTodaysRequestCountAsync()).Should().Be(3);
+
+        foreach (var key in keys)
+        {
+            (await ReadSourceAsync(key))!.ImagesDeferred.Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task Ingest_RecordsTheOwedPicturesItCouldEmbed_WhenTheProviderFailsPartWay()
+    {
+        // Progress, however small, is not the provider's failure: what was embedded is written and counted.
+        await ResetSourcesAsync();
+
+        using var host = CreateHost(batchSize: 1);
+        var key = NewKey();
+        ArrangeCatalog(host, Descriptor(key));
+        await host.SendAsync(new SyncSourceCatalogsCommand());
+
+        var index = ArrangeOwedPictures(
+            host,
+            ImageChunks("a", "b"),
+            images => images.Any(image => image.ImageUrl.EndsWith("/b.png", StringComparison.Ordinal))
+                ? Unavailable("timed out")
+                : EmbedEverything(images));
+        await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
+
+        var result = await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
+
+        result.Value.Ingested.Should().Be(1);
+        result.Value.EmbeddingFailed.Should().Be(0);
+        await index.Received(1).WriteImageVectorsAsync(
+            Arg.Is<IReadOnlyList<PictureVector>>(vectors => vectors.Count == 1), Arg.Any<CancellationToken>());
+
+        var stored = await ReadSourceAsync(key);
+        stored!.ImageCount.Should().Be(1);
+        stored.ImagesDeferred.Should().BeTrue("the other picture is still owed");
+    }
+
+    [Fact]
     public async Task Ingest_NarrowsARejectedBatchDownToTheImageAtFault()
     {
         // One dead picture used to cost every image batched with it, and on every run. Halving the batch
@@ -1819,6 +1942,53 @@ public sealed class KnowledgeIngestionUseCaseIntegrationTests(PostgresFixture fi
 
     private static Result<IReadOnlyList<ReadOnlyMemory<float>>> Unavailable(string message) =>
         Result<IReadOnlyList<ReadOnlyMemory<float>>>.Failure(Error.Unexpected(EmbeddingErrorCodes.Failed, message));
+
+    private static Result<IReadOnlyList<ReadOnlyMemory<float>>> NotSent() =>
+        Result<IReadOnlyList<ReadOnlyMemory<float>>>.Failure(Error.Unexpected(EmbeddingErrorCodes.NotSent,
+            "The request to openrouter.ai was not sent: The circuit is now open and is not allowing calls."));
+
+    /// <summary>
+    /// Scripts sources whose first run writes the text but none of the pictures, so the next run finds
+    /// them owed only their pictures, and answers that run's picture requests with
+    /// <paramref name="laterImages"/> — by default the open circuit refusing to send them.
+    /// </summary>
+    private static IKnowledgeIndex ArrangeOwedPictures(
+        MediatorTestHost host,
+        ExtractedChunk[] chunks,
+        Func<IReadOnlyList<ImageEmbeddingInput>, Result<IReadOnlyList<ReadOnlyMemory<float>>>>? laterImages = null)
+    {
+        var firstRun = true;
+        var index = ArrangeExtraction(
+            host,
+            WhenEmbeddingImages(images => firstRun
+                ? Unavailable("The embedding provider failed (HTTP 502)")
+                : (laterImages ?? (_ => NotSent()))(images)),
+            chunks);
+
+        // What the index would answer once the first run wrote the pictures without a vector.
+        index.ReadPicturesMissingVectorsAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                firstRun = false;
+                return Task.FromResult<IReadOnlyList<IndexedPicture>>(
+                [
+                    .. chunks.Where(chunk => chunk.ImageUrl is not null)
+                        .Select(chunk => new IndexedPicture(Guid.NewGuid(), chunk.ImageUrl!))
+                ]);
+            });
+
+        return index;
+    }
+
+    private async Task<int> ReadTodaysRequestCountAsync()
+    {
+        await using var db = fixture.CreateDbContext();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        return await db.AiDailyBudgets
+            .Where(day => day.DateUtc == today)
+            .Select(day => day.RequestCount)
+            .SingleOrDefaultAsync();
+    }
 
     private static Result<IReadOnlyList<ReadOnlyMemory<float>>> RateLimited() =>
         Result<IReadOnlyList<ReadOnlyMemory<float>>>.Failure(

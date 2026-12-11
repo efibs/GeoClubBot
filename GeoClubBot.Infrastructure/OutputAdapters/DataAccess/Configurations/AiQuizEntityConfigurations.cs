@@ -40,6 +40,7 @@ public class AiQuizItemQuestionEntityConfiguration : IEntityTypeConfiguration<Ai
         // Stored as text so the value is readable in the database and survives an enum reordering.
         builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16);
         builder.Property(x => x.Difficulty).HasConversion<string>().HasMaxLength(16).IsRequired();
+        builder.Property(x => x.RatedDifficulty).HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(x => x.Answer).IsRequired().HasMaxLength(128);
         builder.Property(x => x.Decoys).IsRequired();
 

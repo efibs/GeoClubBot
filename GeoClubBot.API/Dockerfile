@@ -26,6 +26,10 @@ RUN npm run build
 
 FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:65f3c7c6a25a239ab3e6719f2896147e7b68242ff2d8818dd70498bde6ef8bea AS build
 ARG BUILD_CONFIGURATION=Release
+# The version the bot knows itself as (#573): the release tag (0.27.0) from the release workflow, dev-<sha> from
+# the dev image's. Release notes are drafted on the first start of a new stable version, and /help shows it.
+# Empty for a build without it: such a bot announces nothing.
+ARG BOT_VERSION=
 WORKDIR /src
 COPY ["GeoClubBot.API/GeoClubBot.API.csproj", "GeoClubBot.API/"]
 COPY ["Constants/Constants.csproj", "Constants/"]
@@ -40,11 +44,12 @@ COPY ["GeoClubBot.Application/GeoClubBot.Application.csproj", "GeoClubBot.Applic
 RUN dotnet restore "GeoClubBot.API/GeoClubBot.API.csproj"
 COPY . .
 WORKDIR "/src/GeoClubBot.API"
-RUN dotnet build "./GeoClubBot.API.csproj" -c $BUILD_CONFIGURATION -o /app/build
+RUN dotnet build "./GeoClubBot.API.csproj" -c $BUILD_CONFIGURATION -o /app/build "-p:BotVersion=$BOT_VERSION"
 
 FROM build AS publish
 ARG BUILD_CONFIGURATION=Release
-RUN dotnet publish "./GeoClubBot.API.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
+ARG BOT_VERSION=
+RUN dotnet publish "./GeoClubBot.API.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false "-p:BotVersion=$BOT_VERSION"
 # Bundle the built activity frontend so the API can serve it from wwwroot.
 COPY --from=frontend /activity/dist /app/publish/wwwroot
 

@@ -45,13 +45,67 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
             var items = new EfAiQuizItemRepository(dbContext);
 
             var drawn = await items.DrawAsync(
-                new QuizItemDraw(AiQuizQuestionKind.Country, [AiQuizDifficulty.Easy, AiQuizDifficulty.Medium], 1, [country], "plonkit"), 10);
+                new QuizItemDraw([AiQuizQuestionKind.Country], [AiQuizDifficulty.Easy, AiQuizDifficulty.Medium], 1, [country], "plonkit"), 10);
 
             drawn.Select(item => item.ChunkId).Should().Equal(neverAsked.ChunkId, asked.ChunkId);
             drawn[0].Questions.Should().ContainSingle().Which.Decoys.Should().Equal("Latvia", "Lithuania", "Finland");
 
-            var regionalDrawn = await items.DrawAsync(new QuizItemDraw(AiQuizQuestionKind.Region, [AiQuizDifficulty.Easy], 1, [country]), 10);
+            var regionalDrawn = await items.DrawAsync(new QuizItemDraw([AiQuizQuestionKind.Region], [AiQuizDifficulty.Easy], 1, [country]), 10);
             regionalDrawn.Select(item => item.ChunkId).Should().Equal(regional.ChunkId);
+
+            // With no country named, a country and a regional question are drawn together (#538).
+            var eitherDrawn = await items.DrawAsync(
+                new QuizItemDraw([AiQuizQuestionKind.Country, AiQuizQuestionKind.Region], [AiQuizDifficulty.Easy], 1, [country]), 10);
+            eitherDrawn.Select(item => item.ChunkId).Should().BeEquivalentTo([regional.ChunkId, asked.ChunkId, plonkIt.ChunkId]);
+        }
+    }
+
+    [Fact]
+    public async Task Learning_TalliesGuessesByKind_AndTheDrawFollowsTheLearnedDifficulty()
+    {
+        var country = $"country-{Guid.NewGuid():N}";
+        var monaco = Item(country, AiQuizQuestionKind.Country, AiQuizDifficulty.Hard);
+        var now = DateTimeOffset.UtcNow;
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            await new EfAiQuizItemRepository(dbContext).ReplaceAsync(monaco);
+            var rounds = new EfAiQuizRoundRepository(dbContext);
+            var first = RoundOf(monaco.ChunkId);
+            var second = RoundOf(monaco.ChunkId);
+            rounds.Add(first);
+            rounds.Add(second);
+            for (var member = 1UL; member <= 3; member++)
+            {
+                first.Guess(member, first.CorrectIndex, now);
+            }
+
+            second.Guess(4, second.CorrectIndex, now);
+            second.Guess(5, (second.CorrectIndex + 1) % AiQuizRound.OptionCount, now);
+            await dbContext.SaveChangesAsync();
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var tallies = await new EfAiQuizRoundRepository(dbContext).ReadTalliesAsync(monaco.ChunkId);
+            tallies.Should().Equal(new Dictionary<AiQuizQuestionKind, QuizTally> { [AiQuizQuestionKind.Country] = new(5, 4) });
+
+            var items = new EfAiQuizItemRepository(dbContext);
+            var question = await items.ReadQuestionAsync(monaco.ChunkId, AiQuizQuestionKind.Country);
+            question!.Learn(5, 4, new AiQuizDifficultyLearning(5, 70, 40));
+            await dbContext.SaveChangesAsync();
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var items = new EfAiQuizItemRepository(dbContext);
+            (await items.DrawAsync(new QuizItemDraw([AiQuizQuestionKind.Country], [AiQuizDifficulty.Hard], 1, [country]), 10)).Should().BeEmpty();
+
+            var easy = await items.DrawAsync(new QuizItemDraw([AiQuizQuestionKind.Country], [AiQuizDifficulty.Easy], 1, [country]), 10);
+            var question = easy.Should().ContainSingle().Which.Questions.Should().ContainSingle().Which;
+            question.Difficulty.Should().Be(AiQuizDifficulty.Easy);
+            question.RatedDifficulty.Should().Be(AiQuizDifficulty.Hard);
+            (question.Guesses, question.RightGuesses).Should().Be((5, 4));
         }
     }
 

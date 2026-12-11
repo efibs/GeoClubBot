@@ -382,10 +382,13 @@ dotnet run --project Tools/GeoClubBot.RetrievalProbe -- quiz --allow-chat --coun
 ```
 
 For each picture it prints where it is saved (`quiz-pictures/`, numbered in report order), what the
-guide says of it, the questions the model judged fair (Country, Region, Clue) with their difficulty,
-right answer and wrong answers, or that it made none, and the raw reply. Look for a giveaway the model
-let through, a fair picture it refused, and wrong answers that are implausible or that the picture rules
-out. The summary counts outcomes and questions by kind and difficulty. Pictures are read from their
+guide says of it, whether the model saw a map, the writing it copied off the picture and the lesson it
+named (#538), what the bot withheld and why ("its writing names Oslo", "the guide's clue is regional"),
+the questions kept (Country, Region, Clue) with their difficulty, right answer and wrong answers, or that
+it made none, and the raw reply. Look for a giveaway the model let through (writing it did not copy is
+the one the bot cannot catch), a fair picture it refused, and wrong answers that are implausible or that
+the picture rules out. The towns and regions the writing is checked against are downloaded once next to
+the probe, as for `plant`. The summary counts outcomes and questions by kind and difficulty. Pictures are read from their
 relayed links; when the index's links name an old host, `--set AI:ImageRelay:PublicBaseUrl=…` moves them.
 After a prompt change, raise `AI:Quiz:Rating:Version` so the bot rates every picture again. Pictures
 are drawn a random country at a time, as the bot draws them. While production is re-indexing into a new

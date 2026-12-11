@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Entities;
+using Infrastructure.OutputAdapters.AI.Regions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using UseCases.OutputPorts.AI;
@@ -69,8 +70,22 @@ public static class QuizCommand
         var chat = new LastReplyChatModelClient(stack.Judge);
         var items = new InMemoryQuizItems();
         var budget = new InMemoryBudgetRepository();
-        var rater = new QuizPictureRater(chat, stack.Catalog, images, budget, items, Options.Create(settings.Ai), Options.Create(settings.Quiz),
-            TimeProvider.System, NullLogger<QuizPictureRater>.Instance);
+
+        // The towns and regions the pictures' writing is checked against (#538), downloaded once next to the probe.
+        using var reads = new HttpClient(new ReadOnlyHttpHandler(new HttpClientHandler())) { Timeout = TimeSpan.FromMinutes(5) };
+        reads.DefaultRequestHeaders.UserAgent.ParseAdd("GeoClubBot/1.0 (+https://github.com/efibs/geo-club-bot)");
+        var tools = Options.Create(settings.Tools);
+        var boundaries = new NaturalEarthRegionBoundaries(new OneClient(reads), tools, NullLogger<NaturalEarthRegionBoundaries>.Instance);
+        var places = new KnownPlaceDirectory(new GeoNamesPlaceDirectory(new OneClient(reads), boundaries, tools, NullLogger<GeoNamesPlaceDirectory>.Instance));
+        Console.Error.WriteLine("Reading the towns and regions (downloaded once next to the probe)…");
+        var placeIndex = await places.ReadAsync(ct).ConfigureAwait(false);
+        if (placeIndex.IsEmpty)
+        {
+            Console.Error.WriteLine("  The towns and regions could not be read: pictures with writing will come back unusable.");
+        }
+
+        var rater = new QuizPictureRater(chat, stack.Catalog, images, budget, items, new NoQuizRounds(), places, Options.Create(settings.Ai),
+            Options.Create(settings.Quiz), TimeProvider.System, NullLogger<QuizPictureRater>.Instance);
 
         // As the nightly run draws: a random country at a time, so one large guide does not fill the report.
         var pictures = await new QuizPictureDraw(context.Index, items, directory, rater)
@@ -117,11 +132,24 @@ public static class QuizCommand
             }
 
             report.Line();
+            if (chat.LastReply is { } reply && QuizPictureRater.CountryCodeOf(picture) is { } pictureCode)
+            {
+                // Read again as the rater read it, for what it does not keep: the map, the writing, the lesson.
+                var read = QuizRatingPrompt.Parse(reply, pictureCode, placeIndex);
+                report.Line($"- Map: {(read.IsMap ? "yes" : "no")} · lesson: {read.Lesson?.ToString() ?? "not said"} · writing: {read.PictureText ?? "none"}");
+                if (read.Withheld.Count > 0)
+                {
+                    report.Line($"- Withheld: {string.Join("; ", read.Withheld)}");
+                }
+
+                report.Line();
+            }
+
             if (outcome.Item is { } item)
             {
                 if (item.Questions.Count == 0)
                 {
-                    report.Line("**No question**: the model judged every kind unfair.");
+                    report.Line("**No question**: the model judged every kind unfair, or the bot withheld them.");
                 }
                 else
                 {
@@ -219,8 +247,34 @@ public static class QuizCommand
 
         public Task RemoveAsync(IReadOnlyCollection<Guid> chunkIds, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
+        public Task<AiQuizItemQuestion?> ReadQuestionAsync(Guid chunkId, AiQuizQuestionKind kind, CancellationToken cancellationToken = default) =>
+            Task.FromResult<AiQuizItemQuestion?>(null);
+
         public Task<(int Rated, int WithQuestions)> CountAsync(int version, CancellationToken cancellationToken = default) =>
             Task.FromResult((Stored.Count, Stored.Count(item => item.Questions.Count > 0)));
+    }
+
+    /// <summary>No round was ever played here: every rating starts with the model's own difficulty.</summary>
+    private sealed class NoQuizRounds : IAiQuizRoundRepository
+    {
+        public void Add(AiQuizRound round) => throw new InvalidOperationException("The probe plays no round.");
+
+        public Task<AiQuizRound?> ReadAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult<AiQuizRound?>(null);
+
+        public Task<IReadOnlyList<AiQuizRound>> ReadDueAsync(DateTimeOffset nowUtc, int max, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AiQuizRound>>([]);
+
+        public Task<IReadOnlyDictionary<AiQuizQuestionKind, QuizTally>> ReadTalliesAsync(Guid chunkId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<AiQuizQuestionKind, QuizTally>>(new Dictionary<AiQuizQuestionKind, QuizTally>());
+
+        public Task<IReadOnlyList<QuizScoreLine>> ReadScoresAsync(DateTimeOffset? sinceUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<QuizScoreLine>>([]);
+    }
+
+    /// <summary>The one read-only client every download goes through; GETs only.</summary>
+    private sealed class OneClient(HttpClient client) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => client;
     }
 
     /// <summary>

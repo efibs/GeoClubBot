@@ -125,7 +125,7 @@ worth knowing:
 | `AI:Ingestion:DocumentPicturePixels` | 1600 | Longest side a Google document's pictures are downloaded at. Lower it to save disk (about 270 kB a picture at 1600) |
 | `AI:Ingestion:UnavailableRecheckDays` | 30 | How long a deleted or no-longer-shared source waits before it is checked again. The second check in a row that still finds it deleted removes its chunks |
 | `AI:Ingestion:MaxFailingRetriesPerRun` | 5 | How many sources whose last attempt failed one run retries. They are taken last, fewest failures first |
-| `AI:Ingestion:MaxConsecutiveEmbeddingFailures` | 3 | Sources in a row whose text the embedding provider failed to embed on its side (unreachable, overloaded, timed out, open circuit) before the run stops. Such sources are left as they were, never marked failed |
+| `AI:Ingestion:MaxConsecutiveEmbeddingFailures` | 3 | Sources in a row of which the embedding provider failed to embed anything on its side (unreachable, overloaded, timed out, open circuit) before the run stops: their text, or every picture still owed by a source whose text is unchanged. Such sources are left as they were, never marked failed |
 | `AI:Ingestion:RemovedSourceGraceDays` | 30 | Days a source can go unlisted by every catalogue before its chunks leave the index; 0 keeps them |
 | `AI:CaptionSchedule` | `0 30 4 * * ?` | When a free vision model describes indexed pictures that have no words of their own. Before `IngestionSchedule`, so its share of the allowance is claimed first |
 | `AI:Captions:Enabled` | true | Turn describing off without touching what is stored |
@@ -196,11 +196,14 @@ worth knowing:
 | `AI:Quiz:Rating:Enabled` | true | The nightly rating run (`AI:QuizRatingSchedule`, 04:45 UTC) |
 | `AI:Quiz:Rating:MaxDailyBudgetPercent` | 20 | Ceiling on the day's shared counter while rating |
 | `AI:Quiz:Rating:MaxPicturesPerRun` | 60 | Pictures rated per run |
-| `AI:Quiz:Rating:Version` | 1 | Raise after a prompt change: every picture is rated again |
+| `AI:Quiz:Rating:Version` | 2 | Raise after a prompt change: every picture is rated again (2: maps, writing and lesson, #538) |
 | `AI:Quiz:Rating:TimeoutSeconds` | 90 | How long one picture may take the model |
 | `AI:Quiz:Rating:Reasoning` | `low` | How much a reasoning model thinks first: `off`, `low`, `medium`, `high`, `default` |
 | `AI:Quiz:Rating:MaxReplyTokens` | 8000 | Reply budget, thinking included |
 | `AI:Quiz:Rating:MaxConsecutiveFailures` | 3 | Unusable or failed replies in a row before a run stops |
+| `AI:Quiz:Learning:MinGuesses` | 5 | Guesses before a question's difficulty follows the members' share right; 0 keeps the model's |
+| `AI:Quiz:Learning:EasyAtPercent` | 70 | At least this share right makes a question easy |
+| `AI:Quiz:Learning:MediumAtPercent` | 40 | At least this share right makes it medium; less is hard |
 | `AI:AllowedChannelIds` | `[]` (all) | Restrict which channels the bot answers in |
 | `AI:Retrieval:ExcerptLimit` | 10 | Guide excerpts offered per question |
 | `AI:Retrieval:MaxCarriedExcerpts` | 6 | Excerpts a follow-up carries over from the answer it replies to; 0 carries none |
@@ -1051,9 +1054,12 @@ validation). The schedule key must be present even while the feature is off, as 
 
 A way to practise with the pictures the club has chosen to index, as a game (#491).
 `/ai quiz [country] [difficulty] [lesser-known]` posts one guide picture with **four answers** as
-buttons. Without a country it asks *"Which country is this?"*. With one, asking which country would be no
-question, so it asks *"Where in X was this picture taken?"* for a regional clue, and otherwise *"What in
-this picture is typical of X?"*. `difficulty` is easy, medium or hard; left out, easy and medium are drawn.
+buttons. Without a country it asks what the picture's clue tells (#538): *"Which country is this?"* of a
+picture whose guide tells the country, *"Where in Japan was this picture taken?"* of one whose guide
+places it in part of the country (both kinds are drawn together, so each comes up as often as there are
+pictures of it). With a country, asking which country would be no question, so it asks *"Where in X was
+this picture taken?"* for a regional clue, and otherwise *"What in this picture is typical of X?"*.
+`difficulty` is easy, medium or hard; left out, easy and medium are drawn.
 
 **Rating.** The first quiz drew any captioned picture. It showed a guide's header card (flag, outline,
 `.lv`), maps with the town names printed on them, and a car with nothing else in sight. Now a free vision
@@ -1062,7 +1068,23 @@ is shown the picture and the guide's words (which the player never sees) and wri
 question, *no* or a difficulty plus the right answer and three plausible wrong ones. "Country shown" and
 "Region shown" lines come first and veto those questions. Wrong countries must resolve to three other real
 countries (`IsoCountries`), and every answer must be distinct and short enough for a button. A picture
-that makes no question is stored too, so it is never paid for twice. Ratings live in Postgres
+that makes no question is stored too, so it is never paid for twice.
+
+The model's own "shown" lines were not enough (#538): a map of Oslo, labelled with the town, and a lamp
+arm captioned *"These are basically not seen in Southern Lima"* were both asked as *"Which country is
+this?"*, and a guy-wire the guide places in far northern Honshu was asked as *"Which country?"*, which
+tests nothing the guide says. So the reply now also says whether the picture is a **map** (never asked),
+copies out every word **written** on it, and names the **lesson** of the guide's words: *country*,
+*region* or *neither*. The bot checks the writing itself (`QuizPictureText`, pure): a country named
+anywhere (`IsoCountries.Gazetteer`), the country's internet domain, a town or region of the picture's own
+country, or a city of a million people anywhere (GeoNames and Natural Earth through `KnownPlaceDirectory`,
+the lists the plant identification reads, warmed at start-up while the quiz is on) withholds every
+question. Towns abroad are left alone: "Most" is a Czech town and "Orange" a French one. Writing that spells
+out a regional answer or half a clue's words withholds that question. The lesson decides the rest:
+*country* allows the country and clue questions, *region* the regional and clue ones, *neither* none (a
+reply without a lesson prefers the region). A picture with writing is left for a later run, unrated, while
+the town lists cannot be read. Each withheld question is logged with its reason, and the probe's `quiz`
+report shows the map flag, the writing, the lesson and what was withheld. Ratings live in Postgres
 (`AiQuizItems`/`AiQuizItemQuestions`), keyed by chunk id with a hash of the picture and its words: a guide
 re-indexed with other words is rated again, and `AI:Quiz:Rating:Version` re-rates everything.
 `AiQuizRatingJob` (`AI:QuizRatingSchedule`, after the caption job) rates pictures within its own share,
@@ -1089,6 +1111,15 @@ someone with Administrator or Manage Messages presses *Reveal*, or after `Reveal
 (`AiQuizRevealJob` every minute → `IAiQuizMessages`, so a restart catches up). Then the right button
 turns green and the rest are disabled. Rated pictures never asked come first, then those asked longest
 ago. With `lesser-known`, PlonkIt's pictures and the clues PlonkIt has a tip like are left out.
+
+**Learned difficulty.** The model's difficulty is a first guess: it rated the Monaco harbour hard (#538).
+Each question keeps the model's rating (`RatedDifficulty`) beside the one it is asked at (`Difficulty`).
+Once `AI:Quiz:Learning:MinGuesses` (5) members have guessed a picture's question of a kind, over every time
+it was asked, the share right decides: at least `EasyAtPercent` (70) is easy, at least `MediumAtPercent`
+(40) medium, less hard (`AiQuizDifficultyLearning`, Domain). It is judged again on every guess, counted from
+the stored guesses (`IAiQuizRoundRepository.ReadTalliesAsync`) rather than kept as a counter, so two
+guesses at once lose nothing for good, and a re-rated picture starts with what members made of it. The
+draw filters on the learned difficulty. A round keeps the points it was posted with.
 
 **Scores.** A right answer scores its difficulty: easy 1, medium 2, hard 3; a wrong one 0.
 `/ai quiz-scores` shows the best members over all time and over the last `LeaderboardRecentDays`, ties
@@ -1685,6 +1716,7 @@ The rest are embedded in groups, and a group's failure is judged by its cause:
 | The provider rejected the group without naming anything | Halves it until the image at fault is found; indexes the rest, and that image without its picture |
 | More than three images rejected in one source | Stops narrowing — that reads as the provider refusing images in general — and indexes the rest without their pictures until the source is next due by its schedule (a refusal recurs, so coming back at once only repeated it every run) |
 | The provider failed, timed out, or the allowance ran out | Keeps what succeeded and comes back for the rest next run |
+| The open circuit refused to send the group (`ai.embedding_not_sent`) | The same, and tries none of the source's remaining groups: each would be refused unsent too, while still claiming a request from the day's share |
 | Still rate-limited after waiting | Keeps what succeeded, comes back for the rest, and ends the run |
 
 A source's **text** that cannot be embedded writes nothing, and is judged the same way. A rejection
@@ -1703,7 +1735,11 @@ When its content is unchanged, only the owed pictures are embedded: the index is
 image chunks have no image vector (`ReadPicturesMissingVectorsAsync`), and the vectors are written onto
 those points (`WriteImageVectorsAsync`). The text is not embedded again, which for a guide of 467
 chunks saves fifteen requests. A picture refused for good earlier is among them and is refused again,
-at a request or two.
+at a request or two. When none of the owed pictures could be embedded for the provider's own reasons,
+the source is left as it was and counts towards `MaxConsecutiveEmbeddingFailures` like a source whose
+text failed. Recorded as indexed instead, it reset that count: on 2026-12-11, with Nvidia's content
+screening down for twelve minutes, the run walked all 59 guides owed pictures, reported them "indexed"
+with none embedded, and claimed about 210 requests the open circuit never sent.
 
 Sources indexed before this behaviour existed may have lost their images for good: a failed batch
 used to leave the source recorded as fully indexed, and unchanged content is never embedded again.

@@ -5,6 +5,12 @@ namespace UseCases.OutputPorts.Repositories;
 /// <summary>One member's quiz record over a period: points, right answers, answers.</summary>
 public sealed record QuizScoreLine(ulong UserId, int Points, int Right, int Answered);
 
+/// <summary>How members have done on a picture's question of one kind, over every time it was asked.</summary>
+public sealed record QuizTally(int Guesses, int Right)
+{
+    public static readonly QuizTally None = new(0, 0);
+}
+
 public interface IAiQuizRoundRepository
 {
     void Add(AiQuizRound round);
@@ -14,6 +20,9 @@ public interface IAiQuizRoundRepository
 
     /// <summary>Rounds whose answer is due to be shown and is not yet, with their guesses, tracked; oldest first.</summary>
     Task<IReadOnlyList<AiQuizRound>> ReadDueAsync(DateTimeOffset nowUtc, int max, CancellationToken cancellationToken = default);
+
+    /// <summary>Guesses at the picture's questions so far, saved ones only, by the kind of question asked.</summary>
+    Task<IReadOnlyDictionary<AiQuizQuestionKind, QuizTally>> ReadTalliesAsync(Guid chunkId, CancellationToken cancellationToken = default);
 
     /// <summary>Every member's record since <paramref name="sinceUtc"/> (all time when null), best first.</summary>
     Task<IReadOnlyList<QuizScoreLine>> ReadScoresAsync(DateTimeOffset? sinceUtc, CancellationToken cancellationToken = default);

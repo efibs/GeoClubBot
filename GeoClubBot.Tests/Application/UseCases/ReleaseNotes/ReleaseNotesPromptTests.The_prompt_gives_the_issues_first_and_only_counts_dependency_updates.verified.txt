@@ -1,0 +1,23 @@
+﻿Update: 0.26.1 → 0.26.2
+
+Commands on this server ("admins": only admins can run it):
+/activity excuse add (admins), /random country
+
+Features turned off on this server (leave their changes out):
+- Country challenges: Themed weekday challenges with a leaderboard.
+
+Dependency updates: 1 (count it only within the one line under BEHIND THE SCENES).
+
+Changes:
+
+### Change 1: Tell members why a command failed instead of only logging it
+Issue it closes: Bad validation error message
+Issue text:
+I tried to add an excuse longer than 5 years ago. It just said internal server error.
+Pull request description:
+## Problem
+`/activity excuse add` with a start date more than 5 years back failed with no useful message.
+
+### Change 2: Fix a typo in the manual
+Commit message:
+Spotted by a member.

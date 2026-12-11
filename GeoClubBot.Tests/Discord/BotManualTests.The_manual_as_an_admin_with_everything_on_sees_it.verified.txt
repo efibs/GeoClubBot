@@ -30,6 +30,8 @@ I help run the club: activity, reminders, stats, challenges and more. Pick a fea
 **📢 Club chat forwarding** — Send a Discord message on to the clubs' chats in GeoGuessr.
 **🔒 Private channels** — Each linked member's own channel, sorted into a category per club.
 -# `/private-channels-admin`
+**🆕 Release notes** — What's new in each version of the bot, drafted by the AI and approved by an admin.
+-# `/release-notes-admin`
 
 -- /help or /manual · only what you can use is shown
 
@@ -369,7 +371,7 @@ Handy for finding the guide itself, or checking whether I know anything about a 
 - `country` *(optional)* — Only pictures of one country, e.g. Vietnam: then it asks where in it, or what is typical
 - `difficulty` *(optional)* — How hard; easy or medium if left out
 - `lesser-known` *(optional, default off)* — Only clues PlonkIt does not have
-Easy, medium and hard questions score 1, 2 and 3 points. The answer shows after a while, or when whoever started it reveals it.
+Without a country it asks which country, or where in the country when the picture's clue is regional. Easy, medium and hard questions score 1, 2 and 3 points; once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it.
 
 **`/ai quiz-scores`** — The quiz leaderboard: points over all time and over the last days
 
@@ -437,3 +439,15 @@ Each linked member's own channel, sorted into a category per club.
 
 **`/private-channels-admin reconcile`** — Move every private channel into its club's category, recreate missing ones and fix permissions
 - `dry-run` *(optional, default on)* — Only report what would change
+
+# 🆕 Release notes
+What's new in each version of the bot, drafted by the AI and approved by an admin.
+-# 🛡️ For admins only.
+
+### How it works
+When a new version of the bot starts for the first time, I draft release notes for members from what changed since the last notes, and post the draft in the admins' channel. Nothing reaches members until an admin presses **Publish**. **Edit** changes the text, **Regenerate** has the AI write it again, **Discard** skips these notes for good.
+
+**`/release-notes-admin draft`** — Draft release notes now, for the running version or the versions you name
+- `from` *(optional)* — The release to count from, e.g. 0.26.0 (default: where the last notes ended)
+- `to` *(optional)* — The release to announce, e.g. 0.27.0 (default: the running version)
+Without versions, the notes cover everything since the last ones published or discarded, up to the running version, and replace a draft still waiting. Name `from` and `to` (release tags like `0.26.0`) to redo older notes. The draft is posted in the admins' channel for approval, as usual.

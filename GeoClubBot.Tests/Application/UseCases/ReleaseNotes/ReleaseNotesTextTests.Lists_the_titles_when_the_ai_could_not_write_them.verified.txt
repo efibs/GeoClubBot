@@ -1,0 +1,8 @@
+﻿Here's what changed in this update.
+
+### 🛠️ Changes
+- Tell members why a command failed instead of only logging it
+- Have a vision model check the clue of the day and explain it
+
+### 📦 Behind the scenes
+- Updated dependencies (2 updates).

@@ -67,7 +67,11 @@ public class AiQuizItem : BaseEntity
     }
 }
 
-/// <summary>One question a picture makes: the right answer, three wrong ones, and how hard it is.</summary>
+/// <summary>
+/// One question a picture makes: the right answer, three wrong ones, and how hard it is. The model's
+/// difficulty stands until enough members have guessed; then the share who got it right decides (#538),
+/// since a model rated the Monaco harbour hard.
+/// </summary>
 public class AiQuizItemQuestion
 {
     public Guid ChunkId { get; private set; }
@@ -78,7 +82,17 @@ public class AiQuizItemQuestion
 
     public List<string> Decoys { get; private set; } = [];
 
+    /// <summary>How hard it is as asked and scored: the members' verdict once there is one, else the model's.</summary>
     public AiQuizDifficulty Difficulty { get; private set; }
+
+    /// <summary>How hard the model judged it.</summary>
+    public AiQuizDifficulty RatedDifficulty { get; private set; }
+
+    /// <summary>Guesses at this picture's question of this kind, over every time it was asked.</summary>
+    public int Guesses { get; private set; }
+
+    /// <summary>Of <see cref="Guesses"/>, the right ones.</summary>
+    public int RightGuesses { get; private set; }
 
     public static AiQuizItemQuestion Create(AiQuizQuestionKind kind, string answer, IEnumerable<string> decoys, AiQuizDifficulty difficulty)
     {
@@ -90,8 +104,24 @@ public class AiQuizItemQuestion
             Kind = kind,
             Answer = answer,
             Decoys = [.. decoys],
-            Difficulty = difficulty
+            Difficulty = difficulty,
+            RatedDifficulty = difficulty
         };
+    }
+
+    /// <summary>Takes how members have done on the question so far, and judges its difficulty by it.</summary>
+    /// <param name="guesses">Every guess at it so far.</param>
+    /// <param name="right">Of those, the right ones.</param>
+    public void Learn(int guesses, int right, AiQuizDifficultyLearning learning)
+    {
+        ArgumentNullException.ThrowIfNull(learning);
+        ArgumentOutOfRangeException.ThrowIfNegative(guesses);
+        ArgumentOutOfRangeException.ThrowIfNegative(right);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(right, guesses);
+
+        Guesses = guesses;
+        RightGuesses = right;
+        Difficulty = learning.Judge(RatedDifficulty, guesses, right);
     }
 
     internal AiQuizItemQuestion For(Guid chunkId) =>
@@ -101,10 +131,36 @@ public class AiQuizItemQuestion
             Kind = Kind,
             Answer = Answer,
             Decoys = [.. Decoys],
-            Difficulty = Difficulty
+            Difficulty = Difficulty,
+            RatedDifficulty = RatedDifficulty,
+            Guesses = Guesses,
+            RightGuesses = RightGuesses
         };
 
     private AiQuizItemQuestion()
     {
+    }
+}
+
+/// <summary>
+/// How a quiz question's difficulty follows the members' guesses (#538): from <paramref name="MinGuesses"/>
+/// on, at least <paramref name="EasyAtPercent"/> right is easy, at least <paramref name="MediumAtPercent"/>
+/// medium, anything less hard. Before that the model's rating stands.
+/// </summary>
+/// <param name="MinGuesses">Guesses needed before the members' verdict counts; 0 never learns.</param>
+public sealed record AiQuizDifficultyLearning(int MinGuesses, int EasyAtPercent, int MediumAtPercent)
+{
+    public AiQuizDifficulty Judge(AiQuizDifficulty rated, int guesses, int right)
+    {
+        if (MinGuesses <= 0 || guesses < MinGuesses)
+        {
+            return rated;
+        }
+
+        // In whole numbers, so 70 % of 10 is exactly 7 right.
+        var percent = right * 100;
+        return percent >= EasyAtPercent * guesses ? AiQuizDifficulty.Easy
+            : percent >= MediumAtPercent * guesses ? AiQuizDifficulty.Medium
+            : AiQuizDifficulty.Hard;
     }
 }

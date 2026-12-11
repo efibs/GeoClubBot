@@ -14,6 +14,12 @@ public interface IBotManual
 
     /// <summary>Top-level command name → id in <paramref name="guild"/>; empty when they cannot be read.</summary>
     Task<IReadOnlyDictionary<string, ulong>> CommandIdsAsync(IGuild guild);
+
+    /// <summary>Every feature and command, whoever may run them and whether or not they are switched on.</summary>
+    IReadOnlyList<ManualFeature> AllFeatures();
+
+    /// <summary>Whether the setting behind <paramref name="toggle"/> is on.</summary>
+    bool IsOn(HelpToggle toggle);
 }
 
 /// <summary>
@@ -31,10 +37,13 @@ public sealed partial class BotManualService(
     IOptions<SelfRolesConfiguration> selfRoles,
     IOptions<MissionBoardNotificationsConfiguration> missionBoardNotifications,
     IOptions<RandomDrawsConfiguration> randomDraws,
+    IOptions<ReleaseNotesConfiguration> releaseNotes,
     ILogger<BotManualService> logger) : IBotManual
 {
     public IReadOnlyList<ManualFeature> FeaturesFor(IGuildUser member) =>
         Manual().For(IsOn, permission => member.GuildPermissions.Has(permission));
+
+    public IReadOnlyList<ManualFeature> AllFeatures() => Manual().Features;
 
     public async Task<IReadOnlyDictionary<string, ulong>> CommandIdsAsync(IGuild guild)
     {
@@ -73,6 +82,7 @@ public sealed partial class BotManualService(
         HelpToggle.SelfRoles => selfRoles.Value.Roles.Count > 0,
         HelpToggle.MissionBoardNotifications => missionBoardNotifications.Value.Enabled,
         HelpToggle.RandomDraws => randomDraws.Value.Enabled,
+        HelpToggle.ReleaseNotes => releaseNotes.Value.Enabled,
         _ => throw new ArgumentOutOfRangeException(nameof(toggle), toggle, null)
     };
 

@@ -1,0 +1,11 @@
+﻿Embed (#22C55E): Version 0.26.2 is out
+This update brings random draws for game nights!
+
+### ✨ New
+- </random country:500> draws a country, and </random teams:500> splits members into teams.
+- Try `/random` for more.
+
+### 🐛 Fixed
+- </help:1> no longer forgets the quiz; see https://github.com/efibs/geo-club-bot or </help:1>.
+
+-# [Technical details on GitHub](https://github.com/efibs/GeoClubBot/compare/0.26.1...0.26.2)
