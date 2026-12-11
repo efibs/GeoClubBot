@@ -130,7 +130,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
 
     [SlashCommand("quiz", "A guide picture with four answers to pick from; everyone guesses once and scores points")]
     [HelpShownWhen(HelpToggle.AiQuiz)]
-    [HelpDetail("Without a country it asks which country, or where in the country when the picture's clue is regional. A right answer to an easy, medium or hard question scores 10, 20 or 30 points, and a wrong one loses a third of that (3, 7 or 10), so guessing blindly does not pay. A right answer scores in full for the first 30 seconds, then less, down to half by the reveal. Right answers in a row build a streak, and the answer that makes it 5, 10 or 20 scores half again. Once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it.")]
+    [HelpDetail("Without a country it asks which country, or where in the country when the picture's clue is regional. A right answer to an easy, medium or hard question scores 10, 20 or 30 points, and a wrong one loses a third of that (3, 7 or 10), so guessing blindly does not pay. A right answer scores in full for the first 30 seconds, then less, down to half by the reveal. Right answers in a row build a streak, and the answer that makes it 5, 10 or 20 scores half again. Once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it. 🚩 *Report* flags a bad question: an admin's report retires it at once, otherwise two members' reports do.")]
     public Task QuizAsync(
         [Summary(description: "Only pictures of one country, e.g. Vietnam: then it asks where in it, or what is typical")] string? country = null,
         [Summary(description: "How hard; easy or medium if left out")]
@@ -200,9 +200,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
                 return;
             }
 
-            var isAdmin = Context.User is IGuildUser member
-                          && (member.GuildPermissions.Administrator || member.GuildPermissions.ManageMessages);
-            var result = await Mediator.Send(new RevealQuizRoundCommand(id, Context.User.Id, isAdmin), ct).ConfigureAwait(false);
+            var result = await Mediator.Send(new RevealQuizRoundCommand(id, Context.User.Id, IsQuizAdmin()), ct).ConfigureAwait(false);
             if (result.IsFailure)
             {
                 await FollowupFailureAsync(result.Error).ConfigureAwait(false);

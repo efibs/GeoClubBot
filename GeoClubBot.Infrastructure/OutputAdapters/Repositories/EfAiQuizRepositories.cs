@@ -15,6 +15,7 @@ public class EfAiQuizItemRepository(GeoClubBotDbContext dbContext) : IAiQuizItem
         var difficulties = draw.Difficulties.ToList();
         var questions = dbContext.AiQuizItemQuestions
             .Where(question => kinds.Contains(question.Kind) && difficulties.Contains(question.Difficulty))
+            .Where(question => !dbContext.AiQuizRetiredQuestions.Any(retired => retired.ChunkId == question.ChunkId && retired.Kind == question.Kind))
             .Select(question => question.ChunkId);
 
         var query = dbContext.AiQuizItems

@@ -3,6 +3,7 @@ using Entities;
 using FluentAssertions;
 using GeoClubBot.Discord.InputAdapters.Interactions.AI;
 using GeoClubBot.Tests.TestBuilders;
+using UseCases.OutputPorts.Discord;
 using UseCases.OutputPorts.Repositories;
 using UseCases.UseCases.AI.Quiz;
 using Xunit;
@@ -183,7 +184,7 @@ public sealed class AiQuizFormatterTests
         rows[0].Components.OfType<ButtonComponent>().Select(button => button.Label).Should().Equal("Latvia", "Estonia", "Lithuania", "Finland");
         rows[0].Components.OfType<ButtonComponent>().Should().OnlyContain(button => button.Style == ButtonStyle.Secondary && !button.IsDisabled,
             "the right answer must look like the others");
-        rows[1].Components.OfType<ButtonComponent>().Select(button => button.Label).Should().Equal("Reveal", "Another");
+        rows[1].Components.OfType<ButtonComponent>().Select(button => button.Label).Should().Equal("Reveal", "Another", "Report");
     }
 
     [Fact]
@@ -197,7 +198,7 @@ public sealed class AiQuizFormatterTests
         var answers = rows[0].Components.OfType<ButtonComponent>().ToList();
         answers.Should().OnlyContain(button => button.IsDisabled);
         answers[1].Style.Should().Be(ButtonStyle.Success);
-        rows[1].Components.OfType<ButtonComponent>().Select(button => button.Label).Should().Equal("Another");
+        rows[1].Components.OfType<ButtonComponent>().Select(button => button.Label).Should().Equal("Another", "Report");
     }
 
     [Fact]
@@ -227,6 +228,63 @@ public sealed class AiQuizFormatterTests
         text.Should().Contain("-# A right answer scores 10 points when easy, 20 when medium, 30 when hard; a wrong one loses a third of that.");
         text.Should().Contain("🥇 <@1> · −7 points (0 of 1 right)");
     }
+
+    [Fact]
+    public void ReportReasons_RoundTrip_ThroughTheirButtons()
+    {
+        var round = Guid.NewGuid();
+
+        var buttons = AiQuizFormatter.ReportReasons(round).Components.OfType<ActionRowComponent>().Single().Components.OfType<ButtonComponent>().ToList();
+
+        buttons.Select(button => button.Label).Should().Equal("Gives the answer away", "Wrong answer", "Too easy", "Unclear");
+        foreach (var button in buttons)
+        {
+            button.CustomId.Length.Should().BeLessThanOrEqualTo(100);
+            var parts = button.CustomId.Split(':');
+            parts[0].Should().Be(Constants.ComponentIds.AiQuizReportReasonButtonId);
+            AiQuizFormatter.ReadReportReason(parts[1], parts[2])!.Value.RoundId.Should().Be(round);
+        }
+
+        AiQuizFormatter.ReadReportReason(round.ToString("N"), "9").Should().BeNull();
+    }
+
+    [Fact]
+    public void RetireButtons_CarryTheQuestion_AndShowTheOppositeOfItsState()
+    {
+        var chunk = Guid.NewGuid();
+
+        var retire = AiQuizFormatter.RetireButtons(chunk, AiQuizQuestionKind.Region, retired: false).Components
+            .OfType<ActionRowComponent>().Single().Components.OfType<ButtonComponent>().Single();
+        var reinstate = AiQuizFormatter.RetireButtons(chunk, AiQuizQuestionKind.Region, retired: true).Components
+            .OfType<ActionRowComponent>().Single().Components.OfType<ButtonComponent>().Single();
+
+        retire.Label.Should().Be("Retire");
+        reinstate.Label.Should().Be("Reinstate");
+        var parts = retire.CustomId.Split(':');
+        AiQuizFormatter.ReadQuestionId(parts[1], parts[2]).Should().Be((chunk, AiQuizQuestionKind.Region));
+    }
+
+    [Fact]
+    public void ReportNotice_ShowsTheAdminsTheQuestionTheAnswerAndWhy()
+    {
+        var round = QuizRounds.Round();
+        var report = AiQuizReport.Create(round, 8, byAdmin: false, AiQuizReportReason.GivesAnswerAway, QuizRounds.AskedAt);
+
+        var text = AiQuizFormatter.ReportNotice(new QuizReportNotice(round, report, 2, Retired: true, 555));
+
+        text.Should().Be(
+            "🚩 **Quiz report** · Gives the answer away · by <@8>\n"
+            + "**Which country is this?** 🟡 Medium\n"
+            + "✅ Estonia · ❌ Latvia, Lithuania, Finland\n"
+            + "-# PlonkIt › Bollards · <https://www.plonkit.net/estonia#bollards>\n"
+            + "**Retired**: it won't be asked again. · 2 reports");
+    }
+
+    [Theory]
+    [InlineData(true, "🚩 Thanks: reported as *too easy*. The question is retired and won't be asked again.")]
+    [InlineData(false, "🚩 Thanks: reported as *too easy*. 1 of 2 reports needed to retire it; an admin will look at it.")]
+    public void ReportThanks_SaysWhatTheReportDid(bool retired, string expected) =>
+        AiQuizFormatter.ReportThanks(new QuizReportOutcome(QuizRounds.Round(), retired, 1, 2), AiQuizReportReason.TooEasy).Should().Be(expected);
 
     [Fact]
     public void AgainId_CarriesTheFilters_WithinDiscordsLimit()

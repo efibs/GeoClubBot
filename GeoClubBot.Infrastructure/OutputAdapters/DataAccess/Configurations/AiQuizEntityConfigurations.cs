@@ -118,3 +118,34 @@ public class AiQuizGuessEntityConfiguration : IEntityTypeConfiguration<AiQuizGue
         builder.HasIndex(x => new { x.UserId, x.AnsweredAtUtc });
     }
 }
+
+public class AiQuizReportEntityConfiguration : IEntityTypeConfiguration<AiQuizReport>
+{
+    public void Configure(EntityTypeBuilder<AiQuizReport> builder)
+    {
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16).IsRequired();
+        builder.Property(x => x.Reason).HasConversion<string>().HasMaxLength(32).IsRequired();
+        builder.Property(x => x.ReportedAtUtc).IsRequired();
+
+        builder.UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // A member reports a question once.
+        builder.HasIndex(x => new { x.ChunkId, x.Kind, x.UserId }).IsUnique();
+        builder.HasIndex(x => x.ReportedAtUtc);
+    }
+}
+
+public class AiQuizRetiredQuestionEntityConfiguration : IEntityTypeConfiguration<AiQuizRetiredQuestion>
+{
+    public void Configure(EntityTypeBuilder<AiQuizRetiredQuestion> builder)
+    {
+        builder.HasKey(x => new { x.ChunkId, x.Kind });
+        builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16).IsRequired();
+        builder.Property(x => x.Reason).HasConversion<string>().HasMaxLength(32);
+        builder.Property(x => x.RetiredAtUtc).IsRequired();
+
+        builder.UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
