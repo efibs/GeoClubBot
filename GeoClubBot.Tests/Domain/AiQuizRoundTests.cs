@@ -9,9 +9,9 @@ namespace GeoClubBot.Tests.Domain;
 public sealed class AiQuizRoundTests
 {
     [Theory]
-    [InlineData(AiQuizDifficulty.Easy, 1)]
-    [InlineData(AiQuizDifficulty.Medium, 2)]
-    [InlineData(AiQuizDifficulty.Hard, 3)]
+    [InlineData(AiQuizDifficulty.Easy, 10)]
+    [InlineData(AiQuizDifficulty.Medium, 20)]
+    [InlineData(AiQuizDifficulty.Hard, 30)]
     public void ARightGuess_ScoresTheDifficulty(AiQuizDifficulty difficulty, int points)
     {
         var round = QuizRounds.Round(difficulty: difficulty);
@@ -22,15 +22,30 @@ public sealed class AiQuizRoundTests
         guess.Points.Should().Be(points);
     }
 
-    [Fact]
-    public void AWrongGuess_ScoresNothing()
+    [Theory]
+    [InlineData(AiQuizDifficulty.Easy, -3)]
+    [InlineData(AiQuizDifficulty.Medium, -7)]
+    [InlineData(AiQuizDifficulty.Hard, -10)]
+    public void AWrongGuess_LosesAThirdOfTheValue(AiQuizDifficulty difficulty, int points)
     {
-        var round = QuizRounds.Round(difficulty: AiQuizDifficulty.Hard);
+        var round = QuizRounds.Round(difficulty: difficulty);
 
         var guess = round.Guess(7, 0, QuizRounds.AskedAt);
 
         guess!.Correct.Should().BeFalse();
-        guess.Points.Should().Be(0);
+        guess.Points.Should().Be(points);
+    }
+
+    [Theory]
+    [InlineData(AiQuizDifficulty.Easy)]
+    [InlineData(AiQuizDifficulty.Medium)]
+    [InlineData(AiQuizDifficulty.Hard)]
+    public void BlindGuessing_EarnsAboutNothing(AiQuizDifficulty difficulty)
+    {
+        // One right in four: the expected score of a blind guess, times four.
+        var fourGuesses = AiQuizScoring.PointsFor(difficulty, correct: true) + 3 * AiQuizScoring.PointsFor(difficulty, correct: false);
+
+        Math.Abs(fourGuesses).Should().BeLessThanOrEqualTo(1, "a third of the value is the break-even cost among four answers");
     }
 
     [Fact]

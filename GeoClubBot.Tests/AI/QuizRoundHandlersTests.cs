@@ -51,7 +51,7 @@ public sealed class QuizRoundHandlersTests
         question.RightGuesses.Should().Be(4);
         question.Difficulty.Should().Be(AiQuizDifficulty.Easy, "4 of 5 members got the Monaco-like question right: 80 % is easy");
         question.RatedDifficulty.Should().Be(AiQuizDifficulty.Hard);
-        result.Value.Guess.Points.Should().Be(3, "the round keeps the points it was posted with");
+        result.Value.Guess.Points.Should().Be(30, "the round keeps the points it was posted with");
     }
 
     [Fact]
@@ -91,9 +91,9 @@ public sealed class QuizRoundHandlersTests
 
         var result = await Guess().Handle(new GuessQuizCommand(round.Id, 7, round.CorrectIndex), CancellationToken.None);
 
-        result.Value.Guess.Points.Should().Be(3);
-        result.Value.AllTime.Should().Be(new QuizScoreLine(7, 8, 3, 5));
-        result.Value.Recent.Should().Be(new QuizScoreLine(7, 3, 1, 1));
+        result.Value.Guess.Points.Should().Be(30);
+        result.Value.AllTime.Should().Be(new QuizScoreLine(7, 35, 3, 5));
+        result.Value.Recent.Should().Be(new QuizScoreLine(7, 30, 1, 1));
         await _rounds.Received(1).ReadScoresAsync(_time.GetUtcNow().AddDays(-7), Arg.Any<CancellationToken>());
     }
 

@@ -130,13 +130,13 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
 
     [SlashCommand("quiz", "A guide picture with four answers to pick from; everyone guesses once and scores points")]
     [HelpShownWhen(HelpToggle.AiQuiz)]
-    [HelpDetail("Without a country it asks which country, or where in the country when the picture's clue is regional. Easy, medium and hard questions score 1, 2 and 3 points; once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it.")]
+    [HelpDetail("Without a country it asks which country, or where in the country when the picture's clue is regional. A right answer to an easy, medium or hard question scores 10, 20 or 30 points, and a wrong one loses a third of that (3, 7 or 10), so guessing blindly does not pay. Once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it.")]
     public Task QuizAsync(
         [Summary(description: "Only pictures of one country, e.g. Vietnam: then it asks where in it, or what is typical")] string? country = null,
         [Summary(description: "How hard; easy or medium if left out")]
-        [Choice("easy (1 point)", "easy")]
-        [Choice("medium (2 points)", "medium")]
-        [Choice("hard (3 points)", "hard")]
+        [Choice("easy (10 points)", "easy")]
+        [Choice("medium (20 points)", "medium")]
+        [Choice("hard (30 points)", "hard")]
         string? difficulty = null,
         [Summary(name: "lesser-known", description: "Only clues PlonkIt does not have")] bool lesserKnown = false) =>
         ExecuteAsync(ct => PostQuizAsync(country, lesserKnown, ParseDifficulty(difficulty), ct),

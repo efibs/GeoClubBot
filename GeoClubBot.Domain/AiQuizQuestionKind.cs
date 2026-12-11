@@ -13,7 +13,7 @@ public enum AiQuizQuestionKind
     Clue = 2
 }
 
-/// <summary>How hard a question is, which is also what a right answer scores.</summary>
+/// <summary>How hard a question is; a right answer scores ten times its number (#588).</summary>
 public enum AiQuizDifficulty
 {
     Easy = 1,

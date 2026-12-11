@@ -178,12 +178,12 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
             await dbContext.SaveChangesAsync();
 
             var allTime = await rounds.ReadScoresAsync(null);
-            allTime.Single(line => line.UserId == alice).Should().Be(new QuizScoreLine(alice, 3, 1, 1));
-            allTime.Single(line => line.UserId == bob).Should().Be(new QuizScoreLine(bob, 1, 1, 2));
-            allTime.Single(line => line.UserId == carol).Should().Be(new QuizScoreLine(carol, 3, 1, 1));
+            allTime.Single(line => line.UserId == alice).Should().Be(new QuizScoreLine(alice, 30, 1, 1));
+            allTime.Single(line => line.UserId == bob).Should().Be(new QuizScoreLine(bob, 0, 1, 2), "a wrong hard answer lost 10 of the easy one's 10");
+            allTime.Single(line => line.UserId == carol).Should().Be(new QuizScoreLine(carol, 30, 1, 1));
 
             var recent = await rounds.ReadScoresAsync(now.AddDays(-7));
-            recent.Single(line => line.UserId == bob).Should().Be(new QuizScoreLine(bob, 0, 0, 1));
+            recent.Single(line => line.UserId == bob).Should().Be(new QuizScoreLine(bob, -10, 0, 1));
 
             var due = await rounds.ReadDueAsync(QuizRounds.AskedAt.AddMinutes(11), 1000);
             due.Select(round => round.Id).Should().Contain(recentId);

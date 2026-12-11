@@ -1121,7 +1121,10 @@ the stored guesses (`IAiQuizRoundRepository.ReadTalliesAsync`) rather than kept 
 guesses at once lose nothing for good, and a re-rated picture starts with what members made of it. The
 draw filters on the learned difficulty. A round keeps the points it was posted with.
 
-**Scores.** A right answer scores its difficulty: easy 1, medium 2, hard 3; a wrong one 0.
+**Scores.** A right answer scores 10, 20 or 30 for easy, medium or hard; a wrong one loses a third of
+that, 3, 7 or 10 (`AiQuizScoring`, Domain, #588), so blind guessing among four breaks even instead of
+earning free points. Scores from before #588 (1/2/3, nothing lost) were multiplied by ten, keeping the
+leaderboard's order. A total can be negative.
 `/ai quiz-scores` shows the best members over all time and over the last `LeaderboardRecentDays`, ties
 sharing a rank, with the member's own standing. Buttons of messages from before #491 still work:
 *Another* draws a new question, and the old self-judged buttons say the old quiz kept no score.

@@ -22,6 +22,12 @@ public static class AiQuizFormatter
 
     private static readonly string[] Letters = ["🇦", "🇧", "🇨", "🇩"];
 
+    /// <summary>How answers score (#588), under the leaderboard.</summary>
+    private static readonly string ScoringLegend =
+        $"-# A right answer scores {Points(AiQuizScoring.ValueOf(AiQuizDifficulty.Easy))} when easy, "
+        + $"{AiQuizScoring.ValueOf(AiQuizDifficulty.Medium).ToString(CultureInfo.InvariantCulture)} when medium, "
+        + $"{AiQuizScoring.ValueOf(AiQuizDifficulty.Hard).ToString(CultureInfo.InvariantCulture)} when hard; a wrong one loses a third of that.";
+
     /// <summary>The question as posted, and as it stands while members guess.</summary>
     public static string Question(AiQuizRound round)
     {
@@ -70,7 +76,8 @@ public static class AiQuizFormatter
         else
         {
             builder.Append("❌ Not quite: you picked **").Append(Escape(round.Options[outcome.Guess.OptionIndex]))
-                .Append("**, it is **").Append(Escape(round.CorrectOption)).AppendLine("**.");
+                .Append("**, it is **").Append(Escape(round.CorrectOption)).Append("**. ")
+                .Append(Points(outcome.Guess.Points)).AppendLine(".");
         }
 
         AppendExplanation(builder, round);
@@ -116,7 +123,7 @@ public static class AiQuizFormatter
 
         var builder = new StringBuilder();
         builder.AppendLine("🏆 **Quiz leaderboard**");
-        builder.AppendLine("-# A right answer scores its difficulty: easy 1, medium 2, hard 3.");
+        builder.AppendLine(ScoringLegend);
         builder.AppendLine();
         builder.AppendLine("**All time**");
         AppendBoard(builder, board.AllTime);
@@ -215,7 +222,8 @@ public static class AiQuizFormatter
         }
 
         builder.Append(" · ").Append(DifficultyLabel(round.Difficulty))
-            .Append(" (").Append(Points((int)round.Difficulty)).AppendLine(")");
+            .Append(" (").Append(Points(AiQuizScoring.ValueOf(round.Difficulty))).Append(", wrong ")
+            .Append(Points(-AiQuizScoring.CostOf(round.Difficulty))).AppendLine(")");
         builder.Append("**").Append(Ask(round)).AppendLine("**");
     }
 
@@ -268,8 +276,11 @@ public static class AiQuizFormatter
     private static string Record(QuizScoreLine line) =>
         $"{Points(line.Points)} ({line.Right.ToString(CultureInfo.InvariantCulture)} of {line.Answered.ToString(CultureInfo.InvariantCulture)} right)";
 
+    /// <summary>Points with their sign when negative ("−7 points"), as a wrong answer scores.</summary>
     private static string Points(int points) =>
-        points == 1 ? "1 point" : $"{points.ToString(CultureInfo.InvariantCulture)} points";
+        Math.Abs(points) == 1
+            ? $"{(points < 0 ? "−" : string.Empty)}1 point"
+            : $"{(points < 0 ? "−" : string.Empty)}{Math.Abs(points).ToString(CultureInfo.InvariantCulture)} points";
 
     private static string Tally(AiQuizRound round) => round.Guesses.Count switch
     {

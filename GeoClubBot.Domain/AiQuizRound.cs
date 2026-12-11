@@ -129,7 +129,8 @@ public class AiQuizRound : BaseEntity
     public AiQuizGuess? GuessOf(ulong userId) => Guesses.FirstOrDefault(guess => guess.UserId == userId);
 
     /// <summary>
-    /// Records a member's one guess, scored by the question's difficulty when right. Null when they have
+    /// Records a member's one guess, scored by the question's difficulty: its value when right, a third of
+    /// it lost when wrong (#588). Null when they have
     /// guessed already, the answer is out, or the option is none of the four.
     /// </summary>
     public AiQuizGuess? Guess(ulong userId, int optionIndex, DateTimeOffset nowUtc)
@@ -140,7 +141,7 @@ public class AiQuizRound : BaseEntity
         }
 
         var correct = optionIndex == CorrectIndex;
-        var guess = AiQuizGuess.Create(Id, userId, optionIndex, correct, correct ? (int)Difficulty : 0, nowUtc);
+        var guess = AiQuizGuess.Create(Id, userId, optionIndex, correct, AiQuizScoring.PointsFor(Difficulty, correct), nowUtc);
         Guesses.Add(guess);
         return guess;
     }
@@ -173,7 +174,7 @@ public class AiQuizGuess
 
     public bool Correct { get; private set; }
 
-    /// <summary>The question's difficulty (1–3) when right, else 0.</summary>
+    /// <summary>What the guess scored: the question's value when right, minus a third of it when wrong (#588).</summary>
     public int Points { get; private set; }
 
     public DateTimeOffset AnsweredAtUtc { get; private set; }
@@ -192,4 +193,25 @@ public class AiQuizGuess
     private AiQuizGuess()
     {
     }
+}
+
+/// <summary>
+/// What a quiz answer scores (#588): 10, 20 or 30 for a right easy, medium or hard one, and a third of that
+/// lost for a wrong one (3, 7, 10), so guessing blindly among four no longer earns points on average.
+/// </summary>
+public static class AiQuizScoring
+{
+    /// <summary>Points per step of difficulty.</summary>
+    public const int PointsPerLevel = 10;
+
+    /// <summary>What a right answer to a question of this difficulty is worth.</summary>
+    public static int ValueOf(AiQuizDifficulty difficulty) => (int)difficulty * PointsPerLevel;
+
+    /// <summary>What a wrong answer loses: a third of the value, rounded to the nearest point.</summary>
+    public static int CostOf(AiQuizDifficulty difficulty) =>
+        (int)Math.Round(ValueOf(difficulty) / 3.0, MidpointRounding.AwayFromZero);
+
+    /// <summary>The points an answer scores, negative when wrong.</summary>
+    public static int PointsFor(AiQuizDifficulty difficulty, bool correct) =>
+        correct ? ValueOf(difficulty) : -CostOf(difficulty);
 }

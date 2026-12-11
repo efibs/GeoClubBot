@@ -406,7 +406,7 @@ explanation posted above the guide's quoted words; rejections recorded with `Rej
   country chosen draws "which country" and "where in X" together; a country chosen asks "where in X"
   (regional clue) else "what here is typical of X". Difficulty follows the share of right guesses once
   `AI:Quiz:Learning:MinGuesses` were made (`AiQuizDifficultyLearning`, counted from the stored guesses).
-  Everyone guesses once (`AiQuizRounds`, `AiQuizGuesses`, points = difficulty 1–3); the asker/admins
+  Everyone guesses once (`AiQuizRounds`, `AiQuizGuesses`, points 10/20/30 by difficulty, a wrong one −3/−7/−10, `AiQuizScoring`, #588); the asker/admins
   reveal, or `AiQuizRevealJob` after `RevealAfterMinutes`; `/ai quiz-scores` is the leaderboard (all time
   + rolling days).
   A question asking for something new (`LesserKnownQuestion`: "not on PlonkIt", "a clue I don't know
