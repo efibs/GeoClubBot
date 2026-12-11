@@ -86,6 +86,18 @@ public class AiQuizRound : BaseEntity
 
     public List<AiQuizGuess> Guesses { get; private set; } = [];
 
+    /// <summary>The series it belongs to (#576); null for a question asked on its own.</summary>
+    public Guid? SeriesId { get; private set; }
+
+    /// <summary>Its place in the series, from 1; 0 for a question asked on its own.</summary>
+    public int SeriesPosition { get; private set; }
+
+    /// <summary>The questions drawn for its series; 0 for a question asked on its own.</summary>
+    public int SeriesSize { get; private set; }
+
+    /// <summary>A series question drawn ahead and not yet posted: nobody can see or guess it.</summary>
+    public bool IsQueued { get; private set; }
+
     public bool IsRevealed => RevealedAtUtc is not null;
 
     public string CorrectOption => Options[CorrectIndex];
@@ -158,6 +170,38 @@ public class AiQuizRound : BaseEntity
 
     public void AttachMessage(ulong messageId) => MessageId = messageId;
 
+    /// <summary>
+    /// Makes the round a question of a series (#576), queued: nobody sees it until <see cref="Open"/> asks it.
+    /// </summary>
+    public void JoinSeries(Guid seriesId, int position, int size)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(position, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(size, position);
+        SeriesId = seriesId;
+        SeriesPosition = position;
+        SeriesSize = size;
+        IsQueued = true;
+    }
+
+    /// <summary>
+    /// Asks a series question now: it stays open for <paramref name="openFor"/>, and speed points (#578)
+    /// fall over that time. False when it is no queued question.
+    /// </summary>
+    public bool Open(DateTimeOffset nowUtc, TimeSpan openFor, AiQuizSpeedRule? speed)
+    {
+        if (!IsQueued)
+        {
+            return false;
+        }
+
+        IsQueued = false;
+        AskedAtUtc = nowUtc;
+        RevealAtUtc = nowUtc + openFor;
+        SpeedFullSeconds = speed is null ? null : (int)speed.FullFor.TotalSeconds;
+        SpeedLowestPercent = speed?.LowestPercent ?? 100;
+        return true;
+    }
+
     /// <summary>The member's guess, or null when they have not guessed.</summary>
     public AiQuizGuess? GuessOf(ulong userId) => Guesses.FirstOrDefault(guess => guess.UserId == userId);
 
@@ -170,7 +214,7 @@ public class AiQuizRound : BaseEntity
     /// <param name="streaks">The bonus for reaching a run of right answers; null pays none.</param>
     public AiQuizGuess? Guess(ulong userId, int optionIndex, DateTimeOffset nowUtc, int streakBefore = 0, AiQuizStreakBonus? streaks = null)
     {
-        if (IsRevealed || optionIndex < 0 || optionIndex >= Options.Count || GuessOf(userId) is not null)
+        if (IsRevealed || IsQueued || optionIndex < 0 || optionIndex >= Options.Count || GuessOf(userId) is not null)
         {
             return null;
         }
@@ -189,7 +233,7 @@ public class AiQuizRound : BaseEntity
     /// <summary>Shows the answer to everyone; false when it already was.</summary>
     public bool Reveal(DateTimeOffset nowUtc)
     {
-        if (IsRevealed)
+        if (IsRevealed || IsQueued)
         {
             return false;
         }

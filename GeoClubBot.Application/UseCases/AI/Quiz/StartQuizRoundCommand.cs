@@ -18,13 +18,15 @@ namespace UseCases.UseCases.AI.Quiz;
 /// <param name="Country">A country to draw from, as the member wrote it; null draws from every country.</param>
 /// <param name="LesserKnownOnly">Leave out PlonkIt's pictures and the clues PlonkIt has a tip like.</param>
 /// <param name="Difficulty">The difficulty asked for; null draws easy and medium questions.</param>
+/// <param name="ExcludedChunkIds">Pictures not to draw: a series' earlier questions (#576).</param>
 public sealed record StartQuizRoundCommand(
     ulong ChannelId,
     ulong UserId,
     string? Country = null,
     bool LesserKnownOnly = false,
     AiQuizDifficulty? Difficulty = null,
-    AiQuizTopic? Topic = null) : ICommand<Result<AiQuizRound>>;
+    AiQuizTopic? Topic = null,
+    IReadOnlySet<Guid>? ExcludedChunkIds = null) : ICommand<Result<AiQuizRound>>;
 
 public static class QuizErrorCodes
 {
@@ -36,6 +38,9 @@ public static class QuizErrorCodes
     public const string AlreadyRevealed = "ai.quiz_already_revealed";
     public const string NotYoursToReveal = "ai.quiz_not_yours_to_reveal";
     public const string AlreadyReported = "ai.quiz_already_reported";
+    public const string SeriesRunning = "ai.quiz_series_running";
+    public const string SeriesNotFound = "ai.quiz_series_not_found";
+    public const string NotYoursToStop = "ai.quiz_not_yours_to_stop";
 }
 
 /// <summary>
@@ -100,7 +105,8 @@ public sealed partial class StartQuizRoundHandler(
                 ? [[AiQuizQuestionKind.Country, AiQuizQuestionKind.Region]]
                 : [[AiQuizQuestionKind.Region], [AiQuizQuestionKind.Clue]],
             request.Difficulty is { } difficulty ? [difficulty] : [AiQuizDifficulty.Easy, AiQuizDifficulty.Medium],
-            request.Topic);
+            request.Topic,
+            request.ExcludedChunkIds ?? new HashSet<Guid>());
         var excluded = request.LesserKnownOnly ? MainGuideOverlap.MainGuide : null;
 
         var picked = await DrawRatedAsync(wanted, spellings, excluded, request.LesserKnownOnly, cancellationToken).ConfigureAwait(false)
@@ -132,7 +138,8 @@ public sealed partial class StartQuizRoundHandler(
         foreach (var kinds in wanted.KindGroups)
         {
             var drawn = await items.DrawAsync(
-                    new QuizItemDraw(kinds, wanted.Difficulties, rater.Version, spellings?.ToList(), excluded, wanted.Topic),
+                    new QuizItemDraw(kinds, wanted.Difficulties, rater.Version, spellings?.ToList(), excluded, wanted.Topic,
+                        wanted.ExcludedChunkIds.Count > 0 ? [.. wanted.ExcludedChunkIds] : null),
                     CandidatesPerDraw,
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -191,7 +198,9 @@ public sealed partial class StartQuizRoundHandler(
 
         // A few more than will be rated, each from another country, since a lesser-known quiz leaves some out.
         var candidates = (await pictureDraw.DrawUnratedAsync(attempts * 3, spellings, excluded, attempts * 6, cancellationToken).ConfigureAwait(false)).ToList();
-        candidates = await KeepLesserKnownAsync(candidates, lesserKnownOnly, cancellationToken).ConfigureAwait(false);
+        candidates = await KeepLesserKnownAsync(
+                [.. candidates.Where(candidate => !wanted.ExcludedChunkIds.Contains(candidate.Id))], lesserKnownOnly, cancellationToken)
+            .ConfigureAwait(false);
         if (candidates.Count == 0)
         {
             return null;
@@ -315,14 +324,15 @@ public sealed partial class StartQuizRoundHandler(
     private sealed record QuizWanted(
         IReadOnlyList<IReadOnlyList<AiQuizQuestionKind>> KindGroups,
         IReadOnlyList<AiQuizDifficulty> Difficulties,
-        AiQuizTopic? Topic)
+        AiQuizTopic? Topic,
+        IReadOnlySet<Guid> ExcludedChunkIds)
     {
         /// <summary>The item's first question of one of the kinds, at a difficulty wanted and not retired; null when it has none.</summary>
         public AiQuizItemQuestion? QuestionOf(
             AiQuizItem item,
             IReadOnlyList<AiQuizQuestionKind> kinds,
             IReadOnlyCollection<(Guid ChunkId, AiQuizQuestionKind Kind)> retired) =>
-            Topic is { } topic && item.Topic != topic
+            (Topic is { } topic && item.Topic != topic) || ExcludedChunkIds.Contains(item.ChunkId)
                 ? null
                 : kinds.Select(item.QuestionOf).FirstOrDefault(question =>
                 question is not null

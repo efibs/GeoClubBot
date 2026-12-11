@@ -17,7 +17,7 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211204604_AddQuizTopics";
+    public override string LastMigrationId => "20261211205454_AddQuizSeries";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -554,6 +554,10 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(2048)
                     .HasColumnType("character varying(2048)");
 
+                b.Property<bool>("IsQueued")
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false);
+
                 b.Property<string>("Kind")
                     .IsRequired()
                     .HasMaxLength(16)
@@ -584,6 +588,17 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(1024)
                     .HasColumnType("character varying(1024)");
 
+                b.Property<Guid?>("SeriesId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("SeriesPosition")
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0);
+
+                b.Property<int>("SeriesSize")
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0);
+
                 b.Property<string>("SourceUrl")
                     .IsRequired()
                     .HasMaxLength(2048)
@@ -602,7 +617,42 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("RevealedAtUtc", "RevealAtUtc");
 
+                b.HasIndex("SeriesId", "SeriesPosition");
+
                 b.ToTable("AiQuizRounds");
+            });
+
+        modelBuilder.Entity("Entities.AiQuizSeries", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<decimal>("AskedByUserId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.Property<decimal>("ChannelId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.Property<DateTimeOffset?>("EndedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("QuestionCount")
+                    .HasColumnType("integer");
+
+                b.Property<int>("QuestionSeconds")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset>("StartedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<decimal?>("StoppedByUserId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EndedAtUtc");
+
+                b.ToTable("AiQuizSeries");
             });
 
         modelBuilder.Entity("Entities.AiRetrievalGap", b =>
@@ -1474,6 +1524,14 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("ChunkId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Entities.AiQuizRound", b =>
+            {
+                b.HasOne("Entities.AiQuizSeries", null)
+                    .WithMany()
+                    .HasForeignKey("SeriesId")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 
         modelBuilder.Entity("Entities.ClubMember", b =>

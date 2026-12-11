@@ -57,6 +57,7 @@ public static class ConfigKeys
     public const string AiQuizRatingCronScheduleConfigurationKey = "AI:QuizRatingSchedule";
 
     public const string AiQuizRevealCronScheduleConfigurationKey = "AI:QuizRevealSchedule";
+    public const string AiQuizSeriesCronScheduleConfigurationKey = "AI:QuizSeriesSchedule";
 
     public const string AiClueOfTheDayCronScheduleConfigurationKey = "AI:ClueOfTheDaySchedule";
 

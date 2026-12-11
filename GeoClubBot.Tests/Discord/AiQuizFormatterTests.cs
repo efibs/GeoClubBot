@@ -273,6 +273,67 @@ public sealed class AiQuizFormatterTests
     }
 
     [Fact]
+    public void ASeriesQuestion_SaysWhereInTheSeriesItIs_AndOffersStopInsteadOfAnother()
+    {
+        var seriesId = Guid.NewGuid();
+        var round = QuizRounds.Round();
+        round.JoinSeries(seriesId, 3, 10);
+        round.Open(QuizRounds.AskedAt, TimeSpan.FromSeconds(60), new AiQuizSpeedRule(TimeSpan.FromSeconds(30), 50));
+
+        var text = AiQuizFormatter.Question(round);
+        text.Should().StartWith("🎬 **Quiz series 3/10** · 🟡 Medium");
+        text.Should().EndWith(", then the next question follows");
+        var buttons = AiQuizFormatter.Buttons(round).Components.OfType<ActionRowComponent>().SelectMany(row => row.Components).OfType<ButtonComponent>().ToList();
+        buttons.Select(button => button.Label).Should().NotContain("Another");
+        buttons.Single(button => button.Label == "Stop series").CustomId.Should().Be($"ai-quiz-series-stop:{seriesId:N}");
+        AiQuizFormatter.ReadSeriesId($"{seriesId:N}").Should().Be(seriesId);
+        AiQuizFormatter.ReadSeriesId("nonsense").Should().BeNull();
+
+        round.Reveal(QuizRounds.AskedAt.AddSeconds(60));
+        AiQuizFormatter.Buttons(round).Components.OfType<ActionRowComponent>().SelectMany(row => row.Components).OfType<ButtonComponent>()
+            .Select(button => button.Label).Should().NotContain(["Stop series", "Another", "Reveal"]);
+    }
+
+    [Fact]
+    public void TheLastSeriesQuestion_SaysTheScoreboardFollows()
+    {
+        var round = QuizRounds.Round();
+        round.JoinSeries(Guid.NewGuid(), 5, 5);
+        round.Open(QuizRounds.AskedAt, TimeSpan.FromSeconds(60), null);
+
+        AiQuizFormatter.Question(round).Should().EndWith(", then the scoreboard");
+    }
+
+    [Fact]
+    public void ASeriesOpening_SaysHowItRuns_AndWhenFewerQuestionsFit()
+    {
+        var series = AiQuizSeries.Create(100, 42, 4, TimeSpan.FromSeconds(60), QuizRounds.AskedAt);
+
+        AiQuizFormatter.SeriesStart(new QuizSeriesStart(series, QuizRounds.Round(), 10)).Should().Be(
+            "🎬 **Quiz series**: 4 questions, 1 min each, started by <@42>.\n"
+            + "Each answer is shown when its time is up and the next question follows at once; the scoreboard comes at the end.\n"
+            + "-# Only 4 of the 10 questions asked for fit that choice.\n");
+        AiQuizFormatter.SeriesStart(new QuizSeriesStart(series, QuizRounds.Round(), 4)).Should().NotContain("Only");
+    }
+
+    [Fact]
+    public void ASeriesScoreboard_RanksTheSeriesAlone_AndSaysWhoStoppedIt()
+    {
+        var series = AiQuizSeries.Create(100, 42, 10, TimeSpan.FromSeconds(60), QuizRounds.AskedAt);
+        series.End(QuizRounds.AskedAt.AddMinutes(5), 42);
+
+        AiQuizFormatter.SeriesEnd(new QuizSeriesScoreboard(series, 4, [new QuizScoreLine(7, 50, 3, 4), new QuizScoreLine(8, 20, 1, 1)])).Should().Be(
+            "⏹️ **Quiz series stopped** by <@42> after 4 of 10 questions\n"
+            + "🥇 <@7> · 50 points (3 of 4 right)\n"
+            + "🥈 <@8> · 20 points (1 of 1 right)\n"
+            + "-# Every answer also counts on the quiz leaderboard.");
+
+        var over = AiQuizSeries.Create(100, 42, 3, TimeSpan.FromSeconds(60), QuizRounds.AskedAt);
+        over.End(QuizRounds.AskedAt.AddMinutes(3));
+        AiQuizFormatter.SeriesEnd(new QuizSeriesScoreboard(over, 3, [])).Should().StartWith("🏁 **Quiz series over**: 3 questions\nNobody answered.");
+    }
+
+    [Fact]
     public void ATopicsQuestion_NamesTheTopic_AndAnotherAsksTheSame()
     {
         var template = QuizRounds.Round();

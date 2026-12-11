@@ -211,6 +211,9 @@ worth knowing:
 | `AI:Quiz:Streaks:BonusPercent` | 50 | The bonus, as a share of what the milestone answer scored |
 | `AI:Quiz:Reports:ChannelId` | null | Where 🚩 reports are posted for admins, with Retire / Reinstate (#582); null posts nowhere |
 | `AI:Quiz:Reports:MembersToRetire` | 2 | Different members whose reports retire a question; an admin's alone does |
+| `AI:Quiz:Series:QuestionSeconds` | 60 | How long each question of a series stays open (15–600); speed points fall to their lowest by then |
+| `AI:Quiz:Series:MaxQuestions` | 20 | The most questions one series asks (2–20) |
+| `AI:QuizSeriesSchedule` | `0/5 * * * * ?` | How often running series are moved on: how late a series question may be revealed. Reads nothing while none runs |
 | `AI:AllowedChannelIds` | `[]` (all) | Restrict which channels the bot answers in |
 | `AI:Retrieval:ExcerptLimit` | 10 | Guide excerpts offered per question |
 | `AI:Retrieval:MaxCarriedExcerpts` | 6 | Excerpts a follow-up carries over from the answer it replies to; 0 carries none |
@@ -1192,6 +1195,23 @@ first, then questions of the current rating no admin has looked at, newest first
 question reviewed (`AiQuizItemQuestion.ReviewedAtUtc`) and answers its reports; **Retire** retires it; both
 take it off the list until it is reported again. `list: retired` walks the retired questions, newest first,
 to **Reinstate**. A re-rating replaces the question, so it is reviewable again.
+
+**Series** (#576). `/ai quiz count:N` (2–`Series:MaxQuestions`) runs a quiz night: `StartQuizSeriesCommand`
+draws every question at once through the single question's own handler, with the same filters and each
+picture left out of the next draws (`StartQuizRoundCommand.ExcludedChunkIds`, also passed to the database
+draw, which would otherwise keep offering never-asked pictures first). It stops at the first draw that finds
+nothing, since each may rate a picture on the spot, and asks what it found. The rounds carry the series
+(`AiQuizSeries`, `SeriesId`, `SeriesPosition`, `SeriesSize`); all but the first wait `IsQueued`, unseen and
+unguessable. Each is open `Series:QuestionSeconds`, and speed points fall over that time (full for 30 s,
+half by a minute). `AiQuizSeriesJob` (`AI:QuizSeriesSchedule`, every 5 s) sends `AdvanceQuizSeriesCommand`:
+a question whose time is up is revealed and the next posted in the channel (`IAiQuizMessages.PostRoundAsync`);
+after the last, the series ends with a scoreboard of itself alone (`QuizSeriesScoreboard`,
+`PostSeriesEndAsync`). A question its starter or an admin revealed early is followed at once. The job reads
+the database only while `QuizSeriesActivity` says a series may run: set when one starts and at start-up,
+cleared when a look finds none, so a restart carries a series on. The minute reveal job leaves series
+questions alone. One series runs per channel; ⏹️ *Stop series* (its starter or an admin) reveals the open
+question, deletes the queued ones and posts the scoreboard. Series answers count on the leaderboard and
+for streaks like any other.
 `/ai quiz-scores` shows the best members over all time and over the last `LeaderboardRecentDays`, ties
 sharing a rank, with the member's own standing. Buttons of messages from before #491 still work:
 *Another* draws a new question, and the old self-judged buttons say the old quiz kept no score.

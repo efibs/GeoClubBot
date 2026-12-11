@@ -50,6 +50,7 @@ public class ComponentIds
 
     /// <summary>Shows a quiz question's answer early: <c>ai-quiz-reveal:{roundId}</c>.</summary>
     public const string AiQuizRevealButtonId = "ai-quiz-reveal";
+    public const string AiQuizSeriesStopButtonId = "ai-quiz-series-stop";
 
     /// <summary>Flags a quiz question as bad (#582): <c>ai-quiz-report:{roundId}</c>, which offers the reasons.</summary>
     public const string AiQuizReportButtonId = "ai-quiz-report";
