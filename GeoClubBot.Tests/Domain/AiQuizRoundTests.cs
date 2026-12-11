@@ -77,4 +77,41 @@ public sealed class AiQuizRoundTests
     [Fact]
     public void TheAnswerIsDue_AfterTheRevealDelay() =>
         QuizRounds.Round().RevealAtUtc.Should().Be(QuizRounds.AskedAt.AddMinutes(10));
+
+    private static readonly AiQuizSpeedRule Speed = new(TimeSpan.FromSeconds(30), 50);
+
+    [Theory]
+    [InlineData(0, 20)]
+    [InlineData(30, 20)]
+    [InlineData(315, 15)]
+    [InlineData(600, 10)]
+    public void ARightGuess_LosesPointsEvenly_AfterTheFullPointsTime_DownToHalfAtTheReveal(int seconds, int points)
+    {
+        var round = QuizRounds.Round(difficulty: AiQuizDifficulty.Medium, speed: Speed);
+
+        var guess = round.Guess(7, round.CorrectIndex, QuizRounds.AskedAt.AddSeconds(seconds));
+
+        guess!.Points.Should().Be(points);
+    }
+
+    [Fact]
+    public void AWrongGuess_CostsTheSame_HoweverLate()
+    {
+        var round = QuizRounds.Round(difficulty: AiQuizDifficulty.Medium, speed: Speed);
+
+        round.Guess(7, 0, QuizRounds.AskedAt.AddMinutes(9))!.Points.Should().Be(-7);
+    }
+
+    [Fact]
+    public void ARoundWithoutSpeedPoints_ScoresInFull_WheneverTheAnswerCame()
+    {
+        var round = QuizRounds.Round(difficulty: AiQuizDifficulty.Hard);
+
+        round.Speed.Should().BeNull();
+        round.Guess(7, round.CorrectIndex, QuizRounds.AskedAt.AddMinutes(9))!.Points.Should().Be(30);
+    }
+
+    [Fact]
+    public void TheSpeedRule_NeverFalls_WhenTheQuestionIsOpenNoLongerThanTheFullPointsTime() =>
+        new AiQuizSpeedRule(TimeSpan.FromSeconds(60), 50).PointsFor(20, TimeSpan.FromSeconds(59), TimeSpan.FromSeconds(30)).Should().Be(20);
 }

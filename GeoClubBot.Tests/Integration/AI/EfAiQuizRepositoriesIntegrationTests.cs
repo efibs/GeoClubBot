@@ -140,6 +140,28 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
     }
 
     [Fact]
+    public async Task Rounds_KeepTheSpeedRuleTheyWerePostedWith()
+    {
+        var timed = QuizRounds.Round(speed: new AiQuizSpeedRule(TimeSpan.FromSeconds(30), 50));
+        var untimed = QuizRounds.Round();
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var rounds = new EfAiQuizRoundRepository(dbContext);
+            rounds.Add(timed);
+            rounds.Add(untimed);
+            await dbContext.SaveChangesAsync();
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var rounds = new EfAiQuizRoundRepository(dbContext);
+            (await rounds.ReadAsync(timed.Id))!.Speed.Should().Be(new AiQuizSpeedRule(TimeSpan.FromSeconds(30), 50));
+            (await rounds.ReadAsync(untimed.Id))!.Speed.Should().BeNull();
+        }
+    }
+
+    [Fact]
     public async Task Rounds_KeepGuesses_DueRevealsAndScores()
     {
         var alice = (ulong)Random.Shared.NextInt64(1, long.MaxValue);

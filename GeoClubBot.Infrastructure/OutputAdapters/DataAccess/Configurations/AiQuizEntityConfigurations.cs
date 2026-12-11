@@ -74,6 +74,7 @@ public class AiQuizRoundEntityConfiguration : IEntityTypeConfiguration<AiQuizRou
         builder.Property(x => x.AskedByUserId).IsRequired();
         builder.Property(x => x.AskedAtUtc).IsRequired();
         builder.Property(x => x.RevealAtUtc).IsRequired();
+        builder.Property(x => x.SpeedLowestPercent).IsRequired().HasDefaultValue(100).ValueGeneratedNever();
 
         builder.HasMany(x => x.Guesses)
             .WithOne()
@@ -83,6 +84,7 @@ public class AiQuizRoundEntityConfiguration : IEntityTypeConfiguration<AiQuizRou
         builder.Ignore(x => x.IsRevealed);
         builder.Ignore(x => x.CorrectOption);
         builder.Ignore(x => x.RightGuesses);
+        builder.Ignore(x => x.Speed);
 
         builder.UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Ignore(x => x.DomainEvents);

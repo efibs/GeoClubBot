@@ -204,6 +204,9 @@ worth knowing:
 | `AI:Quiz:Learning:MinGuesses` | 5 | Guesses before a question's difficulty follows the members' share right; 0 keeps the model's |
 | `AI:Quiz:Learning:EasyAtPercent` | 70 | At least this share right makes a question easy |
 | `AI:Quiz:Learning:MediumAtPercent` | 40 | At least this share right makes it medium; less is hard |
+| `AI:Quiz:Speed:Enabled` | true | Speed points (#578): right answers lose points with time; off, they score in full |
+| `AI:Quiz:Speed:FullPointsSeconds` | 30 | Seconds after posting a right answer still scores in full |
+| `AI:Quiz:Speed:LowestPercent` | 50 | Share of its value a right answer scores at the reveal |
 | `AI:AllowedChannelIds` | `[]` (all) | Restrict which channels the bot answers in |
 | `AI:Retrieval:ExcerptLimit` | 10 | Guide excerpts offered per question |
 | `AI:Retrieval:MaxCarriedExcerpts` | 6 | Excerpts a follow-up carries over from the answer it replies to; 0 carries none |
@@ -1125,6 +1128,13 @@ draw filters on the learned difficulty. A round keeps the points it was posted w
 that, 3, 7 or 10 (`AiQuizScoring`, Domain, #588), so blind guessing among four breaks even instead of
 earning free points. Scores from before #588 (1/2/3, nothing lost) were multiplied by ten, keeping the
 leaderboard's order. A total can be negative.
+
+**Speed points** (#578). A right answer scores in full for `AI:Quiz:Speed:FullPointsSeconds` (30) after
+the question is posted, then less, evenly, down to `LowestPercent` (50) of its value at the reveal
+(`AiQuizSpeedRule`, Domain); a wrong answer's cost does not change with time. Each round stores the rule it
+was posted with (`SpeedFullSeconds`, `SpeedLowestPercent`; none for rounds from before), so a settings
+change never rescores a round under way, and the question says the rule. The verdict says what a slow
+answer scored of its value and when it came; the reveal names the three fastest right answers.
 `/ai quiz-scores` shows the best members over all time and over the last `LeaderboardRecentDays`, ties
 sharing a rank, with the member's own standing. Buttons of messages from before #491 still work:
 *Another* draws a new question, and the old self-judged buttons say the old quiz kept no score.

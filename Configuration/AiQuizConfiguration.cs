@@ -54,10 +54,13 @@ public class AiQuizConfiguration : IValidatableObject
     [Required]
     public AiQuizLearningConfiguration Learning { get; set; } = new();
 
+    [Required]
+    public AiQuizSpeedConfiguration Speed { get; set; } = new();
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         // Data annotations stop at the section; the nested sections' own ranges are read here.
-        foreach (var (name, section) in new (string, object?)[] { (nameof(Rating), Rating), (nameof(Learning), Learning) })
+        foreach (var (name, section) in new (string, object?)[] { (nameof(Rating), Rating), (nameof(Learning), Learning), (nameof(Speed), Speed) })
         {
             var results = new List<ValidationResult>();
             if (section is not null && !Validator.TryValidateObject(section, new ValidationContext(section), results, validateAllProperties: true))
@@ -97,6 +100,24 @@ public class AiQuizLearningConfiguration
     /// <summary>At least this share right makes a question medium; anything less is hard.</summary>
     [Range(0, 99)]
     public int MediumAtPercent { get; set; } = 40;
+}
+
+/// <summary>
+/// Speed points (#578): a right answer scores in full for <see cref="FullPointsSeconds"/> after the question
+/// is posted, then less, evenly, down to <see cref="LowestPercent"/> of its value when the answer is shown.
+/// </summary>
+public class AiQuizSpeedConfiguration
+{
+    /// <summary>Off, a right answer scores in full whenever it came.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>How long after posting a right answer still scores in full.</summary>
+    [Range(0, 86_400)]
+    public int FullPointsSeconds { get; set; } = 30;
+
+    /// <summary>The share of its value (in percent) a right answer scores just before the reveal.</summary>
+    [Range(0, 100)]
+    public int LowestPercent { get; set; } = 50;
 }
 
 /// <summary>

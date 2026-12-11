@@ -17,7 +17,8 @@ public static class QuizRounds
         string explanation = "Estonian bollards carry a red reflector on a black band.",
         string? askedCountry = null,
         AiQuizDifficulty? askedDifficulty = null,
-        bool lesserKnownOnly = false) =>
+        bool lesserKnownOnly = false,
+        AiQuizSpeedRule? speed = null) =>
         AiQuizRound.Create(
             Guid.NewGuid(),
             kind,
@@ -36,7 +37,8 @@ public static class QuizRounds
             channelId,
             askedBy,
             AskedAt,
-            TimeSpan.FromMinutes(10));
+            TimeSpan.FromMinutes(10),
+            speed);
 
     public static KnowledgeHit Picture(string text, string? country = "estonia", Guid? id = null, string sourceType = "plonkit") =>
         new(id ?? Guid.NewGuid(), 0f, KnowledgeChunkKind.Image, text, "https://www.plonkit.net/estonia#bollards",
