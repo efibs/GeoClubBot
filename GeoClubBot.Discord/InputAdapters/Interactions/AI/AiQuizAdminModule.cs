@@ -35,6 +35,26 @@ public partial class AiModule
                 await ShowAsync(queue, 0, edit: false, ct).ConfigureAwait(false);
             }, ephemeral: true, failureMessage: "The review could not be read just now.");
 
+        [SlashCommand("daily-now", "Post today's daily quiz question now, if it is not out yet")]
+        [RequireUserPermission(GuildPermission.ManageMessages)]
+        [HelpDetail("The daily question is posted on its schedule in its own channel, once a day, and stays open until the next. This posts today's ahead of time, for instance after the bot was down; a day whose question is out is left alone.")]
+        public Task DailyNowAsync() =>
+            ExecuteAsync(async ct =>
+            {
+                var result = await Mediator.Send(new PostDailyQuizCommand(), ct).ConfigureAwait(false);
+                if (result.IsFailure)
+                {
+                    await FollowupFailureAsync(result.Error).ConfigureAwait(false);
+                    return;
+                }
+
+                await FollowupAsync(result.Value.MessageId is { } messageId
+                        ? $"Posted: https://discord.com/channels/{Context.Guild?.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "@me"}/{result.Value.ChannelId.ToString(System.Globalization.CultureInfo.InvariantCulture)}/{messageId.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
+                        : "Drawn, but it could not be posted in its channel: check the bot may write there.",
+                        ephemeral: true)
+                    .ConfigureAwait(false);
+            }, ephemeral: true, failureMessage: "The daily question could not be posted just now.");
+
         [ComponentInteraction($"{ComponentIds.AiQuizReviewButtonId}:*:*:*:*:*", ignoreGroupNames: true)]
         public Task ReviewButtonAsync(string action, string queue, string position, string chunkId, string kind) =>
             ExecuteAsync(async ct =>

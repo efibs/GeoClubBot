@@ -24,6 +24,12 @@ public interface IAiQuizRoundRepository
     /// <summary>A round with its guesses, tracked for changes; null when there is none.</summary>
     Task<AiQuizRound?> ReadAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>Whether the daily question of <paramref name="date"/> was posted (#577).</summary>
+    Task<bool> HasDailyAsync(DateOnly date, CancellationToken cancellationToken = default);
+
+    /// <summary>The members' daily streaks (#577) from their saved guesses; members with none are left out.</summary>
+    Task<IReadOnlyDictionary<ulong, int>> ReadDailyStreaksAsync(IReadOnlyCollection<ulong> userIds, CancellationToken cancellationToken = default);
+
     /// <summary>Takes away rounds never posted: the queued questions of a stopped series (#576).</summary>
     void Remove(IEnumerable<AiQuizRound> rounds);
 

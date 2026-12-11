@@ -177,6 +177,48 @@ public class EfAiQuizRoundRepository(GeoClubBotDbContext dbContext) : IAiQuizRou
 
     public void Remove(IEnumerable<AiQuizRound> rounds) => dbContext.AiQuizRounds.RemoveRange(rounds);
 
+    /// <summary>Daily questions read back for a streak: more than a year of them is no streak anyone keeps.</summary>
+    private const int DailyStreakDays = 400;
+
+    public Task<bool> HasDailyAsync(DateOnly date, CancellationToken cancellationToken = default) =>
+        dbContext.AiQuizRounds.AnyAsync(round => round.DailyDate == date, cancellationToken);
+
+    public async Task<IReadOnlyDictionary<ulong, int>> ReadDailyStreaksAsync(IReadOnlyCollection<ulong> userIds, CancellationToken cancellationToken = default)
+    {
+        if (userIds.Count == 0)
+        {
+            return new Dictionary<ulong, int>();
+        }
+
+        var days = await dbContext.AiQuizRounds
+            .AsNoTracking()
+            .Where(round => round.DailyDate != null)
+            .OrderByDescending(round => round.DailyDate)
+            .Take(DailyStreakDays)
+            .Select(round => new { round.Id, Revealed = round.RevealedAtUtc != null })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var ids = days.Select(day => day.Id).ToList();
+        var users = userIds.ToList();
+        var guesses = await dbContext.AiQuizGuesses
+            .AsNoTracking()
+            .Where(guess => ids.Contains(guess.RoundId) && users.Contains(guess.UserId))
+            .Select(guess => new { guess.RoundId, guess.UserId, guess.Correct })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var byUser = guesses.ToLookup(guess => guess.UserId);
+
+        var streaks = new Dictionary<ulong, int>();
+        foreach (var user in byUser)
+        {
+            var right = user.ToDictionary(guess => guess.RoundId, guess => guess.Correct);
+            streaks[user.Key] = AiQuizDailyStreak.Of(days.Select(day =>
+                new AiQuizDailyStreak.Day(day.Revealed, right.TryGetValue(day.Id, out var correct) ? correct : null)));
+        }
+
+        return streaks;
+    }
+
     public async Task<IReadOnlyList<AiQuizRound>> ReadSeriesAsync(Guid seriesId, CancellationToken cancellationToken = default) =>
         await dbContext.AiQuizRounds
             .Include(round => round.Guesses)

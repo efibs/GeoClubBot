@@ -110,6 +110,9 @@ public class AiQuizRoundEntityConfiguration : IEntityTypeConfiguration<AiQuizRou
             .HasForeignKey(x => x.SeriesId)
             .OnDelete(DeleteBehavior.SetNull);
         builder.HasIndex(x => new { x.SeriesId, x.SeriesPosition });
+
+        // One daily question a day (#577), whatever posts it.
+        builder.HasIndex(x => x.DailyDate).IsUnique().HasFilter("\"DailyDate\" IS NOT NULL");
     }
 }
 

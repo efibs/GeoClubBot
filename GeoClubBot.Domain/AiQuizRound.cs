@@ -98,6 +98,9 @@ public class AiQuizRound : BaseEntity
     /// <summary>A series question drawn ahead and not yet posted: nobody can see or guess it.</summary>
     public bool IsQueued { get; private set; }
 
+    /// <summary>The day it is the daily question of (#577), in the schedule's time zone; null for any other.</summary>
+    public DateOnly? DailyDate { get; private set; }
+
     public bool IsRevealed => RevealedAtUtc is not null;
 
     public string CorrectOption => Options[CorrectIndex];
@@ -181,6 +184,19 @@ public class AiQuizRound : BaseEntity
         SeriesPosition = position;
         SeriesSize = size;
         IsQueued = true;
+    }
+
+    /// <summary>
+    /// Makes the round the daily question of <paramref name="date"/> (#577): open until the next one is
+    /// posted, and scored in full however late it is answered, since everyone gets the day.
+    /// </summary>
+    public void MakeDaily(DateOnly date, DateTimeOffset revealAtUtc)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(revealAtUtc, AskedAtUtc);
+        DailyDate = date;
+        RevealAtUtc = revealAtUtc;
+        SpeedFullSeconds = null;
+        SpeedLowestPercent = 100;
     }
 
     /// <summary>

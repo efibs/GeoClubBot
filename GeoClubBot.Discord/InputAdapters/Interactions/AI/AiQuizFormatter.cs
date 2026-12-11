@@ -41,6 +41,11 @@ public static partial class AiQuizFormatter
         AppendHeading(builder, round);
 
         builder.Append("Pick an answer below: one guess each, and only you see whether you were right.");
+        if (round.DailyDate is not null)
+        {
+            builder.Append(" Get it right day after day for a daily streak.");
+        }
+
         if (round.Speed is { } speed)
         {
             builder.Append(" Full points for ").Append(Duration(speed.FullFor)).Append(", then down to ")
@@ -124,6 +129,7 @@ public static partial class AiQuizFormatter
             }
         }
 
+        AppendDailyStreak(builder, outcome);
         AppendExplanation(builder, round);
         builder.AppendLine();
         builder.Append("-# You: ").Append(Record(outcome.AllTime)).Append(" all time · ")
@@ -155,6 +161,13 @@ public static partial class AiQuizFormatter
             actions.WithButton("Reveal", RevealId(round.Id), ButtonStyle.Secondary, new Emoji("🔓"));
         }
 
+        // The daily question (#577) is the channel's one a day; "another" belongs elsewhere.
+        if (round.DailyDate is not null)
+        {
+            actions.WithButton("Report", ReportId(round.Id), ButtonStyle.Secondary, new Emoji("🚩"));
+            return new ComponentBuilder().AddRow(answers).AddRow(actions).Build();
+        }
+
         // A series question (#576) is followed by the next on its own; its starter or an admin may stop it.
         if (round.SeriesId is { } seriesId)
         {
@@ -183,10 +196,10 @@ public static partial class AiQuizFormatter
         builder.AppendLine(ScoringLegend);
         builder.AppendLine();
         builder.AppendLine("**All time**");
-        AppendBoard(builder, board.AllTime, board.Streaks);
+        AppendBoard(builder, board.AllTime, board.Streaks, board.DailyStreaks);
         builder.AppendLine();
         builder.Append("**Last ").Append(board.RecentDays.ToString(CultureInfo.InvariantCulture)).AppendLine(" days**");
-        AppendBoard(builder, board.Recent, board.Streaks);
+        AppendBoard(builder, board.Recent, board.Streaks, board.DailyStreaks);
         builder.AppendLine();
 
         builder.Append("You: ").Append(Standing(board.Player)).Append(" all time · ")
@@ -196,6 +209,11 @@ public static partial class AiQuizFormatter
         {
             builder.AppendLine().Append("🔥 Your streak: ").Append(own.Current.ToString(CultureInfo.InvariantCulture))
                 .Append(" right in a row · best ").Append(own.Best.ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (board.DailyStreaks?.GetValueOrDefault(board.PlayerId) is > 0 and var daily)
+        {
+            builder.AppendLine().Append("📅 Your daily streak: ").Append(Days(daily));
         }
 
         return builder.ToString();
@@ -437,7 +455,11 @@ public static partial class AiQuizFormatter
 
     private static void AppendHeading(StringBuilder builder, AiQuizRound round)
     {
-        if (round.SeriesId is not null)
+        if (round.DailyDate is { } day)
+        {
+            builder.Append("📅 **Daily quiz** · ").Append(day.ToString("d MMMM", CultureInfo.InvariantCulture));
+        }
+        else if (round.SeriesId is not null)
         {
             builder.Append("🎬 **Quiz series ").Append(round.SeriesPosition.ToString(CultureInfo.InvariantCulture)).Append('/')
                 .Append(round.SeriesSize.ToString(CultureInfo.InvariantCulture)).Append("**");
@@ -462,6 +484,26 @@ public static partial class AiQuizFormatter
             .Append(Points(-AiQuizScoring.CostOf(round.Difficulty))).AppendLine(")");
         builder.Append("**").Append(Ask(round)).AppendLine("**");
     }
+
+    /// <summary>The daily question's streak (#577): days in a row answered right, or the run a wrong answer ended.</summary>
+    private static void AppendDailyStreak(StringBuilder builder, QuizGuessOutcome outcome)
+    {
+        if (outcome.DailyStreak is not { } streak)
+        {
+            return;
+        }
+
+        if (streak > 0)
+        {
+            builder.Append("📅 Daily streak: **").Append(Days(streak)).AppendLine("** in a row.");
+        }
+        else if (outcome.DailyStreakBefore >= 2)
+        {
+            builder.Append("📅 Your daily streak of ").Append(Days(outcome.DailyStreakBefore.Value)).AppendLine(" ends here.");
+        }
+    }
+
+    private static string Days(int days) => days == 1 ? "1 day" : $"{days.ToString(CultureInfo.InvariantCulture)} days";
 
     /// <summary>A right answer's run (#587): the bonus when it reached a milestone, else how far the next one is.</summary>
     private static void AppendStreak(StringBuilder builder, QuizGuessOutcome outcome)
@@ -545,7 +587,11 @@ public static partial class AiQuizFormatter
         builder.Append(" · <").Append(round.SourceUrl).AppendLine(">");
     }
 
-    private static void AppendBoard(StringBuilder builder, IReadOnlyList<QuizScoreLine> lines, IReadOnlyDictionary<ulong, QuizStreak>? streaks)
+    private static void AppendBoard(
+        StringBuilder builder,
+        IReadOnlyList<QuizScoreLine> lines,
+        IReadOnlyDictionary<ulong, QuizStreak>? streaks,
+        IReadOnlyDictionary<ulong, int>? dailyStreaks = null)
     {
         if (lines.Count == 0)
         {
@@ -569,6 +615,11 @@ public static partial class AiQuizFormatter
             if (streaks?.GetValueOrDefault(line.UserId) is { Current: >= 2 } streak)
             {
                 builder.Append(" · 🔥 ").Append(streak.Current.ToString(CultureInfo.InvariantCulture));
+            }
+
+            if (dailyStreaks?.GetValueOrDefault(line.UserId) is >= 2 and var daily)
+            {
+                builder.Append(" · 📅 ").Append(daily.ToString(CultureInfo.InvariantCulture));
             }
 
             builder.AppendLine();

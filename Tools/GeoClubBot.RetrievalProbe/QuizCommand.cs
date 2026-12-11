@@ -264,6 +264,11 @@ public static class QuizCommand
 
         public void Remove(IEnumerable<AiQuizRound> rounds) => throw new InvalidOperationException("The probe plays no round.");
 
+        public Task<bool> HasDailyAsync(DateOnly date, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+        public Task<IReadOnlyDictionary<ulong, int>> ReadDailyStreaksAsync(IReadOnlyCollection<ulong> userIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<ulong, int>>(new Dictionary<ulong, int>());
+
         public Task<IReadOnlyList<AiQuizRound>> ReadSeriesAsync(Guid seriesId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<AiQuizRound>>([]);
 
