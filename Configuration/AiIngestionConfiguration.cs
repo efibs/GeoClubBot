@@ -68,6 +68,18 @@ public class AiIngestionConfiguration
     public int MaxConsecutiveEmbeddingFailures { get; set; } = 3;
 
     /// <summary>
+    /// Runs on <c>AI:IngestionRetrySchedule</c> a UTC day may make after a run the embedding provider cut
+    /// short: stopped by it, rate-limited, or left pictures or sources for it. 0 never retries.
+    ///
+    /// The run is once a day, and Nvidia's free embedding model answered every picture with a 503 at that
+    /// hour two nights running in December 2026: each time the run stopped within a minute and the rest of
+    /// the day's allowance went unused. A retry uses the same share (<see cref="MaxDailyBudgetPercent"/>)
+    /// of the same day's counter, so it spends only what the cut-short run left. Which run was cut short
+    /// is kept in memory, so a restart forgets it until the next scheduled run.
+    /// </summary>
+    public int MaxRetryRunsPerDay { get; set; } = 3;
+
+    /// <summary>
     /// Days a source may go unlisted by every catalogue before its chunks are removed from the index; 0
     /// keeps them for ever. A grace period rather than at once, because a library edit can drop a guide
     /// for a week and put it back, and the catalogue sync that would notice runs only weekly.

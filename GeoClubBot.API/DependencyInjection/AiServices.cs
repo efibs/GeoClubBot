@@ -22,6 +22,7 @@ using UseCases.OutputPorts.AI.Ingestion;
 using UseCases.OutputPorts.Discord;
 using UseCases.UseCases.AI.ClueOfTheDay;
 using UseCases.UseCases.AI.Conversations;
+using UseCases.UseCases.AI.Ingestion;
 using UseCases.UseCases.AI.Quiz;
 using UseCases.UseCases.AI.Retrieval;
 using UseCases.UseCases.AI.Review;
@@ -357,6 +358,10 @@ public static class AiServices
         // clues drawn at random for those that name nothing to look for.
         services.AddSingleton<MainGuideOverlap>();
         services.AddSingleton<ClueSampler>();
+
+        // Whether today's indexing run was cut short by the embedding provider, which the retry job reads,
+        // and the gate that keeps the two jobs from indexing at once.
+        services.AddSingleton<IngestionRetryTracker>();
 
         // The clue of the day's look at each candidate (#555): scoped, as it claims from the allowance.
         services.AddScoped<ClueOfTheDayCheck>();

@@ -47,6 +47,15 @@ public sealed record IngestKnowledgeSourcesCommand(
 /// True when the run stopped after <c>AI:Ingestion:MaxConsecutiveEmbeddingFailures</c> such sources in a
 /// row. Carrying on would only spend the allowance on requests an open circuit refuses unsent.
 /// </param>
+/// <param name="PicturesPaused">
+/// True when the provider failed on pictures and the rest of the run indexed text only, its pictures left
+/// owed. Pictures and text are screened apart: in December 2026 Nvidia answered every picture with a 503
+/// while text went through.
+/// </param>
+/// <param name="PicturesPostponed">
+/// Sources due only for the pictures they owe that were passed over, unfetched, once pictures were paused.
+/// Left exactly as they were, so they keep their place in the queue.
+/// </param>
 public sealed record IngestionReport(
     int Attempted,
     int Ingested,
@@ -62,10 +71,19 @@ public sealed record IngestionReport(
     int HostRefused = 0,
     int Removed = 0,
     int EmbeddingFailed = 0,
-    bool EmbedderUnavailable = false)
+    bool EmbedderUnavailable = false,
+    bool PicturesPaused = false,
+    int PicturesPostponed = 0)
 {
     /// <summary>Sources that are deleted or no longer shared, together.</summary>
     public int Unavailable => Gone + NotPublic;
+
+    /// <summary>
+    /// Whether the embedding provider left work undone that a later run the same day may get through:
+    /// it stopped the run, kept rate-limiting, failed sources, or made the run give up on pictures. Not a
+    /// spent allowance — a later run would find it spent too.
+    /// </summary>
+    public bool CutShortByProvider => EmbedderUnavailable || RateLimited || EmbeddingFailed > 0 || PicturesPaused;
 }
 
 public sealed partial class IngestKnowledgeSourcesHandler(
@@ -77,6 +95,7 @@ public sealed partial class IngestKnowledgeSourcesHandler(
     IAiBudgetRepository budget,
     IOptions<AiConfiguration> aiConfiguration,
     IOptions<AiIngestionConfiguration> ingestionConfiguration,
+    TimeProvider timeProvider,
     ILogger<IngestKnowledgeSourcesHandler> logger)
     : IRequestHandler<IngestKnowledgeSourcesCommand, Result<IngestionReport>>
 {
@@ -119,6 +138,8 @@ public sealed partial class IngestKnowledgeSourcesHandler(
         var embeddingFailures = 0;
         var maxEmbeddingFailures = Math.Max(1, settings.MaxConsecutiveEmbeddingFailures);
 
+        var run = new RunState(maxEmbeddingFailures);
+
         await foreach (var source in due.ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -131,8 +152,16 @@ public sealed partial class IngestKnowledgeSourcesHandler(
                 continue;
             }
 
+            if (run.PicturesPaused && !request.Force && source.IsDueOnlyForPictures(now, schedule))
+            {
+                // All it would get this run is its guide fetched, to be found unchanged. Left exactly as it
+                // was, and not handed over, so its slot goes to a source whose text can still be indexed.
+                report.Apply(Outcome.PicturesPostponed);
+                continue;
+            }
+
             handedOver++;
-            var outcome = await IngestOneAsync(source, request.Force, settings, schedule, now, cancellationToken)
+            var outcome = await IngestOneAsync(source, request.Force, settings, schedule, now, run, cancellationToken)
                 .ConfigureAwait(false);
 
             report.Apply(outcome);
@@ -180,6 +209,11 @@ public sealed partial class IngestKnowledgeSourcesHandler(
             }
         }
 
+        if (run.PicturesPaused)
+        {
+            report.PausePictures();
+        }
+
         report.AddRemoved(await RemoveUnlistedSourcesAsync(request.SourceType, settings, now, cancellationToken)
             .ConfigureAwait(false));
 
@@ -199,6 +233,7 @@ public sealed partial class IngestKnowledgeSourcesHandler(
         AiIngestionConfiguration settings,
         KnowledgeSourceSchedule schedule,
         DateTimeOffset now,
+        RunState run,
         CancellationToken cancellationToken)
     {
         var extractor = extractors.ResolveByType(source.SourceType);
@@ -254,17 +289,19 @@ public sealed partial class IngestKnowledgeSourcesHandler(
             // The same content embedded with another model is in that model's collection, not this one.
             && source.IsIndexedWith(embeddingModel))
         {
-            if (source.NeedsImageBackfill)
+            if (source.NeedsImageBackfill && !run.PicturesPaused)
             {
-                return await BackfillImagesAsync(source, settings, now, cancellationToken).ConfigureAwait(false);
+                return await BackfillImagesAsync(source, settings, now, run, cancellationToken).ConfigureAwait(false);
             }
 
+            // With pictures paused, a source owed them that came due for a re-index is still found unchanged,
+            // which advances its cadence; the pictures stay owed.
             source.MarkUnchanged(now);
             return Outcome.Unchanged;
         }
 
         var ingestRun = Guid.NewGuid().ToString("N");
-        var written = await WriteAsync(source, descriptor, chunks, ingestRun, settings, cancellationToken)
+        var written = await WriteAsync(source, descriptor, chunks, ingestRun, settings, run, cancellationToken)
             .ConfigureAwait(false);
 
         if (written.IsFailure)
@@ -421,6 +458,7 @@ public sealed partial class IngestKnowledgeSourcesHandler(
         IReadOnlyList<ExtractedChunk> chunks,
         string ingestRun,
         AiIngestionConfiguration settings,
+        RunState run,
         CancellationToken cancellationToken)
     {
         // Dropped before the relay is asked to fetch them, let alone the provider to read them.
@@ -446,13 +484,31 @@ public sealed partial class IngestKnowledgeSourcesHandler(
         }
 
         var textVectors = await embedder.EmbedAsync(textInputs, cancellationToken).ConfigureAwait(false);
+
+        if (textVectors.IsFailure
+            && textVectors.Error.Code == EmbeddingErrorCodes.NotSent
+            && run.TryClaimCircuitWait())
+        {
+            // The circuit is open, most likely from pictures failing a moment ago, and refuses everything
+            // for its break, at once. Counted as failures, those refusals ended the run within a second
+            // (2026-12-12: three sources in a row, the last two never sent). Waited out once a run: a
+            // provider still failing after the break fails the next attempt for real, and that counts.
+            LogWaitingForCircuit(logger, descriptor.SourceType, descriptor.NaturalKey, (int)CircuitWait.TotalSeconds);
+            await Task.Delay(CircuitWait, timeProvider, cancellationToken).ConfigureAwait(false);
+
+            // Spends the requests claimed above, which the refusal never sent.
+            textVectors = await embedder.EmbedAsync(textInputs, cancellationToken).ConfigureAwait(false);
+        }
+
         if (textVectors.IsFailure)
         {
             return textVectors.Error;
         }
 
-        var images = await EmbedImagesAsync(chunks.Select(chunk => chunk.ImageUrl).OfType<string>(), settings, cancellationToken)
+        var images = await EmbedImagesAsync(chunks.Select(chunk => chunk.ImageUrl).OfType<string>(), settings, run, cancellationToken)
             .ConfigureAwait(false);
+
+        NotePictureOutcome(images, run);
 
         var points = new List<KnowledgePoint>(chunks.Count);
         for (var index = 0; index < chunks.Count; index++)
@@ -510,14 +566,17 @@ public sealed partial class IngestKnowledgeSourcesHandler(
         KnowledgeSource source,
         AiIngestionConfiguration settings,
         DateTimeOffset now,
+        RunState run,
         CancellationToken cancellationToken)
     {
         var missing = await knowledgeIndex
             .ReadPicturesMissingVectorsAsync(source.SourceType, source.NaturalKey, cancellationToken)
             .ConfigureAwait(false);
 
-        var images = await EmbedImagesAsync(missing.Select(picture => picture.ImageUrl), settings, cancellationToken)
+        var images = await EmbedImagesAsync(missing.Select(picture => picture.ImageUrl), settings, run, cancellationToken)
             .ConfigureAwait(false);
+
+        NotePictureOutcome(images, run);
 
         if (images.Vectors.Count == 0
             && images.ProviderFailure is { } failure
@@ -525,11 +584,12 @@ public sealed partial class IngestKnowledgeSourcesHandler(
             && !images.RateLimited)
         {
             // Nothing was written, for the provider's reasons alone: left as it was, like a source whose
-            // text could not be embedded, and counted with them towards stopping the run. Recorded as
-            // indexed, it reset that count, so on 2026-12-11 the run walked all 59 guides owed pictures
-            // with the provider down, reporting each one indexed.
+            // text could not be embedded. Recorded as indexed, it reset the count of those, so on 2026-12-11
+            // the run walked all 59 guides owed pictures with the provider down, reporting each one indexed.
+            // It no longer counts towards stopping the run, though: pictures are paused instead, and the
+            // run goes on with text, which on 2026-12-11 and 12 went through while every picture failed.
             LogEmbeddingFailed(logger, source.SourceType, source.NaturalKey, failure.Code, failure.Message);
-            return Outcome.EmbeddingFailedBeforeWriting;
+            return Outcome.PicturesFailedBeforeWriting;
         }
 
         // Every point showing a picture gets its vector: a guide often illustrates several tips with one.
@@ -665,11 +725,24 @@ public sealed partial class IngestKnowledgeSourcesHandler(
     private async Task<ImageEmbeddingState> EmbedImagesAsync(
         IEnumerable<string> imageUrls,
         AiIngestionConfiguration settings,
+        RunState run,
         CancellationToken cancellationToken)
     {
         var state = new ImageEmbeddingState();
         if (!settings.EmbedImages)
         {
+            return state;
+        }
+
+        if (run.PicturesPaused)
+        {
+            // Given up on for this run: owed, so the source comes back for them, but not tried. Nothing
+            // failed here, so no failure is recorded against this source.
+            if (imageUrls.Any())
+            {
+                state.Postpone();
+            }
+
             return state;
         }
 
@@ -708,6 +781,41 @@ public sealed partial class IngestKnowledgeSourcesHandler(
         }
 
         return state;
+    }
+
+    /// <summary>
+    /// Gives up on pictures for the rest of the run once the provider fails them in a way the next source's
+    /// would fail too, so the run goes on with text instead of stopping.
+    ///
+    /// That is either the open circuit refusing to send them, or the provider failing every picture of
+    /// <c>AI:Ingestion:MaxConsecutiveEmbeddingFailures</c> sources in a row. Not one source alone: a guide
+    /// whose pictures fail on their own would otherwise cost every later guide its pictures, and since an
+    /// untouched source keeps its place at the front of the queue, it would do so on every run.
+    /// </summary>
+    private void NotePictureOutcome(ImageEmbeddingState images, RunState run)
+    {
+        if (run.PicturesPaused || images.OutOfBudget || images.RateLimited)
+        {
+            // Both of the latter end the run anyway.
+            return;
+        }
+
+        if (images.Vectors.Count > 0)
+        {
+            run.PicturesEmbedded();
+        }
+
+        if (images.ProviderFailure is not { } failure)
+        {
+            return;
+        }
+
+        if (failure.Code == EmbeddingErrorCodes.NotSent
+            || (images.Vectors.Count == 0 && run.PicturesFailed()))
+        {
+            run.PausePictures();
+            LogPicturesPaused(logger, failure.Message);
+        }
     }
 
     /// <summary>The image as the provider will receive it: inline when the relay holds a copy, by URL otherwise.</summary>
@@ -938,6 +1046,42 @@ public sealed partial class IngestKnowledgeSourcesHandler(
     /// </summary>
     private const int MaxIsolatedImageRejections = 3;
 
+    /// <summary>
+    /// How long a run waits for the OpenRouter circuit to let requests through again: its break, and a few
+    /// seconds more so the request after it is the half-open circuit's trial rather than another refusal.
+    /// </summary>
+    private static readonly TimeSpan CircuitWait = OpenRouterConfiguration.CircuitBreakDuration + TimeSpan.FromSeconds(5);
+
+    /// <summary>What one run has learnt about the embedding provider, which outlives any one source.</summary>
+    private sealed class RunState(int maxPictureFailures)
+    {
+        private int _pictureFailuresInARow;
+        private bool _waitedForCircuit;
+
+        /// <summary>The run has given up on pictures: what is left is indexed as text, its pictures owed.</summary>
+        public bool PicturesPaused { get; private set; }
+
+        public void PausePictures() => PicturesPaused = true;
+
+        /// <summary>A source got pictures embedded, so the provider is taking them.</summary>
+        public void PicturesEmbedded() => _pictureFailuresInARow = 0;
+
+        /// <summary>The provider failed every picture of a source; true once that has happened enough in a row.</summary>
+        public bool PicturesFailed() => ++_pictureFailuresInARow >= maxPictureFailures;
+
+        /// <summary>True the first time a run asks, so the open circuit is waited out once a run at most.</summary>
+        public bool TryClaimCircuitWait()
+        {
+            if (_waitedForCircuit)
+            {
+                return false;
+            }
+
+            _waitedForCircuit = true;
+            return true;
+        }
+    }
+
     private sealed record WriteResult(int ChunkCount, int ImageCount, bool ImagesDeferred, bool RateLimited);
 
     /// <param name="Url">The image as stored in the index — never the inline form, which is only for sending.</param>
@@ -962,6 +1106,9 @@ public sealed partial class IngestKnowledgeSourcesHandler(
 
         /// <summary>The last failure on the provider's side — unreachable, overloaded, not sent — if any.</summary>
         public Error? ProviderFailure { get; private set; }
+
+        /// <summary>Pictures not tried at all, because the run has given up on them; they stay owed.</summary>
+        public void Postpone() => Deferred = true;
 
         /// <summary>A group failed on the provider's side; the groups after it are still tried.</summary>
         public void Defer(Error failure)
@@ -1018,17 +1165,22 @@ public sealed partial class IngestKnowledgeSourcesHandler(
         HostRefused,
 
         /// <summary>The embedding provider failed on its side before anything was written; the source is left as it was.</summary>
-        EmbeddingFailedBeforeWriting
+        EmbeddingFailedBeforeWriting,
+
+        /// <summary>Passed over unfetched: due only for its pictures, which the run has given up on. Left as it was.</summary>
+        PicturesPostponed
     }
 
     /// <param name="Gone">For an unavailable source, whether it was deleted rather than unshared.</param>
     /// <param name="TooLarge">For a skipped source, whether every export of it was too large.</param>
     /// <param name="Removed">Whether the source's chunks were removed from the index.</param>
     /// <param name="EmbedderFailed">
-    /// Whether nothing of the source could be embedded for the provider's own reasons, so nothing was
-    /// written: its text, or — for an unchanged source owed only its pictures — every one of them. A
-    /// failed group of pictures in a source otherwise written does not count: the rest of it was, and
-    /// the pictures are owed (see <see cref="IngestKnowledgeSourcesHandler.EmbedImageGroupAsync"/>).
+    /// Whether the source's text could not be embedded for the provider's own reasons, so nothing was
+    /// written; such sources in a row stop the run. Pictures never count: a failed group in a source
+    /// otherwise written leaves those pictures owed (see
+    /// <see cref="IngestKnowledgeSourcesHandler.EmbedImageGroupAsync"/>), and an unchanged source owed only
+    /// pictures, none of which could be embedded, is left as it was while the run pauses pictures
+    /// (see <see cref="IngestKnowledgeSourcesHandler.NotePictureOutcome"/>) and goes on with text.
     /// </param>
     private readonly record struct Outcome(
         OutcomeKind Kind,
@@ -1053,6 +1205,11 @@ public sealed partial class IngestKnowledgeSourcesHandler(
         public static readonly Outcome RateLimitedBeforeWriting = new(OutcomeKind.RateLimitedBeforeWriting, RateLimited: true);
         public static readonly Outcome HostRefused = new(OutcomeKind.HostRefused);
         public static readonly Outcome EmbeddingFailedBeforeWriting = new(OutcomeKind.EmbeddingFailedBeforeWriting, EmbedderFailed: true);
+
+        /// <summary>Left as it was because none of the pictures it owed could be embedded; reported, never stopping the run.</summary>
+        public static readonly Outcome PicturesFailedBeforeWriting = new(OutcomeKind.EmbeddingFailedBeforeWriting);
+
+        public static readonly Outcome PicturesPostponed = new(OutcomeKind.PicturesPostponed);
     }
 
     private sealed class Counters
@@ -1073,8 +1230,12 @@ public sealed partial class IngestKnowledgeSourcesHandler(
         private bool RateLimited { get; set; }
         private int EmbeddingFailed { get; set; }
         private bool EmbedderUnavailable { get; set; }
+        private bool PicturesPaused { get; set; }
+        private int PicturesPostponed { get; set; }
 
         public void StopForEmbedder() => EmbedderUnavailable = true;
+
+        public void PausePictures() => PicturesPaused = true;
 
         public void Apply(Outcome outcome)
         {
@@ -1096,6 +1257,10 @@ public sealed partial class IngestKnowledgeSourcesHandler(
 
                 case OutcomeKind.EmbeddingFailedBeforeWriting:
                     EmbeddingFailed++;
+                    return;
+
+                case OutcomeKind.PicturesPostponed:
+                    PicturesPostponed++;
                     return;
             }
 
@@ -1136,7 +1301,8 @@ public sealed partial class IngestKnowledgeSourcesHandler(
 
         public IngestionReport ToReport() =>
             new(Attempted, Ingested, Unchanged, Failed, Skipped, Chunks, BudgetExhausted, RateLimited,
-                Gone, NotPublic, TooLarge, HostRefused, Removed, EmbeddingFailed, EmbedderUnavailable);
+                Gone, NotPublic, TooLarge, HostRefused, Removed, EmbeddingFailed, EmbedderUnavailable,
+                PicturesPaused, PicturesPostponed);
     }
 
     [LoggerMessage(LogLevel.Information, "Indexed {SourceType}:{NaturalKey} - {ChunkCount} chunk(s), {ImageCount} image(s).")]
@@ -1212,4 +1378,12 @@ public sealed partial class IngestKnowledgeSourcesHandler(
     [LoggerMessage(LogLevel.Information,
         "Stopping ingestion after {Attempted} source(s): indexing has used its share of today's AI allowance.")]
     static partial void LogBudgetExhausted(ILogger logger, int attempted);
+
+    [LoggerMessage(LogLevel.Warning,
+        "Indexing the rest of this run without pictures, which stay owed: the embedding provider is failing them ({Reason}).")]
+    static partial void LogPicturesPaused(ILogger logger, string reason);
+
+    [LoggerMessage(LogLevel.Information,
+        "The embedding provider's circuit is open; waiting {Seconds} s before sending {SourceType}/{NaturalKey}'s text again.")]
+    static partial void LogWaitingForCircuit(ILogger logger, string sourceType, string naturalKey, int seconds);
 }

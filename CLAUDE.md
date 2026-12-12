@@ -478,9 +478,14 @@ explanation posted above the guide's quoted words; rejections recorded with `Rej
   `AI:Ingestion:UnavailableRecheckDays` (a second "gone" sweeps the chunks); a guide site's 401/403, a
   429 or an open circuit (`HostRefusedRequestException`) leave the source untouched and skip that host
   for the run. An embedding failure that is not a rejection (unreachable, overloaded, open circuit) leaves the
-  source untouched too, as does a source owed only pictures none of which could be embedded, and
-  `AI:Ingestion:MaxConsecutiveEmbeddingFailures` (3) in a row end the run. A request the open circuit
-  refused (`EmbeddingErrorCodes.NotSent`) also ends that source's pictures, since each would still claim a request. The schedule lives in one place, `KnowledgeSource.NextAttemptAtUtc`, read by the queue
+  source untouched too, and `AI:Ingestion:MaxConsecutiveEmbeddingFailures` (3) such texts in a row end the run;
+  the first open-circuit refusal of a run's text is waited out (`OpenRouterConfiguration.CircuitBreakDuration`)
+  and sent again. Pictures never end it: one refused unsent (`EmbeddingErrorCodes.NotSent`), or that many sources
+  in a row with every picture failed, makes the rest of the run index text only, pictures owed, passing over
+  sources due only for pictures (`IsDueOnlyForPictures`). The queue takes sources missing from the collection
+  searched (never indexed, Pending, another model) before those owed pictures. A run the provider cut short is
+  run again the same day by `KnowledgeIngestionRetryJob` (`AI:IngestionRetrySchedule`, `MaxRetryRunsPerDay`,
+  in-memory `IngestionRetryTracker`). The schedule lives in one place, `KnowledgeSource.NextAttemptAtUtc`, read by the queue
   and `/ai sources`; `/ai source-retry` re-queues. Answers
   can be rated (👍/👎 reaction, or a message context menu for a written comment); a rated conversation
   is **copied** into `AiAnswerFeedbacks`/`AiFeedbackTurns`, which the conversation retention sweep

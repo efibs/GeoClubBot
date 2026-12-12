@@ -90,6 +90,15 @@ public static class AiSourcesFormatter
             message.AppendLine($"\n⚠️ Left {report.EmbeddingFailed} source(s) for a later run: the embedding provider failed on its side.");
         }
 
+        if (report.PicturesPaused)
+        {
+            var postponed = report.PicturesPostponed > 0
+                ? $" {report.PicturesPostponed} source(s) due only for their pictures were left for a later run."
+                : string.Empty;
+            message.AppendLine("\n⚠️ The embedding provider failed on pictures, so the rest was indexed as text only; "
+                               + $"the pictures are still owed.{postponed}");
+        }
+
         if (report.Failed + report.Skipped + report.Unavailable > 0)
         {
             message.AppendLine("\nWhich ones, and why: `/ai sources`.");
