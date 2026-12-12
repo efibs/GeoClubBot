@@ -125,7 +125,9 @@ worth knowing:
 | `AI:Ingestion:DocumentPicturePixels` | 1600 | Longest side a Google document's pictures are downloaded at. Lower it to save disk (about 270 kB a picture at 1600) |
 | `AI:Ingestion:UnavailableRecheckDays` | 30 | How long a deleted or no-longer-shared source waits before it is checked again. The second check in a row that still finds it deleted removes its chunks |
 | `AI:Ingestion:MaxFailingRetriesPerRun` | 5 | How many sources whose last attempt failed one run retries. They are taken last, fewest failures first |
-| `AI:Ingestion:MaxConsecutiveEmbeddingFailures` | 3 | Sources in a row of which the embedding provider failed to embed anything on its side (unreachable, overloaded, timed out, open circuit) before the run stops: their text, or every picture still owed by a source whose text is unchanged. Such sources are left as they were, never marked failed |
+| `AI:Ingestion:MaxConsecutiveEmbeddingFailures` | 3 | Sources in a row whose text the embedding provider failed to embed on its side (unreachable, overloaded, timed out, open circuit) before the run stops. Such sources are left as they were, never marked failed. The same number of sources in a row whose every picture failed makes the rest of the run index text only (as does one refusal by the open circuit) |
+| `AI:Ingestion:MaxRetryRunsPerDay` | 3 | Runs `AI:IngestionRetrySchedule` may make in a UTC day after the provider cut that day's run short (stopped it, rate-limited it, left sources or pictures). Same `MaxDailyBudgetPercent` of the same day's counter, so a retry spends only what the cut-short run left. 0 never retries |
+| `AI:IngestionRetrySchedule` | `0 0 9,13,17,21 * * ?` | When to look whether today's run was cut short, and run again if so. Does nothing on a day whose run went through, or whose run the bot did not see (restarted since) |
 | `AI:Ingestion:RemovedSourceGraceDays` | 30 | Days a source can go unlisted by every catalogue before its chunks leave the index; 0 keeps them |
 | `AI:CaptionSchedule` | `0 30 4 * * ?` | When a free vision model describes indexed pictures that have no words of their own. Before `IngestionSchedule`, so its share of the allowance is claimed first |
 | `AI:Captions:Enabled` | true | Turn describing off without touching what is stored |
@@ -1730,8 +1732,12 @@ after the top-up, that is the limit you hit first.
 | 950/day (after $10) | 300 | ~280 | about two nights |
 
 A run that stops early leaves untouched sources at the front of the queue, so successive runs resume
-rather than repeating. A run takes sources in this order: never indexed, then sources owed pictures,
-then re-indexes that have come due, and last those whose previous attempt failed. Failing sources go
+rather than repeating. A run takes sources in this order: those missing from the collection searched
+(never indexed, queued again, or indexed with another embedding model), then sources owed pictures,
+then re-indexes that have come due, and last those whose previous attempt failed. Missing sources used
+to sort among the re-indexes, behind every source owed pictures: in December 2026, 319 guides queued for
+the new model waited behind 60 owed only their pictures, and with Nvidia failing every picture at 05:00,
+each night's run ended on those 60 before reaching any of the 319. Failing sources go
 fewest failures first, and at most `MaxFailingRetriesPerRun` of them per run, so a backlog of dead
 links cannot crowd out work that will succeed. A source a sync stops listing is tombstoned rather than
 deleted; after `RemovedSourceGraceDays` its chunks are removed from the index.
@@ -1854,13 +1860,18 @@ The rest are embedded in groups, and a group's failure is judged by its cause:
 | The provider rejected the group without naming anything | Halves it until the image at fault is found; indexes the rest, and that image without its picture |
 | More than three images rejected in one source | Stops narrowing — that reads as the provider refusing images in general — and indexes the rest without their pictures until the source is next due by its schedule (a refusal recurs, so coming back at once only repeated it every run) |
 | The provider failed, timed out, or the allowance ran out | Keeps what succeeded and comes back for the rest next run |
-| The open circuit refused to send the group (`ai.embedding_not_sent`) | The same, and tries none of the source's remaining groups: each would be refused unsent too, while still claiming a request from the day's share |
+| The open circuit refused to send the group (`ai.embedding_not_sent`) | The same, and tries none of the source's remaining groups: each would be refused unsent too, while still claiming a request from the day's share. Pictures are then paused for the rest of the run (below) |
 | Still rate-limited after waiting | Keeps what succeeded, comes back for the rest, and ends the run |
 
 A source's **text** that cannot be embedded writes nothing, and is judged the same way. A rejection
 (400, 413, 415, 422) is the source's failure, retried with backoff. Anything else (unreachable,
 overloaded, timed out, refused by the open circuit) is the provider's, and the source is left exactly
 as it was, first in line next run; `MaxConsecutiveEmbeddingFailures` of those in a row end the run.
+The first time in a run that the open circuit refuses a source's text, the run waits out the circuit's
+break (`OpenRouterConfiguration.CircuitBreakDuration`, two minutes, plus five seconds) and sends it
+again on the requests already claimed; only a second refusal counts. The circuit is usually open
+because pictures just failed, and its refusals are instant: counted as failures, they ended the run of
+2026-12-12 within a second.
 Before this, an overloaded model (`nvidia/nemotron-3.5-embed-1b:free`, 503 for days from 2026-11-19)
 and the circuit it opened marked 590 sources failed in three nights. Each still claimed its requests
 from the day's share, and with failed sources retried only `MaxFailingRetriesPerRun` a run, the index
@@ -1874,10 +1885,27 @@ image chunks have no image vector (`ReadPicturesMissingVectorsAsync`), and the v
 those points (`WriteImageVectorsAsync`). The text is not embedded again, which for a guide of 467
 chunks saves fifteen requests. A picture refused for good earlier is among them and is refused again,
 at a request or two. When none of the owed pictures could be embedded for the provider's own reasons,
-the source is left as it was and counts towards `MaxConsecutiveEmbeddingFailures` like a source whose
-text failed. Recorded as indexed instead, it reset that count: on 2026-12-11, with Nvidia's content
-screening down for twelve minutes, the run walked all 59 guides owed pictures, reported them "indexed"
-with none embedded, and claimed about 210 requests the open circuit never sent.
+the source is left as it was. Recorded as indexed instead, it hid the failure: on 2026-12-11, with
+Nvidia's content screening down for twelve minutes, the run walked all 59 guides owed pictures, reported
+them "indexed" with none embedded, and claimed about 210 requests the open circuit never sent.
+
+**Pictures paused.** Pictures and text are screened apart, and on 2026-12-11 and 12 Nvidia failed
+every picture while text went through. So a failing picture provider no longer stops the run: once the
+open circuit refuses a picture request, or `MaxConsecutiveEmbeddingFailures` sources in a row had every
+picture fail, the rest of the run sends no pictures. Sources it writes are indexed as text with their
+pictures owed (`ImagesDeferred`), and sources due only for owed pictures (`KnowledgeSource.IsDueOnlyForPictures`)
+are passed over without being fetched, so their slots go to sources whose text can still be indexed.
+The report says so (`PicturesPaused`, `PicturesPostponed`), and the run counts as cut short.
+
+**Retries the same day.** The run is once a day, at 05:00 UTC, and a provider outage at that hour used
+to cost the whole day's allowance. `KnowledgeIngestionRetryJob` runs on `AI:IngestionRetrySchedule`
+(09/13/17/21 UTC) and indexes again when that day's run was cut short by the provider — stopped by it,
+rate-limited, sources left for it, or pictures paused — but not when the day's allowance ran out, which
+a retry would find spent too. At most `MaxRetryRunsPerDay` retries a day, each within the same
+`MaxDailyBudgetPercent` of the same day's counter; a retry that goes through ends them. What the day's
+run reported lives in memory (`IngestionRetryTracker`, a singleton), so a restart forgets it until the
+next scheduled run. The tracker's lock keeps the two jobs from indexing at once; `/ai ingest` does not
+take it.
 
 Sources indexed before this behaviour existed may have lost their images for good: a failed batch
 used to leave the source recorded as fully indexed, and unchanged content is never embedded again.

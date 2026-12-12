@@ -183,6 +183,35 @@ public sealed class KnowledgeSourceTests
         source.EmbeddingModel.Should().BeNull();
     }
 
+    [Fact]
+    public void ASourceOwedOnlyItsPictures_IsDueOnlyForThem_UntilItIsDueForAReIndex()
+    {
+        var source = NewSource();
+        source.MarkIngested("hash", null, 3, 0, Now, imagesDeferred: true, embeddingModel: "model/4096");
+        var schedule = Schedule with { EmbeddingModel = "model/4096" };
+
+        source.IsDueOnlyForPictures(Now.AddDays(1), schedule).Should().BeTrue();
+        source.IsDueOnlyForPictures(Now.AddDays(14), schedule).Should().BeFalse("its text is due for a re-index too");
+        source.IsDueOnlyForPictures(Now.AddDays(1), Schedule).Should().BeTrue("a schedule naming no model asks nothing of it");
+    }
+
+    [Fact]
+    public void ASourceMissingFromTheCollection_IsNeverDueOnlyForPictures()
+    {
+        // Its text is owed as well: indexed with another model, so absent from the collection searched.
+        var otherModel = NewSource();
+        otherModel.MarkIngested("hash", null, 3, 0, Now, imagesDeferred: true, embeddingModel: "old/2048");
+
+        var notOwing = NewSource();
+        notOwing.MarkIngested("hash", null, 3, 2, Now, embeddingModel: "model/4096");
+
+        var schedule = Schedule with { EmbeddingModel = "model/4096" };
+
+        otherModel.IsDueOnlyForPictures(Now.AddDays(1), schedule).Should().BeFalse();
+        notOwing.IsDueOnlyForPictures(Now.AddDays(1), schedule).Should().BeFalse();
+        NewSource().IsDueOnlyForPictures(Now, schedule).Should().BeFalse("a source never indexed owes its text");
+    }
+
     private static KnowledgeSource InState(KnowledgeSourceStatus status)
     {
         var source = NewSource();
