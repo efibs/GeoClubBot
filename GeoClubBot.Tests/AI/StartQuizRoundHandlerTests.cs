@@ -36,11 +36,13 @@ public sealed class StartQuizRoundHandlerTests
     private readonly IKnowledgeIndex _index = Substitute.For<IKnowledgeIndex>();
     private readonly IAiQuizItemRepository _items = Substitute.For<IAiQuizItemRepository>();
     private readonly IAiQuizRoundRepository _rounds = Substitute.For<IAiQuizRoundRepository>();
+    private readonly IAiQuizReportRepository _reports = Substitute.For<IAiQuizReportRepository>();
     private readonly IChatModelClient _chat = Substitute.For<IChatModelClient>();
     private readonly IChatModelCatalog _catalog = Substitute.For<IChatModelCatalog>();
     private readonly IImageRelay _relay = Substitute.For<IImageRelay>();
     private readonly IAiBudgetRepository _budget = Substitute.For<IAiBudgetRepository>();
     private readonly IPlaceDirectory _places = Substitute.For<IPlaceDirectory>();
+    private readonly IQuizPictureComposer _composer = Substitute.For<IQuizPictureComposer>();
     private readonly AiQuizConfiguration _settings = new() { Draws = 10, OnTheSpotRatings = 2 };
     private readonly AiConfiguration _ai = new() { Active = true };
     private readonly List<KnowledgeHit> _chunks = [];
@@ -62,6 +64,8 @@ public sealed class StartQuizRoundHandlerTests
         _rounds.ReadTalliesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyDictionary<AiQuizQuestionKind, QuizTally>>(new Dictionary<AiQuizQuestionKind, QuizTally>()));
         _places.ReadAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<KnownPlace>>([]));
+        _reports.ReadRetiredAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyCollection<(Guid ChunkId, AiQuizQuestionKind Kind)>>([]));
 
         _catalog.ReadChainAsync(Arg.Any<ChatModelRequirements>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<string>>([Model]));
@@ -70,6 +74,128 @@ public sealed class StartQuizRoundHandlerTests
         _relay.ReadAsDataUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<string?>("data:image/png;base64,AAAA"));
         _chat.CompleteAsync(Arg.Any<AiChatRequest>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<AiChatResponse>.Success(new AiChatResponse(Rating, Model, new AiTokenUsage(100, 50)))));
+    }
+
+    [Fact]
+    public async Task WhichOne_ShowsThePictureWithThreeLookAlikesOfOtherCountries_OnceAModelSaysTheyFit()
+    {
+        var (_, latvia, finland, lithuania) = WhichOneScene();
+
+        var result = await Handler().Handle(Command() with { WhichOne = true }, CancellationToken.None);
+
+        var round = result.Value;
+        round.Kind.Should().Be(AiQuizQuestionKind.WhichOne);
+        round.Options.Should().Equal("A", "B", "C", "D");
+        round.CountryName.Should().Be("Estonia");
+        round.ImageUrl.Should().Be("https://bot.example/composed.jpg");
+        round.Explanation.Should().StartWith("Estonian bollards");
+        round.NoteOn(round.CorrectIndex).Should().BeNull();
+        Enumerable.Range(0, 4).Where(index => index != round.CorrectIndex).Select(index => round.NoteOn(index)!.Split(':')[0])
+            .Should().BeEquivalentTo("Latvia", "Finland", "Lithuania");
+        _composer.Received(1).Compose(Arg.Is<IReadOnlyList<byte[]>>(pictures => pictures.Count == 4));
+        await _chat.Received(1).CompleteAsync(Arg.Any<AiChatRequest>(), Arg.Any<CancellationToken>());
+        _rounds.Received(1).Add(round);
+        _ = (latvia, finland, lithuania);
+    }
+
+    [Theory]
+    [InlineData("Same kind: no\nGiven away: no")]
+    [InlineData("Same kind: yes\nGiven away: yes")]
+    [InlineData("I cannot tell.")]
+    public async Task WhichOne_IsNotAsked_WhenTheModelSaysTheyDoNotFit(string reply)
+    {
+        WhichOneScene();
+        _chat.CompleteAsync(Arg.Any<AiChatRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result<AiChatResponse>.Success(new AiChatResponse(reply, Model, new AiTokenUsage(100, 10)))));
+
+        var result = await Handler().Handle(Command() with { WhichOne = true }, CancellationToken.None);
+
+        result.Error.Code.Should().Be(QuizErrorCodes.NotReady);
+        await _relay.DidNotReceiveWithAnyArgs().StoreAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task WhichOne_IsNotAsked_Unchecked_WhenNoAllowanceIsLeft()
+    {
+        WhichOneScene();
+        _budget.TryReserveRequestsAsync(Arg.Any<DateOnly>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(false));
+
+        var result = await Handler().Handle(Command() with { WhichOne = true }, CancellationToken.None);
+
+        result.Error.Code.Should().Be(QuizErrorCodes.NotReady);
+        await _chat.DidNotReceiveWithAnyArgs().CompleteAsync(default!, default);
+    }
+
+    /// <summary>A rated Estonian picture whose look-alikes are two from Latvia, an unrated Swedish one, one from Finland and one from Lithuania.</summary>
+    private (KnowledgeHit Estonia, KnowledgeHit Latvia, KnowledgeHit Finland, KnowledgeHit Lithuania) WhichOneScene()
+    {
+        Rated(AiQuizQuestionKind.Country, "Estonia", AiQuizDifficulty.Easy);
+        var estonia = _chunks.Single();
+        var latvia = QuizRounds.Picture("Latvian bollards are white with a red band.", "latvia");
+        var latviaAgain = QuizRounds.Picture("Latvian bollards again.", "latvia");
+        var sweden = QuizRounds.Picture("Swedish bollards.", "sweden");
+        var finland = QuizRounds.Picture("Finnish bollards are black with a yellow reflector.", "finland");
+        var lithuania = QuizRounds.Picture("Lithuanian bollards have a red reflector.", "lithuania");
+        _index.ReadLookAlikesAsync(estonia, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<KnowledgeHit>>([latvia, latviaAgain, sweden, finland, lithuania]));
+        _items.ReadAskableAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { latvia.Id, latviaAgain.Id, finland.Id, lithuania.Id }));
+
+        var relayed = $"https://bot.example/api/v1/ai/images/{new string('a', 64)}.jpg";
+        _relay.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(relayed));
+        _relay.ReadAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult<RelayedImageContent?>(new RelayedImageContent(new MemoryStream([1, 2, 3]), "image/jpeg")));
+        _relay.StoreAsync(Arg.Any<byte[]>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result<string>.Success("https://bot.example/composed.jpg")));
+        _composer.Compose(Arg.Any<IReadOnlyList<byte[]>>()).Returns([9, 9, 9]);
+        _chat.CompleteAsync(Arg.Any<AiChatRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result<AiChatResponse>.Success(new AiChatResponse("Same kind: yes\nGiven away: no", Model, new AiTokenUsage(100, 10)))));
+        return (estonia, latvia, finland, lithuania);
+    }
+
+    [Fact]
+    public async Task ARetiredQuestion_IsNeverAsked_EvenWhenThePictureIsDrawn()
+    {
+        Rated(AiQuizQuestionKind.Country, "Estonia", AiQuizDifficulty.Easy);
+        var picture = _chunks.Single();
+        _reports.ReadRetiredAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyCollection<(Guid ChunkId, AiQuizQuestionKind Kind)>>([(picture.Id, AiQuizQuestionKind.Country)]));
+        _settings.OnTheSpotRatings = 0;
+
+        var result = await Handler().Handle(Command(), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(QuizErrorCodes.NotReady);
+    }
+
+    [Fact]
+    public async Task ATopic_DrawsOnlyItsPictures_AndIsKeptForAnother()
+    {
+        var picture = QuizRounds.Picture("Estonian bollards carry a red reflector on a black band.");
+        _chunks.Add(picture);
+        var item = AiQuizItem.Create(picture.Id, 1, QuizPictureRater.ContentHashOf(picture), picture.Country, picture.SourceType, Model, QuizRounds.AskedAt,
+            [AiQuizItemQuestion.Create(AiQuizQuestionKind.Country, "Estonia", ["Decoy 1", "Decoy 2", "Decoy 3"], AiQuizDifficulty.Easy)],
+            topic: AiQuizTopic.Bollards);
+        _items.DrawAsync(Arg.Is<QuizItemDraw>(draw => draw.Topic == AiQuizTopic.Bollards), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<AiQuizItem>>([item]));
+
+        var result = await Handler().Handle(Command() with { Topic = AiQuizTopic.Bollards }, CancellationToken.None);
+
+        result.Value.AskedTopic.Should().Be(AiQuizTopic.Bollards);
+    }
+
+    [Fact]
+    public async Task ATopic_IsNeverAskedOfAPictureRatedOnTheSpotAsAnotherTopic()
+    {
+        _index.SampleAsync(Arg.Any<KnowledgeSample>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<KnowledgeHit>>([QuizRounds.Picture("Estonian bollards carry a red reflector on a black band, unlike Latvian ones.")]));
+        _chat.CompleteAsync(Arg.Any<AiChatRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result<AiChatResponse>.Success(new AiChatResponse("Topic: vegetation\n" + Rating, Model, new AiTokenUsage(100, 50)))));
+
+        var result = await Handler().Handle(Command() with { Topic = AiQuizTopic.Bollards }, CancellationToken.None);
+
+        result.Error.Code.Should().Be(QuizErrorCodes.NotReady);
+        await _items.Received(1).ReplaceAsync(Arg.Is<AiQuizItem>(rated => rated.Topic == AiQuizTopic.Vegetation), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -86,6 +212,12 @@ public sealed class StartQuizRoundHandlerTests
         round.Options.Should().BeEquivalentTo("Estonia", "Decoy 1", "Decoy 2", "Decoy 3");
         round.CountryName.Should().BeNull("naming the country would answer the question");
         round.Explanation.Should().StartWith("Estonian bollards");
+        round.HowToTell.Should().Be("How to tell Estonia.");
+        round.OptionNotes.Should().HaveCount(4);
+        round.NoteOn(round.Options.IndexOf("Decoy 1")).Should().Be("Why 1.", "each note follows its answer through the shuffle");
+        round.NoteOn(round.Options.IndexOf("Decoy 2")).Should().BeNull();
+        round.NoteOn(round.Options.IndexOf("Decoy 3")).Should().Be("Why 3.");
+        round.NoteOn(round.CorrectIndex).Should().BeNull();
         round.RevealAtUtc.Should().Be(round.AskedAtUtc.AddMinutes(10));
         _rounds.Received(1).Add(round);
 
@@ -246,7 +378,11 @@ public sealed class StartQuizRoundHandlerTests
         var result = await Handler().Handle(Command(), CancellationToken.None);
 
         result.Error.Code.Should().Be(QuizErrorCodes.NotReady);
-        await _items.Received(1).ReplaceAsync(Arg.Is<AiQuizItem>(item => item.Questions.Count == 0), Arg.Any<CancellationToken>());
+        await _items.Received(1).ReplaceAsync(
+            Arg.Is<AiQuizItem>(item => item.Questions.Count == 0
+                                       && item.PictureText == "Tallinn 12"
+                                       && item.Withheld.SequenceEqual(new[] { "its writing names Tallinn" })),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -308,7 +444,7 @@ public sealed class StartQuizRoundHandlerTests
 
     private static AiQuizItem Item(KnowledgeHit picture, AiQuizQuestionKind kind, string answer, AiQuizDifficulty difficulty = AiQuizDifficulty.Easy) =>
         AiQuizItem.Create(picture.Id, 1, QuizPictureRater.ContentHashOf(picture), picture.Country, picture.SourceType, Model, QuizRounds.AskedAt,
-            [AiQuizItemQuestion.Create(kind, answer, ["Decoy 1", "Decoy 2", "Decoy 3"], difficulty)]);
+            [AiQuizItemQuestion.Create(kind, answer, ["Decoy 1", "Decoy 2", "Decoy 3"], difficulty, $"How to tell {answer}.", ["Why 1.", "", "Why 3."])]);
 
     private StartQuizRoundHandler Handler()
     {
@@ -318,7 +454,10 @@ public sealed class StartQuizRoundHandlerTests
         var rater = new QuizPictureRater(_chat, _catalog, _relay, _budget, _items, _rounds, new KnownPlaceDirectory(_places), Options.Create(_ai),
             Options.Create(_settings), TimeProvider.System, NullLogger<QuizPictureRater>.Instance);
 
-        return new StartQuizRoundHandler(_index, _items, _rounds, rater, new QuizPictureDraw(_index, _items, countries, rater), overlap, countries, Options.Create(_settings), Options.Create(_ai),
-            TimeProvider.System, NullLogger<StartQuizRoundHandler>.Instance);
+        var lookAlikes = new QuizLookAlikeQuestion(_index, _items, _reports, _relay, _composer, rater, _chat, _catalog, _budget, TimeProvider.System,
+            NullLogger<QuizLookAlikeQuestion>.Instance);
+
+        return new StartQuizRoundHandler(_index, _items, _rounds, _reports, rater, new QuizPictureDraw(_index, _items, countries, rater), overlap, countries,
+            lookAlikes, Options.Create(_settings), Options.Create(_ai), TimeProvider.System, NullLogger<StartQuizRoundHandler>.Instance);
     }
 }

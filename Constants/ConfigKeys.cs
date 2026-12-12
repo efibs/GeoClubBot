@@ -52,11 +52,16 @@ public static class ConfigKeys
 
     public const string AiIngestionCronScheduleConfigurationKey = "AI:IngestionSchedule";
 
+    public const string AiIngestionRetryCronScheduleConfigurationKey = "AI:IngestionRetrySchedule";
+
     public const string AiCaptionCronScheduleConfigurationKey = "AI:CaptionSchedule";
 
     public const string AiQuizRatingCronScheduleConfigurationKey = "AI:QuizRatingSchedule";
 
     public const string AiQuizRevealCronScheduleConfigurationKey = "AI:QuizRevealSchedule";
+    public const string AiQuizSeriesCronScheduleConfigurationKey = "AI:QuizSeriesSchedule";
+    public const string AiQuizDailyCronScheduleConfigurationKey = "AI:QuizDailySchedule";
+    public const string AiQuizDailyTimeZoneConfigurationKey = "AI:QuizDailyTimeZone";
 
     public const string AiClueOfTheDayCronScheduleConfigurationKey = "AI:ClueOfTheDaySchedule";
 

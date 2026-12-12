@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Threading.RateLimiting;
+using Configuration;
 using Infrastructure.OutputAdapters.AI.OpenRouter;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
@@ -230,7 +231,7 @@ internal static class ResiliencePipelines
             FailureRatio = 0.5,
             SamplingDuration = TimeSpan.FromSeconds(60),
             MinimumThroughput = 5,
-            BreakDuration = TimeSpan.FromMinutes(2),
+            BreakDuration = OpenRouterConfiguration.CircuitBreakDuration,
             // A 429 means we were early, not that the provider is down, and the retry already waits it
             // out. Counting it would open the circuit and fail every call for two minutes over pacing.
             ShouldHandle = args => ValueTask.FromResult(

@@ -15,6 +15,7 @@ public class EfAiQuizItemRepository(GeoClubBotDbContext dbContext) : IAiQuizItem
         var difficulties = draw.Difficulties.ToList();
         var questions = dbContext.AiQuizItemQuestions
             .Where(question => kinds.Contains(question.Kind) && difficulties.Contains(question.Difficulty))
+            .Where(question => !dbContext.AiQuizRetiredQuestions.Any(retired => retired.ChunkId == question.ChunkId && retired.Kind == question.Kind))
             .Select(question => question.ChunkId);
 
         var query = dbContext.AiQuizItems
@@ -25,6 +26,17 @@ public class EfAiQuizItemRepository(GeoClubBotDbContext dbContext) : IAiQuizItem
         {
             var spellings = countries.ToList();
             query = query.Where(item => item.Country != null && spellings.Contains(item.Country));
+        }
+
+        if (draw.Topic is { } topic)
+        {
+            query = query.Where(item => item.Topic == topic);
+        }
+
+        if (draw.ExcludedChunkIds is { Count: > 0 } excludedIds)
+        {
+            var ids = excludedIds.ToList();
+            query = query.Where(item => !ids.Contains(item.ChunkId));
         }
 
         if (draw.ExcludedSourceType is { } excluded)
@@ -62,6 +74,22 @@ public class EfAiQuizItemRepository(GeoClubBotDbContext dbContext) : IAiQuizItem
             .ConfigureAwait(false);
 
         return [.. chunkIds.Select(id => items.First(item => item.ChunkId == id))];
+    }
+
+    public async Task<IReadOnlySet<Guid>> ReadAskableAsync(IReadOnlyCollection<Guid> chunkIds, int version, CancellationToken cancellationToken = default)
+    {
+        if (chunkIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var ids = chunkIds.ToList();
+        return (await dbContext.AiQuizItems
+            .AsNoTracking()
+            .Where(item => item.Version == version && ids.Contains(item.ChunkId) && item.Questions.Any())
+            .Select(item => item.ChunkId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false)).ToHashSet();
     }
 
     public async Task<IReadOnlyDictionary<Guid, string>> ReadContentHashesAsync(
@@ -112,6 +140,43 @@ public class EfAiQuizItemRepository(GeoClubBotDbContext dbContext) : IAiQuizItem
             .ConfigureAwait(false);
     }
 
+    public async Task<QuizReviewEntry?> ReadReviewAsync(QuizReviewQueue queue, int version, int skip, CancellationToken cancellationToken = default)
+    {
+        var questions = queue switch
+        {
+            QuizReviewQueue.Retired =>
+                from question in dbContext.AiQuizItemQuestions
+                join retired in dbContext.AiQuizRetiredQuestions
+                    on new { question.ChunkId, question.Kind } equals new { retired.ChunkId, retired.Kind }
+                orderby retired.RetiredAtUtc descending, question.ChunkId, question.Kind
+                select new { question.ChunkId, question.Kind },
+            _ =>
+                from question in dbContext.AiQuizItemQuestions
+                join item in dbContext.AiQuizItems on question.ChunkId equals item.ChunkId
+                let open = dbContext.AiQuizReports.Count(report =>
+                    report.ChunkId == question.ChunkId && report.Kind == question.Kind && report.DismissedAtUtc == null)
+                where item.Version == version
+                      && !dbContext.AiQuizRetiredQuestions.Any(retired => retired.ChunkId == question.ChunkId && retired.Kind == question.Kind)
+                      && (open > 0 || question.ReviewedAtUtc == null)
+                orderby open descending, item.RatedAtUtc descending, question.ChunkId, question.Kind
+                select new { question.ChunkId, question.Kind }
+        };
+
+        var count = await questions.CountAsync(cancellationToken).ConfigureAwait(false);
+        var at = await questions.Skip(Math.Max(0, skip)).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (at is null)
+        {
+            return null;
+        }
+
+        var reviewed = await dbContext.AiQuizItems
+            .AsNoTracking()
+            .Include(item => item.Questions)
+            .FirstAsync(item => item.ChunkId == at.ChunkId, cancellationToken)
+            .ConfigureAwait(false);
+        return new QuizReviewEntry(reviewed, reviewed.Questions.First(question => question.Kind == at.Kind), count);
+    }
+
     public async Task<(int Rated, int WithQuestions)> CountAsync(int version, CancellationToken cancellationToken = default)
     {
         var rated = await dbContext.AiQuizItems.CountAsync(item => item.Version == version, cancellationToken).ConfigureAwait(false);
@@ -126,6 +191,88 @@ public class EfAiQuizRoundRepository(GeoClubBotDbContext dbContext) : IAiQuizRou
 {
     public void Add(AiQuizRound round) => dbContext.AiQuizRounds.Add(round);
 
+    public void Remove(IEnumerable<AiQuizRound> rounds) => dbContext.AiQuizRounds.RemoveRange(rounds);
+
+    /// <summary>Daily questions read back for a streak: more than a year of them is no streak anyone keeps.</summary>
+    private const int DailyStreakDays = 400;
+
+    public async Task<IReadOnlyList<QuizAnswerRecord>> ReadAnswersAsync(ulong userId, CancellationToken cancellationToken = default)
+    {
+        var answers = await dbContext.AiQuizGuesses
+            .AsNoTracking()
+            .Where(guess => guess.UserId == userId)
+            .Join(dbContext.AiQuizRounds, guess => guess.RoundId, round => round.Id, (guess, round) => new
+            {
+                round.Kind,
+                round.CountryName,
+                round.Options,
+                round.CorrectIndex,
+                Topic = dbContext.AiQuizItems.Where(item => item.ChunkId == round.ChunkId).Select(item => item.Topic).FirstOrDefault(),
+                guess.Correct,
+                guess.OptionIndex
+            })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return answers
+            .Select(answer => new QuizAnswerRecord(
+                answer.Kind,
+                // A "which country" round's country is its right answer; the others name the one they are within.
+                answer.Kind == AiQuizQuestionKind.Country ? answer.Options.ElementAtOrDefault(answer.CorrectIndex) : answer.CountryName,
+                answer.Kind == AiQuizQuestionKind.Region ? answer.Options.ElementAtOrDefault(answer.CorrectIndex) : null,
+                answer.Topic,
+                answer.Correct,
+                answer.Options.ElementAtOrDefault(answer.OptionIndex) ?? string.Empty))
+            .ToList();
+    }
+
+    public Task<bool> HasDailyAsync(DateOnly date, CancellationToken cancellationToken = default) =>
+        dbContext.AiQuizRounds.AnyAsync(round => round.DailyDate == date, cancellationToken);
+
+    public async Task<IReadOnlyDictionary<ulong, int>> ReadDailyStreaksAsync(IReadOnlyCollection<ulong> userIds, CancellationToken cancellationToken = default)
+    {
+        if (userIds.Count == 0)
+        {
+            return new Dictionary<ulong, int>();
+        }
+
+        var days = await dbContext.AiQuizRounds
+            .AsNoTracking()
+            .Where(round => round.DailyDate != null)
+            .OrderByDescending(round => round.DailyDate)
+            .Take(DailyStreakDays)
+            .Select(round => new { round.Id, Revealed = round.RevealedAtUtc != null })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var ids = days.Select(day => day.Id).ToList();
+        var users = userIds.ToList();
+        var guesses = await dbContext.AiQuizGuesses
+            .AsNoTracking()
+            .Where(guess => ids.Contains(guess.RoundId) && users.Contains(guess.UserId))
+            .Select(guess => new { guess.RoundId, guess.UserId, guess.Correct })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var byUser = guesses.ToLookup(guess => guess.UserId);
+
+        var streaks = new Dictionary<ulong, int>();
+        foreach (var user in byUser)
+        {
+            var right = user.ToDictionary(guess => guess.RoundId, guess => guess.Correct);
+            streaks[user.Key] = AiQuizDailyStreak.Of(days.Select(day =>
+                new AiQuizDailyStreak.Day(day.Revealed, right.TryGetValue(day.Id, out var correct) ? correct : null)));
+        }
+
+        return streaks;
+    }
+
+    public async Task<IReadOnlyList<AiQuizRound>> ReadSeriesAsync(Guid seriesId, CancellationToken cancellationToken = default) =>
+        await dbContext.AiQuizRounds
+            .Include(round => round.Guesses)
+            .Where(round => round.SeriesId == seriesId)
+            .OrderBy(round => round.SeriesPosition)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
     public Task<AiQuizRound?> ReadAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.AiQuizRounds
             .Include(round => round.Guesses)
@@ -134,7 +281,7 @@ public class EfAiQuizRoundRepository(GeoClubBotDbContext dbContext) : IAiQuizRou
     public async Task<IReadOnlyList<AiQuizRound>> ReadDueAsync(DateTimeOffset nowUtc, int max, CancellationToken cancellationToken = default) =>
         await dbContext.AiQuizRounds
             .Include(round => round.Guesses)
-            .Where(round => round.RevealedAtUtc == null && round.RevealAtUtc <= nowUtc)
+            .Where(round => round.RevealedAtUtc == null && round.RevealAtUtc <= nowUtc && round.SeriesId == null && round.PracticeUserId == null)
             .OrderBy(round => round.RevealAtUtc)
             .Take(Math.Max(1, max))
             .ToListAsync(cancellationToken)
@@ -183,5 +330,31 @@ public class EfAiQuizRoundRepository(GeoClubBotDbContext dbContext) : IAiQuizRou
                 .ThenBy(line => line.Answered)
                 .ThenBy(line => line.UserId)
         ];
+    }
+
+    public async Task<IReadOnlyDictionary<ulong, QuizStreak>> ReadStreaksAsync(
+        IReadOnlyCollection<ulong> userIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (userIds.Count == 0)
+        {
+            return new Dictionary<ulong, QuizStreak>();
+        }
+
+        var ids = userIds.Distinct().ToList();
+        var streaks = await dbContext.AiQuizGuesses
+            .AsNoTracking()
+            .Where(guess => ids.Contains(guess.UserId))
+            .GroupBy(guess => guess.UserId)
+            .Select(group => new
+            {
+                UserId = group.Key,
+                Current = group.OrderByDescending(guess => guess.AnsweredAtUtc).ThenByDescending(guess => guess.RoundId).Select(guess => guess.Streak).First(),
+                Best = group.Max(guess => guess.Streak)
+            })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return streaks.ToDictionary(streak => streak.UserId, streak => new QuizStreak(streak.Current, streak.Best));
     }
 }

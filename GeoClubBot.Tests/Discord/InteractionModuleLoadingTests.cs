@@ -7,6 +7,8 @@ using FluentAssertions;
 using GeoClubBot.Discord.InputAdapters.Interactions.AI;
 using GeoClubBot.Tests.TestBuilders;
 using NSubstitute;
+using UseCases.OutputPorts.Repositories;
+using UseCases.UseCases.AI.Quiz;
 using Xunit;
 
 namespace GeoClubBot.Tests.Discord;
@@ -78,9 +80,15 @@ public sealed partial class InteractionModuleLoadingTests
             .OfType<ButtonComponent>()
             .Select(button => button.CustomId)
             .Concat([ComponentIds.AiQuizRightButtonId, ComponentIds.AiQuizWrongButtonId, "ai-quiz-again:0:"])
+            .Concat(ButtonIdsOf(AiQuizFormatter.ReportReasons(round.Id)))
+            .Concat(ButtonIdsOf(AiQuizFormatter.RetireButtons(round.ChunkId, round.Kind, retired: false)))
+            .Concat(ButtonIdsOf(AiQuizFormatter.RetireButtons(round.ChunkId, round.Kind, retired: true)))
+            .Concat(ButtonIdsOf(AiQuizReviewFormatter.Buttons(Review(round, retired: false), QuizReviewQueue.ToReview)))
+            .Concat(ButtonIdsOf(AiQuizReviewFormatter.Buttons(Review(round, retired: true), QuizReviewQueue.Retired)))
+            .Append(AiQuizFormatter.SeriesStopId(Guid.NewGuid()))
             .ToList();
 
-        buttonIds.Should().HaveCount(revealed ? 8 : 9);
+        buttonIds.Should().HaveCount(revealed ? 21 : 22);
         foreach (var id in buttonIds)
         {
             var interaction = Substitute.For<IComponentInteraction>();
@@ -89,6 +97,17 @@ public sealed partial class InteractionModuleLoadingTests
             service.SearchComponentCommand(interaction).IsSuccess.Should().BeTrue($"the button id '{id}' must reach a handler");
         }
     }
+
+    private static QuizReview Review(AiQuizRound round, bool retired)
+    {
+        var item = AiQuizItem.Create(round.ChunkId, 1, "hash", null, null, null, round.AskedAtUtc,
+            [AiQuizItemQuestion.Create(round.Kind, round.CorrectOption, ["A", "B", "C"], round.Difficulty)]);
+        return new QuizReview(retired ? QuizReviewQueue.Retired : QuizReviewQueue.ToReview, item, item.Questions[0], round, [],
+            retired ? AiQuizRetiredQuestion.Create(round.ChunkId, round.Kind, 1, null, round.AskedAtUtc) : null, 0, 2);
+    }
+
+    private static IEnumerable<string> ButtonIdsOf(MessageComponent component) =>
+        component.Components.OfType<ActionRowComponent>().SelectMany(row => row.Components).OfType<ButtonComponent>().Select(button => button.CustomId);
 
     /// <summary>
     /// Discord takes a command's default permissions from its top-level group only, so a subcommand's own

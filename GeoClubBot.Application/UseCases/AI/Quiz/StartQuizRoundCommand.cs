@@ -18,12 +18,16 @@ namespace UseCases.UseCases.AI.Quiz;
 /// <param name="Country">A country to draw from, as the member wrote it; null draws from every country.</param>
 /// <param name="LesserKnownOnly">Leave out PlonkIt's pictures and the clues PlonkIt has a tip like.</param>
 /// <param name="Difficulty">The difficulty asked for; null draws easy and medium questions.</param>
+/// <param name="ExcludedChunkIds">Pictures not to draw: a series' earlier questions (#576).</param>
 public sealed record StartQuizRoundCommand(
     ulong ChannelId,
     ulong UserId,
     string? Country = null,
     bool LesserKnownOnly = false,
-    AiQuizDifficulty? Difficulty = null) : ICommand<Result<AiQuizRound>>;
+    AiQuizDifficulty? Difficulty = null,
+    AiQuizTopic? Topic = null,
+    IReadOnlySet<Guid>? ExcludedChunkIds = null,
+    bool WhichOne = false) : ICommand<Result<AiQuizRound>>;
 
 public static class QuizErrorCodes
 {
@@ -34,6 +38,11 @@ public static class QuizErrorCodes
     public const string AlreadyGuessed = "ai.quiz_already_guessed";
     public const string AlreadyRevealed = "ai.quiz_already_revealed";
     public const string NotYoursToReveal = "ai.quiz_not_yours_to_reveal";
+    public const string AlreadyReported = "ai.quiz_already_reported";
+    public const string SeriesRunning = "ai.quiz_series_running";
+    public const string SeriesNotFound = "ai.quiz_series_not_found";
+    public const string NotYourStats = "ai.quiz_not_your_stats";
+    public const string NotYoursToStop = "ai.quiz_not_yours_to_stop";
 }
 
 /// <summary>
@@ -48,10 +57,12 @@ public sealed partial class StartQuizRoundHandler(
     IKnowledgeIndex knowledgeIndex,
     IAiQuizItemRepository items,
     IAiQuizRoundRepository rounds,
+    IAiQuizReportRepository reports,
     QuizPictureRater rater,
     QuizPictureDraw pictureDraw,
     MainGuideOverlap mainGuide,
     KnowledgeCountryDirectory countryDirectory,
+    QuizLookAlikeQuestion lookAlikes,
     IOptions<AiQuizConfiguration> configuration,
     IOptions<AiConfiguration> aiConfiguration,
     TimeProvider timeProvider,
@@ -77,26 +88,36 @@ public sealed partial class StartQuizRoundHandler(
         if (!string.IsNullOrWhiteSpace(request.Country))
         {
             var gazetteer = await countryDirectory.ReadAsync(cancellationToken).ConfigureAwait(false);
-            var mentions = gazetteer.Resolve(request.Country);
-            if (mentions.Count != 1)
+            var resolved = ResolveCountry(gazetteer, request.Country);
+            if (resolved.IsFailure)
             {
-                return Error.Validation(QuizErrorCodes.UnknownCountry,
-                    mentions.Count == 0
-                        ? $"No indexed guide covers '{request.Country.Trim()}'."
-                        : $"'{request.Country.Trim()}' is several countries; name one.");
+                return resolved.Error;
             }
 
-            spellings = mentions[0].IndexNames;
-            countryName = IsoCountries.Resolve(mentions[0].Name, gazetteer) is { } code
-                ? IsoCountries.NameOf(code)
-                : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(mentions[0].Name);
+            (spellings, countryName) = resolved.Value;
+        }
+
+        // "Which one is from X?" (#580): built from a rated picture and its look-alikes, never rated itself.
+        if (request.WhichOne)
+        {
+            if (await lookAlikes.BuildAsync(request, spellings, settings, cancellationToken).ConfigureAwait(false) is not { } built)
+            {
+                LogNotReady(logger, request.Country ?? "any country", "which one", request.Topic?.ToString() ?? "any topic", request.LesserKnownOnly);
+                return Error.NotFound(QuizErrorCodes.NotReady,
+                    "No \"which one\" question could be put together just now: it needs four look-alike pictures and a model to check them. Try again later, or without the option.");
+            }
+
+            rounds.Add(built);
+            return built;
         }
 
         var wanted = new QuizWanted(
             spellings is null
                 ? [[AiQuizQuestionKind.Country, AiQuizQuestionKind.Region]]
                 : [[AiQuizQuestionKind.Region], [AiQuizQuestionKind.Clue]],
-            request.Difficulty is { } difficulty ? [difficulty] : [AiQuizDifficulty.Easy, AiQuizDifficulty.Medium]);
+            request.Difficulty is { } difficulty ? [difficulty] : [AiQuizDifficulty.Easy, AiQuizDifficulty.Medium],
+            request.Topic,
+            request.ExcludedChunkIds ?? new HashSet<Guid>());
         var excluded = request.LesserKnownOnly ? MainGuideOverlap.MainGuide : null;
 
         var picked = await DrawRatedAsync(wanted, spellings, excluded, request.LesserKnownOnly, cancellationToken).ConfigureAwait(false)
@@ -104,10 +125,11 @@ public sealed partial class StartQuizRoundHandler(
 
         if (picked is not { } pick)
         {
-            LogNotReady(logger, request.Country ?? "any country", request.Difficulty?.ToString() ?? "easy or medium", request.LesserKnownOnly);
+            LogNotReady(logger, request.Country ?? "any country", request.Difficulty?.ToString() ?? "easy or medium",
+                request.Topic?.ToString() ?? "any topic", request.LesserKnownOnly);
             return Error.NotFound(QuizErrorCodes.NotReady,
                 "No picture is ready for that choice yet. Pictures are rated for the quiz every night, so try again later"
-                + (request.Difficulty is null && request.Country is null && !request.LesserKnownOnly ? "." : ", or with fewer filters."));
+                + (request.Difficulty is null && request.Country is null && !request.LesserKnownOnly && request.Topic is null ? "." : ", or with fewer filters."));
         }
 
         var round = ToRound(pick.Hit, pick.Question, countryName, request, settings, timeProvider.GetUtcNow());
@@ -127,7 +149,8 @@ public sealed partial class StartQuizRoundHandler(
         foreach (var kinds in wanted.KindGroups)
         {
             var drawn = await items.DrawAsync(
-                    new QuizItemDraw(kinds, wanted.Difficulties, rater.Version, spellings?.ToList(), excluded),
+                    new QuizItemDraw(kinds, wanted.Difficulties, rater.Version, spellings?.ToList(), excluded, wanted.Topic,
+                        wanted.ExcludedChunkIds.Count > 0 ? [.. wanted.ExcludedChunkIds] : null),
                     CandidatesPerDraw,
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -152,10 +175,12 @@ public sealed partial class StartQuizRoundHandler(
             var fresh = drawn.Where(item => !stale.Contains(item.ChunkId)).Select(item => byId[item.ChunkId]).ToList();
             fresh = await KeepLesserKnownAsync(fresh, lesserKnownOnly, cancellationToken).ConfigureAwait(false);
 
+            // The draw leaves out pictures whose every question is retired; one of a picture's questions may still be (#582).
+            var retired = await reports.ReadRetiredAsync([.. drawn.Select(item => item.ChunkId)], cancellationToken).ConfigureAwait(false);
             foreach (var item in drawn)
             {
                 var hit = fresh.FirstOrDefault(candidate => candidate.Id == item.ChunkId);
-                if (hit is not null && wanted.QuestionOf(item, kinds) is { } question)
+                if (hit is not null && wanted.QuestionOf(item, kinds, retired) is { } question)
                 {
                     return (hit, question);
                 }
@@ -184,7 +209,9 @@ public sealed partial class StartQuizRoundHandler(
 
         // A few more than will be rated, each from another country, since a lesser-known quiz leaves some out.
         var candidates = (await pictureDraw.DrawUnratedAsync(attempts * 3, spellings, excluded, attempts * 6, cancellationToken).ConfigureAwait(false)).ToList();
-        candidates = await KeepLesserKnownAsync(candidates, lesserKnownOnly, cancellationToken).ConfigureAwait(false);
+        candidates = await KeepLesserKnownAsync(
+                [.. candidates.Where(candidate => !wanted.ExcludedChunkIds.Contains(candidate.Id))], lesserKnownOnly, cancellationToken)
+            .ConfigureAwait(false);
         if (candidates.Count == 0)
         {
             return null;
@@ -212,9 +239,11 @@ public sealed partial class StartQuizRoundHandler(
 
             if (outcome.Item is { } item)
             {
+                // Rated again after a version change, a picture keeps the questions retired before (#582).
+                var retired = await reports.ReadRetiredAsync([item.ChunkId], cancellationToken).ConfigureAwait(false);
                 foreach (var kinds in wanted.KindGroups)
                 {
-                    if (wanted.QuestionOf(item, kinds) is { } question)
+                    if (wanted.QuestionOf(item, kinds, retired) is { } question)
                     {
                         return (picture, question);
                     }
@@ -249,18 +278,7 @@ public sealed partial class StartQuizRoundHandler(
         var options = question.Decoys.Take(AiQuizRound.OptionCount - 1).Append(question.Answer).ToArray();
         Random.Shared.Shuffle(options);
 
-        var guide = string.IsNullOrWhiteSpace(hit.Title) ? "a community guide" : hit.Title.Trim();
-        var section = SectionLabel.Clean(hit.SectionPath);
-        if (section.StartsWith(guide, StringComparison.OrdinalIgnoreCase))
-        {
-            section = section[guide.Length..].TrimStart(' ', '>', '—').Trim();
-        }
-
-        var explanation = string.Join(' ', hit.Text.Split(default(char[]), StringSplitOptions.RemoveEmptyEntries));
-        if (explanation.Length > MaxExplanationLength)
-        {
-            explanation = $"{explanation[..MaxExplanationLength].TrimEnd()}…";
-        }
+        var (guide, section, explanation) = GuideOf(hit);
 
         // "Where in Mongolia…": the country the question is within, the picture's own for a regional or
         // clue question even when the member spelt it otherwise.
@@ -286,20 +304,85 @@ public sealed partial class StartQuizRoundHandler(
             request.ChannelId,
             request.UserId,
             nowUtc,
-            TimeSpan.FromMinutes(Math.Max(1, settings.RevealAfterMinutes)));
+            TimeSpan.FromMinutes(Math.Max(1, settings.RevealAfterMinutes)),
+            SpeedOf(settings),
+            question.HowToTell,
+            question.DecoyNotes.Count > 0 ? [.. options.Select(option => question.NoteOn(option) ?? string.Empty)] : null,
+            request.Topic);
+    }
+
+    /// <summary>How right answers' points fall with time (#578); null when speed points are off.</summary>
+    /// <summary>The guide a picture is from, its section, and its words as a question's explanation.</summary>
+    internal static (string Guide, string Section, string Explanation) GuideOf(KnowledgeHit hit, int maxLength = MaxExplanationLength)
+    {
+        var guide = string.IsNullOrWhiteSpace(hit.Title) ? "a community guide" : hit.Title.Trim();
+        var section = SectionLabel.Clean(hit.SectionPath);
+        if (section.StartsWith(guide, StringComparison.OrdinalIgnoreCase))
+        {
+            section = section[guide.Length..].TrimStart(' ', '>', '—').Trim();
+        }
+
+        var explanation = string.Join(' ', hit.Text.Split(default(char[]), StringSplitOptions.RemoveEmptyEntries));
+        if (explanation.Length > maxLength)
+        {
+            explanation = $"{explanation[..maxLength].TrimEnd()}…";
+        }
+
+        return (guide, section, explanation);
+    }
+
+    /// <summary>A country as a member typed it: the index's spellings to draw by, and the name a question uses.</summary>
+    public static Result<(IReadOnlyList<string> Spellings, string Name)> ResolveCountry(CountryGazetteer gazetteer, string country)
+    {
+        ArgumentNullException.ThrowIfNull(gazetteer);
+        ArgumentException.ThrowIfNullOrWhiteSpace(country);
+
+        var mentions = gazetteer.Resolve(country);
+        if (mentions.Count != 1)
+        {
+            return Error.Validation(QuizErrorCodes.UnknownCountry,
+                mentions.Count == 0
+                    ? $"No indexed guide covers '{country.Trim()}'."
+                    : $"'{country.Trim()}' is several countries; name one.");
+        }
+
+        var name = IsoCountries.Resolve(mentions[0].Name, gazetteer) is { } code
+            ? IsoCountries.NameOf(code)
+            : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(mentions[0].Name);
+        return (mentions[0].IndexNames, name);
+    }
+
+    public static AiQuizSpeedRule? SpeedOf(AiQuizConfiguration settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return settings.Speed is { Enabled: true } speed
+            ? new AiQuizSpeedRule(TimeSpan.FromSeconds(speed.FullPointsSeconds), speed.LowestPercent)
+            : null;
     }
 
     /// <param name="KindGroups">The kinds of question asked, a group at a time: each group drawn together, the next only when it has none.</param>
-    private sealed record QuizWanted(IReadOnlyList<IReadOnlyList<AiQuizQuestionKind>> KindGroups, IReadOnlyList<AiQuizDifficulty> Difficulties)
+    private sealed record QuizWanted(
+        IReadOnlyList<IReadOnlyList<AiQuizQuestionKind>> KindGroups,
+        IReadOnlyList<AiQuizDifficulty> Difficulties,
+        AiQuizTopic? Topic,
+        IReadOnlySet<Guid> ExcludedChunkIds)
     {
-        /// <summary>The item's first question of one of the kinds, at a difficulty wanted; null when it has none.</summary>
-        public AiQuizItemQuestion? QuestionOf(AiQuizItem item, IReadOnlyList<AiQuizQuestionKind> kinds) =>
-            kinds.Select(item.QuestionOf).FirstOrDefault(question => question is not null && Difficulties.Contains(question.Difficulty));
+        /// <summary>The item's first question of one of the kinds, at a difficulty wanted and not retired; null when it has none.</summary>
+        public AiQuizItemQuestion? QuestionOf(
+            AiQuizItem item,
+            IReadOnlyList<AiQuizQuestionKind> kinds,
+            IReadOnlyCollection<(Guid ChunkId, AiQuizQuestionKind Kind)> retired) =>
+            (Topic is { } topic && item.Topic != topic) || ExcludedChunkIds.Contains(item.ChunkId)
+                ? null
+                : kinds.Select(item.QuestionOf).FirstOrDefault(question =>
+                question is not null
+                && Difficulties.Contains(question.Difficulty)
+                && !retired.Contains((item.ChunkId, question.Kind)));
     }
 
     [LoggerMessage(LogLevel.Information, "Quiz: asking {SourceUrl} as a {Kind} question ({Difficulty}) for {Country}.")]
     static partial void LogStarted(ILogger logger, string sourceUrl, AiQuizQuestionKind kind, AiQuizDifficulty difficulty, string country);
 
-    [LoggerMessage(LogLevel.Information, "Quiz: nothing ready for {Country}, {Difficulty} (lesser-known only: {LesserKnown}).")]
-    static partial void LogNotReady(ILogger logger, string country, string difficulty, bool lesserKnown);
+    [LoggerMessage(LogLevel.Information, "Quiz: nothing ready for {Country}, {Difficulty}, {Topic} (lesser-known only: {LesserKnown}).")]
+    static partial void LogNotReady(ILogger logger, string country, string difficulty, string topic, bool lesserKnown);
 }

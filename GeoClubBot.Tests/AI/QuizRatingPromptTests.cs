@@ -289,6 +289,91 @@ public sealed class QuizRatingPromptTests
         messages[1].Parts.OfType<AiImagePart>().Select(part => part.Url).Should().Equal("data:image/png;base64,AAAA");
     }
 
+    [Fact]
+    public void Parse_KeepsEachQuestionsHowToTell_AsAShortSentence()
+    {
+        var rating = Parse(FullReply.Replace("Lesson: country", "Lesson: region")
+            + "\nRegion tell: \"the red reflector band only appears on Saaremaa's ring road\""
+            + "\nClue tell: Estonia is the only Baltic country with a red reflector!"
+            + "\nCountry tell: a red reflector on a black band means Estonia.");
+
+        rating.Questions.Single(question => question.Kind == AiQuizQuestionKind.Region).HowToTell
+            .Should().Be("The red reflector band only appears on Saaremaa's ring road.");
+        rating.Questions.Single(question => question.Kind == AiQuizQuestionKind.Clue).HowToTell
+            .Should().Be("Estonia is the only Baltic country with a red reflector!");
+    }
+
+    [Theory]
+    [InlineData("no")]
+    [InlineData("none.")]
+    [InlineData("")]
+    public void Parse_LeavesOutAHowToTellTheModelCouldNotWrite(string tell) =>
+        Parse(FullReply + "\nCountry tell: " + tell).Questions[0].HowToTell.Should().BeNull();
+
+    [Fact]
+    public void Parse_LeavesOutAHowToTellThatIsNoShortLine() =>
+        Parse(FullReply + "\nCountry tell: " + new string('a', QuizRatingPrompt.MaxTellLength + 1)).Questions[0].HowToTell.Should().BeNull();
+
+    [Fact]
+    public void BuildMessages_AsksForAHowToTellPerQuestion()
+    {
+        var messages = QuizRatingPrompt.BuildMessages(QuizRounds.Picture("Estonian bollards."), "Estonia", "data:image/png;base64,AAAA");
+
+        messages[1].ToPlainText().Should().Contain("Country tell:").And.Contain("Region tell:").And.Contain("Clue tell:");
+        messages[0].ToPlainText().Should().Contain("Use only what the guide's words say");
+    }
+
+    [Fact]
+    public void Parse_KeepsAWhyNotPerWrongAnswer_InTheWrongAnswersOrder()
+    {
+        var rating = Parse(FullReply + "\nCountry why not: Finland: Finnish bollards have a yellow band; Republic of Latvia: white reflectors; Lithuania: no");
+
+        rating.Questions[0].DecoyNotes.Should().Equal("White reflectors.", string.Empty, "Finnish bollards have a yellow band.");
+    }
+
+    [Fact]
+    public void Parse_KeepsWhyNotLinesWrittenOneAWrongAnswerPerLine()
+    {
+        var rating = Parse(FullReply.Replace("Lesson: country", "Lesson: region")
+            + "\nRegion why not:\n- Tartu County: inland, no sea ice roads\n- Harju County: Tallinn's suburbs\nClue tell: no");
+
+        rating.Questions.Single(question => question.Kind == AiQuizQuestionKind.Region).DecoyNotes
+            .Should().Equal("Inland, no sea ice roads.", string.Empty, "Tallinn's suburbs.");
+    }
+
+    [Theory]
+    [InlineData("no")]
+    [InlineData("Sweden: it is not in the answers")]
+    [InlineData("Latvia white reflectors")]
+    public void Parse_KeepsNoWhyNot_ThatNamesNoWrongAnswer(string line) =>
+        Parse(FullReply + "\nCountry why not: " + line).Questions[0].DecoyNotes.Should().BeEmpty();
+
+    [Fact]
+    public void BuildMessages_AsksWhyEachWrongAnswerIsWrong_AndToLeaveOutWhatCannotBeBacked()
+    {
+        var messages = QuizRatingPrompt.BuildMessages(QuizRounds.Picture("Estonian bollards."), "Estonia", "data:image/png;base64,AAAA");
+
+        messages[1].ToPlainText().Should().Contain("Country why not:").And.Contain("Region why not:").And.Contain("Clue why not:");
+        messages[0].ToPlainText().Should().Contain("leave out any wrong answer you cannot back");
+    }
+
+    [Fact]
+    public void Parse_ReadsTheTopic_AndCallsAnythingOffTheListOther()
+    {
+        Parse(FullReply.Replace("Lesson: country", "Topic: bollards\nLesson: country")).Topic.Should().Be(AiQuizTopic.Bollards);
+        Parse(FullReply.Replace("Lesson: country", "Topic: the sky\nLesson: country")).Topic.Should().Be(AiQuizTopic.Other);
+        Parse(FullReply).Topic.Should().Be(AiQuizTopic.Other);
+    }
+
+    [Fact]
+    public void BuildMessages_AsksForTheTopicFromTheList()
+    {
+        var messages = QuizRatingPrompt.BuildMessages(QuizRounds.Picture("Estonian bollards."), "Estonia", "data:image/png;base64,AAAA");
+
+        messages[1].ToPlainText().Should().Contain("Topic: one from the list");
+        messages[0].ToPlainText().Should().Contain("utility poles, road signs, licence plates");
+    }
+
     private static QuizRating Parse(string reply) => QuizRatingPrompt.Parse(reply, "EE", Places);
 
     private static KnownPlace Town(string name, string countryCode, long population) =>

@@ -88,6 +88,19 @@ public sealed class AiSourcesFormatterTests
     }
 
     [Fact]
+    public void DescribeRun_SaysPicturesAreStillOwed_WhenTheRunPausedThem()
+    {
+        var paused = new IngestionReport(5, 5, 0, 0, 0, 0, BudgetExhausted: false,
+            PicturesPaused: true, PicturesPostponed: 4);
+
+        AiSourcesFormatter.DescribeRun(paused).Should().Contain("indexed as text only")
+            .And.Contain("4 source(s) due only for their pictures");
+        AiSourcesFormatter.DescribeRun(paused with { PicturesPostponed = 0 }).Should().Contain("still owed")
+            .And.NotContain("due only for their pictures");
+        AiSourcesFormatter.DescribeRun(paused with { PicturesPaused = false }).Should().NotContain("text only");
+    }
+
+    [Fact]
     public void DescribeCounts_MentionsUnlistedSourcesOnlyWhenThereAreAny()
     {
         AiSourcesFormatter.DescribeCounts(new KnowledgeSourceCounts(10, 1, 6, 1, 1, 1))

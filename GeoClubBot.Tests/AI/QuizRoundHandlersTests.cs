@@ -24,6 +24,7 @@ public sealed class QuizRoundHandlersTests
 
     private readonly IAiQuizRoundRepository _rounds = Substitute.For<IAiQuizRoundRepository>();
     private readonly IAiQuizItemRepository _items = Substitute.For<IAiQuizItemRepository>();
+    private readonly IAiQuizPracticeRepository _practice = Substitute.For<IAiQuizPracticeRepository>();
     private readonly FakeTimeProvider _time = new(QuizRounds.AskedAt.AddMinutes(1));
     private readonly AiQuizConfiguration _settings = new();
 
@@ -51,7 +52,45 @@ public sealed class QuizRoundHandlersTests
         question.RightGuesses.Should().Be(4);
         question.Difficulty.Should().Be(AiQuizDifficulty.Easy, "4 of 5 members got the Monaco-like question right: 80 % is easy");
         question.RatedDifficulty.Should().Be(AiQuizDifficulty.Hard);
-        result.Value.Guess.Points.Should().Be(3, "the round keeps the points it was posted with");
+        result.Value.Guess.Points.Should().Be(30, "the round keeps the points it was posted with");
+    }
+
+    [Theory]
+    [InlineData(true, 4, 5)]
+    [InlineData(false, 4, 0)]
+    public async Task Guess_AtTheDailyQuestion_CarriesTheDailyStreak(bool right, int before, int after)
+    {
+        var round = QuizRounds.Round();
+        round.MakeDaily(new DateOnly(2026, 11, 21), QuizRounds.AskedAt.AddDays(1));
+        Stored(round);
+        _rounds.ReadDailyStreaksAsync(Arg.Is<IReadOnlyCollection<ulong>>(users => users.Contains(7UL)), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyDictionary<ulong, int>>(new Dictionary<ulong, int> { [7] = before }));
+
+        var result = await Guess().Handle(new GuessQuizCommand(round.Id, 7, right ? round.CorrectIndex : (round.CorrectIndex + 1) % 4), CancellationToken.None);
+
+        result.Value.DailyStreakBefore.Should().Be(before);
+        result.Value.DailyStreak.Should().Be(after);
+    }
+
+    [Fact]
+    public async Task Guess_AMiss_JoinsTheMembersPractice()
+    {
+        var round = Stored(QuizRounds.Round());
+
+        await Guess().Handle(new GuessQuizCommand(round.Id, 7, (round.CorrectIndex + 1) % 4), CancellationToken.None);
+
+        _practice.Received(1).Add(Arg.Is<AiQuizPracticeCard>(card => card.UserId == 7 && card.ChunkId == round.ChunkId));
+    }
+
+    [Fact]
+    public async Task Guess_AtAnyOtherQuestion_HasNoDailyStreak()
+    {
+        var round = Stored(QuizRounds.Round());
+
+        var result = await Guess().Handle(new GuessQuizCommand(round.Id, 7, round.CorrectIndex), CancellationToken.None);
+
+        result.Value.DailyStreak.Should().BeNull();
+        await _rounds.DidNotReceiveWithAnyArgs().ReadDailyStreaksAsync(default!);
     }
 
     [Fact]
@@ -83,6 +122,23 @@ public sealed class QuizRoundHandlersTests
     }
 
     [Fact]
+    public async Task Guess_ContinuesTheMembersRun_AndPaysTheMilestoneBonus()
+    {
+        var round = Stored(QuizRounds.Round(difficulty: AiQuizDifficulty.Hard));
+        _rounds.ReadStreaksAsync(Arg.Is<IReadOnlyCollection<ulong>>(ids => ids.Contains(7UL)), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyDictionary<ulong, QuizStreak>>(new Dictionary<ulong, QuizStreak> { [7] = new(4, 4) }));
+
+        var result = await Guess().Handle(new GuessQuizCommand(round.Id, 7, round.CorrectIndex), CancellationToken.None);
+
+        result.Value.Guess.Streak.Should().Be(5);
+        result.Value.Guess.BonusPoints.Should().Be(15);
+        result.Value.Guess.Points.Should().Be(45);
+        result.Value.StreakBefore.Should().Be(4);
+        result.Value.BestStreak.Should().Be(5);
+        result.Value.NextMilestone.Should().Be(10);
+    }
+
+    [Fact]
     public async Task Guess_RecordsTheGuess_AndAddsItToTheMembersScores()
     {
         var round = Stored(QuizRounds.Round(difficulty: AiQuizDifficulty.Hard));
@@ -91,9 +147,9 @@ public sealed class QuizRoundHandlersTests
 
         var result = await Guess().Handle(new GuessQuizCommand(round.Id, 7, round.CorrectIndex), CancellationToken.None);
 
-        result.Value.Guess.Points.Should().Be(3);
-        result.Value.AllTime.Should().Be(new QuizScoreLine(7, 8, 3, 5));
-        result.Value.Recent.Should().Be(new QuizScoreLine(7, 3, 1, 1));
+        result.Value.Guess.Points.Should().Be(30);
+        result.Value.AllTime.Should().Be(new QuizScoreLine(7, 35, 3, 5));
+        result.Value.Recent.Should().Be(new QuizScoreLine(7, 30, 1, 1));
         await _rounds.Received(1).ReadScoresAsync(_time.GetUtcNow().AddDays(-7), Arg.Any<CancellationToken>());
     }
 
@@ -207,5 +263,5 @@ public sealed class QuizRoundHandlersTests
         return round;
     }
 
-    private GuessQuizHandler Guess() => new(_rounds, _items, Options.Create(_settings), _time);
+    private GuessQuizHandler Guess() => new(_rounds, _items, _practice, Options.Create(_settings), _time);
 }

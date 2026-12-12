@@ -125,7 +125,9 @@ worth knowing:
 | `AI:Ingestion:DocumentPicturePixels` | 1600 | Longest side a Google document's pictures are downloaded at. Lower it to save disk (about 270 kB a picture at 1600) |
 | `AI:Ingestion:UnavailableRecheckDays` | 30 | How long a deleted or no-longer-shared source waits before it is checked again. The second check in a row that still finds it deleted removes its chunks |
 | `AI:Ingestion:MaxFailingRetriesPerRun` | 5 | How many sources whose last attempt failed one run retries. They are taken last, fewest failures first |
-| `AI:Ingestion:MaxConsecutiveEmbeddingFailures` | 3 | Sources in a row of which the embedding provider failed to embed anything on its side (unreachable, overloaded, timed out, open circuit) before the run stops: their text, or every picture still owed by a source whose text is unchanged. Such sources are left as they were, never marked failed |
+| `AI:Ingestion:MaxConsecutiveEmbeddingFailures` | 3 | Sources in a row whose text the embedding provider failed to embed on its side (unreachable, overloaded, timed out, open circuit) before the run stops. Such sources are left as they were, never marked failed. The same number of sources in a row whose every picture failed makes the rest of the run index text only (as does one refusal by the open circuit) |
+| `AI:Ingestion:MaxRetryRunsPerDay` | 3 | Runs `AI:IngestionRetrySchedule` may make in a UTC day after the provider cut that day's run short (stopped it, rate-limited it, left sources or pictures). Same `MaxDailyBudgetPercent` of the same day's counter, so a retry spends only what the cut-short run left. 0 never retries |
+| `AI:IngestionRetrySchedule` | `0 0 9,13,17,21 * * ?` | When to look whether today's run was cut short, and run again if so. Does nothing on a day whose run went through, or whose run the bot did not see (restarted since) |
 | `AI:Ingestion:RemovedSourceGraceDays` | 30 | Days a source can go unlisted by every catalogue before its chunks leave the index; 0 keeps them |
 | `AI:CaptionSchedule` | `0 30 4 * * ?` | When a free vision model describes indexed pictures that have no words of their own. Before `IngestionSchedule`, so its share of the allowance is claimed first |
 | `AI:Captions:Enabled` | true | Turn describing off without touching what is stored |
@@ -196,7 +198,7 @@ worth knowing:
 | `AI:Quiz:Rating:Enabled` | true | The nightly rating run (`AI:QuizRatingSchedule`, 04:45 UTC) |
 | `AI:Quiz:Rating:MaxDailyBudgetPercent` | 20 | Ceiling on the day's shared counter while rating |
 | `AI:Quiz:Rating:MaxPicturesPerRun` | 60 | Pictures rated per run |
-| `AI:Quiz:Rating:Version` | 2 | Raise after a prompt change: every picture is rated again (2: maps, writing and lesson, #538) |
+| `AI:Quiz:Rating:Version` | 5 | Raise after a prompt change: every picture is rated again (2: maps, writing and lesson, #538; 3: "how to tell", #583; 4: why the wrong answers are wrong, #584; 5: topic, #581) |
 | `AI:Quiz:Rating:TimeoutSeconds` | 90 | How long one picture may take the model |
 | `AI:Quiz:Rating:Reasoning` | `low` | How much a reasoning model thinks first: `off`, `low`, `medium`, `high`, `default` |
 | `AI:Quiz:Rating:MaxReplyTokens` | 8000 | Reply budget, thinking included |
@@ -204,6 +206,19 @@ worth knowing:
 | `AI:Quiz:Learning:MinGuesses` | 5 | Guesses before a question's difficulty follows the members' share right; 0 keeps the model's |
 | `AI:Quiz:Learning:EasyAtPercent` | 70 | At least this share right makes a question easy |
 | `AI:Quiz:Learning:MediumAtPercent` | 40 | At least this share right makes it medium; less is hard |
+| `AI:Quiz:Speed:Enabled` | true | Speed points (#578): right answers lose points with time; off, they score in full |
+| `AI:Quiz:Speed:FullPointsSeconds` | 30 | Seconds after posting a right answer still scores in full |
+| `AI:Quiz:Speed:LowestPercent` | 50 | Share of its value a right answer scores at the reveal |
+| `AI:Quiz:Streaks:Milestones` | `[5, 10, 20]` | Runs of right answers whose answer earns the streak bonus (#587); `[]` pays none |
+| `AI:Quiz:Streaks:BonusPercent` | 50 | The bonus, as a share of what the milestone answer scored |
+| `AI:Quiz:Reports:ChannelId` | null | Where 🚩 reports are posted for admins, with Retire / Reinstate (#582); null posts nowhere |
+| `AI:Quiz:Reports:MembersToRetire` | 2 | Different members whose reports retire a question; an admin's alone does |
+| `AI:Quiz:Series:QuestionSeconds` | 60 | How long each question of a series stays open (15–600); speed points fall to their lowest by then |
+| `AI:Quiz:Series:MaxQuestions` | 20 | The most questions one series asks (2–20) |
+| `AI:Quiz:Daily:ChannelId` | null | The channel the daily question is posted in; null leaves it off |
+| `AI:QuizDailySchedule` | `0 0 18 * * ?` | When the daily question is posted, in `AI:QuizDailyTimeZone`; each is revealed as the next is due |
+| `AI:QuizDailyTimeZone` | `Europe/Berlin` | IANA or Windows id the daily schedule and its dates are read in; empty means UTC |
+| `AI:QuizSeriesSchedule` | `0/5 * * * * ?` | How often running series are moved on: how late a series question may be revealed. Reads nothing while none runs |
 | `AI:AllowedChannelIds` | `[]` (all) | Restrict which channels the bot answers in |
 | `AI:Retrieval:ExcerptLimit` | 10 | Guide excerpts offered per question |
 | `AI:Retrieval:MaxCarriedExcerpts` | 6 | Excerpts a follow-up carries over from the answer it replies to; 0 carries none |
@@ -1087,11 +1102,35 @@ the town lists cannot be read. Each withheld question is logged with its reason,
 report shows the map flag, the writing, the lesson and what was withheld. Ratings live in Postgres
 (`AiQuizItems`/`AiQuizItemQuestions`), keyed by chunk id with a hash of the picture and its words: a guide
 re-indexed with other words is rated again, and `AI:Quiz:Rating:Version` re-rates everything.
+
+**How to tell** (#583). For each question it judges fair the model also writes one short line on how to
+tell the right answer from the picture (*"bottle-shaped guy-wire guards → far northern Honshu"*), from the
+guide's words only, or "no". The guide's words are often long and cut off, or say more than the picture
+shows. The line is read by `QuizRatingPrompt` (one sentence, at most `MaxTellLength` characters, else
+left out), stored on the question (`AiQuizItemQuestion.HowToTell`) and the round, and shown as
+*💡 How to tell* above the guide's quote and link, in the verdict and at the reveal. It costs no request.
+
+**Why not** (#584). With the wrong answers the model writes, per wrong answer, one short line on what
+would have pointed to it instead (*"Latvia: bollards there have a white reflector"*), told to leave out
+any it cannot back and that fewer lines beat a guess. The lines are not checked against the guides: that
+would cost an embedding request per wrong answer, and the user chose the model's word alone. A line is
+kept only when it names one of that question's wrong answers (countries by any of their names), so it
+always sits under the answer it is about (`AiQuizItemQuestion.DecoyNotes`, in the order of the wrong
+answers; `AiQuizRound.OptionNotes`, in the order shown). A wrong guess's verdict shows the line on the
+answer picked (*🔎 Why not Latvia*), and the reveal shows all of them.
 `AiQuizRatingJob` (`AI:QuizRatingSchedule`, after the caption job) rates pictures within its own share,
 drawn a random country at a time (`QuizPictureDraw`), so a country with a large guide does not fill the
 quiz. When no rated picture fits a member's choice, `StartQuizRoundCommand` rates up to
 `OnTheSpotRatings` drawn pictures from the day's whole allowance while they wait. If those requests aren't
 available, it says the choice is not ready yet.
+
+**Topics** (#581). The model also tags each picture with one topic from a fixed list — bollards, utility
+poles, road signs, licence plates, road lines, vegetation, architecture, landscape, cars & vehicles,
+Google car & camera, writing & language, other — with the guide's section as a hint (`AiQuizTopics.Parse`
+also reads common words such as "trees" or "license plates"; anything else is *other*). `/ai quiz topic:`
+draws only that topic, from the stored ratings or a picture rated on the spot; the topic is shown in the
+question's heading and kept by ▶️ *Another* (its button id carries `t{n}:` before the country). Pictures
+rated before version 5 have no topic and are never drawn for one until rated again.
 
 Measured with the probe on 2026-11-21 (`quiz`, about 70 production pictures). The only free vision
 model that day, `nvidia/nemotron-3.5-super-vl:free`, reasons before answering. With no bound on that, it
@@ -1121,7 +1160,108 @@ the stored guesses (`IAiQuizRoundRepository.ReadTalliesAsync`) rather than kept 
 guesses at once lose nothing for good, and a re-rated picture starts with what members made of it. The
 draw filters on the learned difficulty. A round keeps the points it was posted with.
 
-**Scores.** A right answer scores its difficulty: easy 1, medium 2, hard 3; a wrong one 0.
+**Scores.** A right answer scores 10, 20 or 30 for easy, medium or hard; a wrong one loses a third of
+that, 3, 7 or 10 (`AiQuizScoring`, Domain, #588), so blind guessing among four breaks even instead of
+earning free points. Scores from before #588 (1/2/3, nothing lost) were multiplied by ten, keeping the
+leaderboard's order. A total can be negative.
+
+**Speed points** (#578). A right answer scores in full for `AI:Quiz:Speed:FullPointsSeconds` (30) after
+the question is posted, then less, evenly, down to `LowestPercent` (50) of its value at the reveal
+(`AiQuizSpeedRule`, Domain); a wrong answer's cost does not change with time. Each round stores the rule it
+was posted with (`SpeedFullSeconds`, `SpeedLowestPercent`; none for rounds from before), so a settings
+change never rescores a round under way, and the question says the rule. The verdict says what a slow
+answer scored of its value and when it came; the reveal names the three fastest right answers.
+
+**Answer streaks** (#587). Each guess stores the member's run of right answers with it (`Streak`, 0 for a
+wrong one) and any bonus (`BonusPoints`, included in `Points`). The answer that brings a run to one of
+`AI:Quiz:Streaks:Milestones` (5, 10, 20) scores `BonusPercent` (50) more of what it scored
+(`AiQuizStreakBonus`, Domain); a run reaches each milestone once, so each pays once per run. A member's
+current streak is their latest guess's, their best the longest (`ReadStreaksAsync`). The verdict shows the
+run and the next milestone, or that a wrong answer ended it; `/ai quiz-scores` shows runs of 2 or more
+beside each member, and the member's own current and best. Migration `AddQuizAnswerStreaks` worked out the
+runs of the guesses made before it (`BackfillStreaksSql`); no bonus was paid for them.
+
+**Reports** (#582). Each question has a 🚩 *Report* button, which offers four reasons privately (gives the
+answer away, wrong answer, too easy, unclear). Each report is kept (`AiQuizReports`, one per member and
+question, for improving the rating prompt later). An admin's report (Administrator or Manage Messages)
+retires the question at once; otherwise `AI:Quiz:Reports:MembersToRetire` (2) different members' do
+(`AiQuizReportRule`, Domain). A retired question (`AiQuizRetiredQuestions`, keyed by picture and kind, apart
+from the rating so it outlives a re-rating) is never drawn: the draw leaves it out, and the handler skips
+it among a picture's questions, rated on the spot too. With `Reports:ChannelId` set, every report is posted
+there with the picture and a Retire or Reinstate button for admins. Reinstating dismisses the reports so
+far, so only new ones count.
+
+**Review** (#585). `/ai quiz-admin review` (Manage Messages) shows admins one question at a time,
+privately: the picture and the question as it would be asked, the answer and wrong answers, the rated and
+learned difficulty, the writing the model copied off the picture and why questions were withheld (both
+stored on the rating since #585; older ratings show neither), the model, members' guesses and the reports.
+The list (`IAiQuizItemRepository.ReadReviewAsync`) puts questions with open reports first, most reports
+first, then questions of the current rating no admin has looked at, newest first. **Keep** marks the
+question reviewed (`AiQuizItemQuestion.ReviewedAtUtc`) and answers its reports; **Retire** retires it; both
+take it off the list until it is reported again. `list: retired` walks the retired questions, newest first,
+to **Reinstate**. A re-rating replaces the question, so it is reviewable again.
+
+**Series** (#576). `/ai quiz count:N` (2–`Series:MaxQuestions`) runs a quiz night: `StartQuizSeriesCommand`
+draws every question at once through the single question's own handler, with the same filters and each
+picture left out of the next draws (`StartQuizRoundCommand.ExcludedChunkIds`, also passed to the database
+draw, which would otherwise keep offering never-asked pictures first). It stops at the first draw that finds
+nothing, since each may rate a picture on the spot, and asks what it found. The rounds carry the series
+(`AiQuizSeries`, `SeriesId`, `SeriesPosition`, `SeriesSize`); all but the first wait `IsQueued`, unseen and
+unguessable. Each is open `Series:QuestionSeconds`, and speed points fall over that time (full for 30 s,
+half by a minute). `AiQuizSeriesJob` (`AI:QuizSeriesSchedule`, every 5 s) sends `AdvanceQuizSeriesCommand`:
+a question whose time is up is revealed and the next posted in the channel (`IAiQuizMessages.PostRoundAsync`);
+after the last, the series ends with a scoreboard of itself alone (`QuizSeriesScoreboard`,
+`PostSeriesEndAsync`). A question its starter or an admin revealed early is followed at once. The job reads
+the database only while `QuizSeriesActivity` says a series may run: set when one starts and at start-up,
+cleared when a look finds none, so a restart carries a series on. The minute reveal job leaves series
+questions alone. One series runs per channel; ⏹️ *Stop series* (its starter or an admin) reveals the open
+question, deletes the queued ones and posts the scoreboard. Series answers count on the leaderboard and
+for streaks like any other.
+
+**Practice** (#579). `/ai quiz-practice` asks one member privately (ephemeral, ▶️ *Next* keeps going):
+`StartQuizPracticeCommand` takes a question of their queue that is due (`AiQuizPracticeCards`, keyed by
+member, picture and kind), else draws a new one through the single question's handler, leaving out every
+picture already in their queue. The round is an `AiQuizRound` with `PracticeUserId`: never posted, no
+guess stored, so it counts towards no points, streak, stats or learned difficulty; the answer
+(`AnswerQuizPracticeCommand`) reveals it, and the reveal job leaves it be. `QuizPractice.RecordAsync` moves
+the queue for every answer, public ones included: a miss joins it or starts again at a day; a right answer
+to a due question moves it on, 1 → 3 → 7 → 21 days (`AiQuizPracticeCard.Intervals`), then it is learnt. A
+due question whose picture left the index or whose question was retired leaves the queue. No reminders.
+
+**Which one is from X** (#580). `/ai quiz kind:which one` (also for a series, and ▶️ *Another* keeps the
+kind) shows four pictures lettered A–D and asks which is from the country. `QuizLookAlikeQuestion` draws a
+rated picture of X (any of its questions, the topic and lesser-known filters applied), then its 40 nearest
+pictures of other countries by the stored image vector (`IKnowledgeIndex.ReadLookAlikesAsync`: a Qdrant
+query by point id, no embedding request), keeping the closest of three different countries among those
+rated askable in the current rating (`ReadAskableAsync`, so no giveaway or map). The four, shuffled, are
+drawn 2×2 by `SkiaQuizPictureComposer` (cover-cropped, lettered badges), and a free vision model asked once
+(`QuizLookAlikeCheckPrompt`, pure) must answer that they show the same kind of thing and that none gives its
+country away; else the next picture of X is tried (3 at most). Without a model or allowance it is not asked
+at all. The composed picture is stored in the image relay; each wrong letter's note names its country and
+quotes that picture's guide words. The difficulty is the one asked for, else medium; such a question never
+joins the practice queue, since it is put together when asked. A report retires the target picture as a
+"which one" target; the review walk lists only rated questions, so it does not show these.
+
+**Stats** (#586). `/ai quiz-stats` (ephemeral; admins may pass `user:`) reads every answer a member
+gave (`ReadAnswersAsync`: the round's country, the region that was right for "where in X", the picture's
+topic from `AiQuizItems`, the option picked) and folds them with `QuizStats.Of` (pure): accuracy by
+country, by region and by topic (8 lines each, most answered first), the countries missed most and, from
+"which country" questions, the countries taken for others; it ends with a `/ai quiz country:` hint for the
+country missed most. Every answer counts, series and daily ones included.
+
+**Daily question** (#577). With `Daily:ChannelId` set, `AiQuizDailyJob` (`AI:QuizDailySchedule` in
+`AI:QuizDailyTimeZone`, 18:00 Berlin) sends `PostDailyQuizCommand`: a question drawn at medium, easy when
+none is ready, from the whole pool, through the single question's handler, then made the day's
+(`AiQuizRound.MakeDaily`: `DailyDate`, revealed when the next is due as `IQuizDailySchedule` reads the same
+keys, no speed points since everyone gets the day). It is posted through `IAiQuizMessages.PostRoundAsync`;
+a unique index on `DailyDate` and a check before drawing keep it to one a day, and a question whose post
+failed is kept so the day is not drawn twice. The minute reveal job shows its answer. Nobody asked it, so
+only admins may reveal it early; it offers no ▶️ *Another*. `/ai quiz-admin daily-now` posts today's
+ahead of time. The **daily streak** is computed from the guesses (`AiQuizDailyStreak`, Domain,
+`ReadDailyStreaksAsync` over the last 400 daily questions): days in a row answered right, back from the
+latest; a wrong answer or a day left unanswered once revealed ends it, while today's open question neither
+counts nor ends it until answered. The verdict shows it, or the run a wrong answer ended; `/ai quiz-scores`
+shows runs of 2 or more (📅) and the member's own.
 `/ai quiz-scores` shows the best members over all time and over the last `LeaderboardRecentDays`, ties
 sharing a rank, with the member's own standing. Buttons of messages from before #491 still work:
 *Another* draws a new question, and the old self-judged buttons say the old quiz kept no score.
@@ -1592,8 +1732,12 @@ after the top-up, that is the limit you hit first.
 | 950/day (after $10) | 300 | ~280 | about two nights |
 
 A run that stops early leaves untouched sources at the front of the queue, so successive runs resume
-rather than repeating. A run takes sources in this order: never indexed, then sources owed pictures,
-then re-indexes that have come due, and last those whose previous attempt failed. Failing sources go
+rather than repeating. A run takes sources in this order: those missing from the collection searched
+(never indexed, queued again, or indexed with another embedding model), then sources owed pictures,
+then re-indexes that have come due, and last those whose previous attempt failed. Missing sources used
+to sort among the re-indexes, behind every source owed pictures: in December 2026, 319 guides queued for
+the new model waited behind 60 owed only their pictures, and with Nvidia failing every picture at 05:00,
+each night's run ended on those 60 before reaching any of the 319. Failing sources go
 fewest failures first, and at most `MaxFailingRetriesPerRun` of them per run, so a backlog of dead
 links cannot crowd out work that will succeed. A source a sync stops listing is tombstoned rather than
 deleted; after `RemovedSourceGraceDays` its chunks are removed from the index.
@@ -1716,13 +1860,18 @@ The rest are embedded in groups, and a group's failure is judged by its cause:
 | The provider rejected the group without naming anything | Halves it until the image at fault is found; indexes the rest, and that image without its picture |
 | More than three images rejected in one source | Stops narrowing — that reads as the provider refusing images in general — and indexes the rest without their pictures until the source is next due by its schedule (a refusal recurs, so coming back at once only repeated it every run) |
 | The provider failed, timed out, or the allowance ran out | Keeps what succeeded and comes back for the rest next run |
-| The open circuit refused to send the group (`ai.embedding_not_sent`) | The same, and tries none of the source's remaining groups: each would be refused unsent too, while still claiming a request from the day's share |
+| The open circuit refused to send the group (`ai.embedding_not_sent`) | The same, and tries none of the source's remaining groups: each would be refused unsent too, while still claiming a request from the day's share. Pictures are then paused for the rest of the run (below) |
 | Still rate-limited after waiting | Keeps what succeeded, comes back for the rest, and ends the run |
 
 A source's **text** that cannot be embedded writes nothing, and is judged the same way. A rejection
 (400, 413, 415, 422) is the source's failure, retried with backoff. Anything else (unreachable,
 overloaded, timed out, refused by the open circuit) is the provider's, and the source is left exactly
 as it was, first in line next run; `MaxConsecutiveEmbeddingFailures` of those in a row end the run.
+The first time in a run that the open circuit refuses a source's text, the run waits out the circuit's
+break (`OpenRouterConfiguration.CircuitBreakDuration`, two minutes, plus five seconds) and sends it
+again on the requests already claimed; only a second refusal counts. The circuit is usually open
+because pictures just failed, and its refusals are instant: counted as failures, they ended the run of
+2026-12-12 within a second.
 Before this, an overloaded model (`nvidia/nemotron-3.5-embed-1b:free`, 503 for days from 2026-11-19)
 and the circuit it opened marked 590 sources failed in three nights. Each still claimed its requests
 from the day's share, and with failed sources retried only `MaxFailingRetriesPerRun` a run, the index
@@ -1736,10 +1885,27 @@ image chunks have no image vector (`ReadPicturesMissingVectorsAsync`), and the v
 those points (`WriteImageVectorsAsync`). The text is not embedded again, which for a guide of 467
 chunks saves fifteen requests. A picture refused for good earlier is among them and is refused again,
 at a request or two. When none of the owed pictures could be embedded for the provider's own reasons,
-the source is left as it was and counts towards `MaxConsecutiveEmbeddingFailures` like a source whose
-text failed. Recorded as indexed instead, it reset that count: on 2026-12-11, with Nvidia's content
-screening down for twelve minutes, the run walked all 59 guides owed pictures, reported them "indexed"
-with none embedded, and claimed about 210 requests the open circuit never sent.
+the source is left as it was. Recorded as indexed instead, it hid the failure: on 2026-12-11, with
+Nvidia's content screening down for twelve minutes, the run walked all 59 guides owed pictures, reported
+them "indexed" with none embedded, and claimed about 210 requests the open circuit never sent.
+
+**Pictures paused.** Pictures and text are screened apart, and on 2026-12-11 and 12 Nvidia failed
+every picture while text went through. So a failing picture provider no longer stops the run: once the
+open circuit refuses a picture request, or `MaxConsecutiveEmbeddingFailures` sources in a row had every
+picture fail, the rest of the run sends no pictures. Sources it writes are indexed as text with their
+pictures owed (`ImagesDeferred`), and sources due only for owed pictures (`KnowledgeSource.IsDueOnlyForPictures`)
+are passed over without being fetched, so their slots go to sources whose text can still be indexed.
+The report says so (`PicturesPaused`, `PicturesPostponed`), and the run counts as cut short.
+
+**Retries the same day.** The run is once a day, at 05:00 UTC, and a provider outage at that hour used
+to cost the whole day's allowance. `KnowledgeIngestionRetryJob` runs on `AI:IngestionRetrySchedule`
+(09/13/17/21 UTC) and indexes again when that day's run was cut short by the provider — stopped by it,
+rate-limited, sources left for it, or pictures paused — but not when the day's allowance ran out, which
+a retry would find spent too. At most `MaxRetryRunsPerDay` retries a day, each within the same
+`MaxDailyBudgetPercent` of the same day's counter; a retry that goes through ends them. What the day's
+run reported lives in memory (`IngestionRetryTracker`, a singleton), so a restart forgets it until the
+next scheduled run. The tracker's lock keeps the two jobs from indexing at once; `/ai ingest` does not
+take it.
 
 Sources indexed before this behaviour existed may have lost their images for good: a failed batch
 used to leave the source recorded as fully indexed, and unchanged content is never embedded again.

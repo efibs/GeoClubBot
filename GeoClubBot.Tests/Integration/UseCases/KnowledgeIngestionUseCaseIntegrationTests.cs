@@ -1,7 +1,9 @@
+using Configuration;
 using Entities;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using UseCases.OutputPorts.AI;
 using UseCases.OutputPorts.AI.Ingestion;
@@ -540,6 +542,7 @@ public sealed class KnowledgeIngestionUseCaseIntegrationTests(PostgresFixture fi
             "three for the text in batches of two, and one for the refused pictures rather than three");
 
         result.Value.Ingested.Should().Be(1, "the text was written");
+        result.Value.PicturesPaused.Should().BeTrue("the circuit would refuse the next source's pictures too");
         LastWrite(index).Should().OnlyContain(point => point.ImageVector == null);
         (await ReadSourceAsync(key))!.ImagesDeferred.Should().BeTrue("the pictures are still owed");
     }
@@ -576,10 +579,11 @@ public sealed class KnowledgeIngestionUseCaseIntegrationTests(PostgresFixture fi
     }
 
     [Fact]
-    public async Task Ingest_StopsTheRun_WhenSourcesOwedPicturesFailOnTheProviderInARow()
+    public async Task Ingest_PassesOverSourcesOwedOnlyPictures_OnceTheOpenCircuitRefusedThem()
     {
-        // Each of them used to reset the count of failures in a row, so the run went on through all 59
-        // guides owed pictures with the circuit open.
+        // 2026-12-12: the open circuit refused the first guide's pictures, and the run then spent itself on
+        // two more guides owed only pictures before stopping, a minute in. Once refused, pictures are given
+        // up on for the run, and a source that is due for nothing else is not even fetched.
         await ResetSourcesAsync();
 
         using var host = CreateHost(maxEmbeddingFailures: 3);
@@ -589,21 +593,206 @@ public sealed class KnowledgeIngestionUseCaseIntegrationTests(PostgresFixture fi
 
         ArrangeOwedPictures(host, ImageChunks("a"));
         await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
+        var before = await Task.WhenAll(keys.Select(ReadSourceAsync));
+        var extractor = host.Mock<ISourceExtractorRegistry>().ResolveByType("plonkit")!;
+        host.Mock<IEmbedder>().ClearReceivedCalls();
+        extractor.ClearReceivedCalls();
+        await ResetTodaysBudgetAsync();
+
+        var result = await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
+
+        result.Value.PicturesPaused.Should().BeTrue();
+        result.Value.PicturesPostponed.Should().Be(4);
+        result.Value.EmbedderUnavailable.Should().BeFalse("pictures alone never stop the run");
+        result.Value.EmbeddingFailed.Should().Be(1);
+        ImageCalls(host).Should().ContainSingle();
+        (await ReadTodaysRequestCountAsync()).Should().Be(1);
+        await extractor.Received(1).ExtractAsync(Arg.Any<SourceDescriptor>(), Arg.Any<CancellationToken>());
+
+        for (var i = 0; i < keys.Length; i++)
+        {
+            var stored = await ReadSourceAsync(keys[i]);
+            stored!.ImagesDeferred.Should().BeTrue();
+            stored.LastAttemptedAtUtc.Should().Be(before[i]!.LastAttemptedAtUtc,
+                "an untouched source keeps its place in the queue");
+        }
+    }
+
+    [Fact]
+    public async Task Ingest_PausesPictures_AfterTheProviderFailedEveryPictureOfSourcesInARow()
+    {
+        // One guide whose pictures fail is no reason to give up on everyone's: only so many in a row is.
+        await ResetSourcesAsync();
+
+        using var host = CreateHost(maxEmbeddingFailures: 3);
+        var keys = Enumerable.Range(0, 5).Select(_ => NewKey()).ToArray();
+        ArrangeCatalog(host, [.. keys.Select(key => Descriptor(key))]);
+        await host.SendAsync(new SyncSourceCatalogsCommand());
+
+        ArrangeOwedPictures(host, ImageChunks("a"), _ => Unavailable("The embedding provider failed (HTTP 503)"));
+        await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
         host.Mock<IEmbedder>().ClearReceivedCalls();
         await ResetTodaysBudgetAsync();
 
         var result = await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
 
-        result.Value.EmbedderUnavailable.Should().BeTrue();
+        ImageCalls(host).Should().HaveCount(3, "the fourth and fifth sources' pictures are not tried");
         result.Value.EmbeddingFailed.Should().Be(3);
-        result.Value.Ingested.Should().Be(0);
-        ImageCalls(host).Should().HaveCount(3, "the run stops at the third source instead of trying the other two");
-        (await ReadTodaysRequestCountAsync()).Should().Be(3);
+        result.Value.PicturesPaused.Should().BeTrue();
+        result.Value.PicturesPostponed.Should().Be(2);
+        result.Value.EmbedderUnavailable.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Ingest_IndexesTheRestAsText_OncePicturesArePaused()
+    {
+        // Text and pictures are screened apart: in December 2026 Nvidia's model failed every picture while
+        // text went through, and a run that stopped there indexed nothing at all.
+        await ResetSourcesAsync();
+        await ResetTodaysBudgetAsync();
+
+        using var host = CreateHost();
+        var keys = Enumerable.Range(0, 3).Select(_ => NewKey()).ToArray();
+        ArrangeCatalog(host, [.. keys.Select(key => Descriptor(key))]);
+        await host.SendAsync(new SyncSourceCatalogsCommand());
+
+        var index = ArrangeExtraction(host, WhenEmbeddingImages(_ => NotSent()),
+            [Chunk("t", "text"), .. ImageChunks("a", "b")]);
+
+        var result = await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
+
+        result.Value.Ingested.Should().Be(3);
+        result.Value.PicturesPaused.Should().BeTrue();
+        result.Value.EmbedderUnavailable.Should().BeFalse();
+        ImageCalls(host).Should().ContainSingle("only the first source's pictures were sent");
+        (await ReadTodaysRequestCountAsync()).Should().Be(4, "one text request a source, and the refused pictures");
+        LastWrite(index).Should().OnlyContain(point => point.ImageVector == null);
 
         foreach (var key in keys)
         {
-            (await ReadSourceAsync(key))!.ImagesDeferred.Should().BeTrue();
+            (await ReadSourceAsync(key))!.ImagesDeferred.Should().BeTrue("their pictures are still owed");
         }
+    }
+
+    [Fact]
+    public async Task Ingest_KeepsEmbeddingPictures_WhenOnlyOneSourcesPicturesFailed()
+    {
+        await ResetSourcesAsync();
+
+        using var host = CreateHost(maxEmbeddingFailures: 3);
+        var keys = Enumerable.Range(0, 3).Select(_ => NewKey()).ToArray();
+        ArrangeCatalog(host, [.. keys.Select(key => Descriptor(key))]);
+        await host.SendAsync(new SyncSourceCatalogsCommand());
+
+        var pictureRequests = 0;
+        ArrangeExtraction(host,
+            WhenEmbeddingImages(images => ++pictureRequests == 1 ? Unavailable("timed out") : EmbedEverything(images)),
+            ImageChunks("a"));
+
+        var result = await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
+
+        result.Value.PicturesPaused.Should().BeFalse();
+        ImageCalls(host).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Ingest_WaitsOutTheOpenCircuitOnce_BeforeSendingTextAgain()
+    {
+        // The open circuit refuses every request at once for its break: counted as failures, its refusals
+        // ended the run of 2026-12-12 within a second.
+        await ResetSourcesAsync();
+        await ResetTodaysBudgetAsync();
+
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var host = CreateHost(configure: services => services.AddSingleton<TimeProvider>(time));
+        var key = NewKey();
+        ArrangeCatalog(host, Descriptor(key));
+        await host.SendAsync(new SyncSourceCatalogsCommand());
+
+        var textRequests = 0;
+        ArrangeExtraction(host, inputs => ++textRequests == 1 ? NotSent() : EmbedEverything(inputs),
+            Chunk("t", "text"));
+        var start = time.GetUtcNow();
+
+        var result = await RunAdvancingAsync(time, host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10)));
+
+        result.Value.Ingested.Should().Be(1);
+        result.Value.EmbeddingFailed.Should().Be(0);
+        textRequests.Should().Be(2);
+        (time.GetUtcNow() - start).Should().BeGreaterThanOrEqualTo(OpenRouterConfiguration.CircuitBreakDuration);
+        (await ReadTodaysRequestCountAsync()).Should().Be(1, "the refused request was never sent, so it is not claimed twice");
+    }
+
+    [Fact]
+    public async Task Ingest_WaitsOutTheOpenCircuitOnlyOnce_AndStopsWhenItStaysOpen()
+    {
+        await ResetSourcesAsync();
+
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var host = CreateHost(maxEmbeddingFailures: 3,
+            configure: services => services.AddSingleton<TimeProvider>(time));
+        var keys = Enumerable.Range(0, 5).Select(_ => NewKey()).ToArray();
+        ArrangeCatalog(host, [.. keys.Select(key => Descriptor(key))]);
+        await host.SendAsync(new SyncSourceCatalogsCommand());
+
+        var textRequests = 0;
+        ArrangeExtraction(host, _ => { textRequests++; return NotSent(); }, Chunk("t", "text"));
+
+        var result = await RunAdvancingAsync(time, host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10)));
+
+        result.Value.EmbedderUnavailable.Should().BeTrue();
+        result.Value.EmbeddingFailed.Should().Be(3);
+        textRequests.Should().Be(4, "the first source's text is sent again after the wait, the others once");
+    }
+
+    [Fact]
+    public async Task Ingest_TakesSourcesMissingFromTheCollection_BeforeSourcesOwedOnlyPictures()
+    {
+        // December 2026: 319 guides queued again for the new model waited behind 60 owed only their
+        // pictures, and a failing picture provider ended every run before any of them was reached.
+        await ResetSourcesAsync();
+
+        using var host = CreateHost(maxEmbeddingFailures: 10);
+        var embedder = host.Mock<IEmbedder>();
+        embedder.ModelId.Returns("current");
+        embedder.Dimensions.Returns(4);
+
+        var (owed, otherModel, pending) = (NewKey(), NewKey(), NewKey());
+        ArrangeCatalog(host, Descriptor(owed), Descriptor(otherModel), Descriptor(pending));
+        await host.SendAsync(new SyncSourceCatalogsCommand());
+
+        var picturesFail = true;
+        ArrangeExtraction(host,
+            WhenEmbeddingImages(images => picturesFail ? Unavailable("HTTP 503") : EmbedEverything(images)),
+            ImageChunks("a"));
+        await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 10));
+        picturesFail = false;
+
+        // The source owed pictures has waited longest, which used to put it first.
+        await using (var db = fixture.CreateDbContext())
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"""UPDATE "KnowledgeSources" SET "LastAttemptedAtUtc" = {DateTimeOffset.UtcNow.AddDays(-2)} WHERE "NaturalKey" = {owed}""");
+            await db.Database.ExecuteSqlAsync(
+                $"""UPDATE "KnowledgeSources" SET "EmbeddingModel" = 'old/4', "ImagesDeferred" = false WHERE "NaturalKey" = {otherModel}""");
+            await db.Database.ExecuteSqlAsync(
+                $"""UPDATE "KnowledgeSources" SET "Status" = 'Pending', "ImagesDeferred" = false WHERE "NaturalKey" = {pending}""");
+        }
+
+        var before = await ReadSourceAsync(owed);
+
+        var result = await host.SendAsync(new IngestKnowledgeSourcesCommand(MaxSources: 2));
+
+        // The queued one is found unchanged: it holds this model's vectors already. What matters is that
+        // it was taken, and not the source owed pictures.
+        result.Value.Ingested.Should().Be(1);
+        result.Value.Unchanged.Should().Be(1);
+        (await ReadSourceAsync(otherModel))!.EmbeddingModel.Should().Be("current/4");
+        (await ReadSourceAsync(pending))!.Status.Should().Be(KnowledgeSourceStatus.Ingested);
+
+        var stillOwed = await ReadSourceAsync(owed);
+        stillOwed!.ImagesDeferred.Should().BeTrue();
+        stillOwed.LastAttemptedAtUtc.Should().Be(before!.LastAttemptedAtUtc);
     }
 
     [Fact]
@@ -1853,8 +2042,9 @@ public sealed class KnowledgeIngestionUseCaseIntegrationTests(PostgresFixture fi
         int maxRequestBytes = 8 * 1024 * 1024,
         bool embedImages = true,
         int maxFailingRetries = 5,
-        int maxEmbeddingFailures = 3) =>
-        new(fixture.ConnectionString, configurationValues: new Dictionary<string, string?>
+        int maxEmbeddingFailures = 3,
+        Action<IServiceCollection>? configure = null) =>
+        new(fixture.ConnectionString, configure, configurationValues: new Dictionary<string, string?>
         {
             ["AI:Ingestion:MaxFailingRetriesPerRun"] = maxFailingRetries.ToString(),
             ["AI:Ingestion:MaxConsecutiveEmbeddingFailures"] = maxEmbeddingFailures.ToString(),
@@ -1978,6 +2168,22 @@ public sealed class KnowledgeIngestionUseCaseIntegrationTests(PostgresFixture fi
             });
 
         return index;
+    }
+
+    /// <summary>
+    /// Moves the fake clock on until <paramref name="run"/> is done, so a run waiting out the open circuit
+    /// finishes at once. Advanced in steps, since the wait may not have started when the first one is taken.
+    /// </summary>
+    private static async Task<T> RunAdvancingAsync<T>(FakeTimeProvider time, Task<T> run)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (!run.IsCompleted && DateTime.UtcNow < deadline)
+        {
+            time.Advance(TimeSpan.FromSeconds(30));
+            await Task.Delay(20);
+        }
+
+        return await run;
     }
 
     private async Task<int> ReadTodaysRequestCountAsync()

@@ -8,6 +8,13 @@ namespace Configuration;
 /// </summary>
 public class OpenRouterConfiguration
 {
+    /// <summary>
+    /// How long the OpenRouter pipeline's circuit stays open once it has opened: every request in that
+    /// time is refused unsent. Not a setting; it lives here so the indexing run can wait out exactly
+    /// this break, rather than count each instant refusal as the provider failing a source.
+    /// </summary>
+    public static readonly TimeSpan CircuitBreakDuration = TimeSpan.FromMinutes(2);
+
     public string? ApiKey { get; set; }
 
     public string BaseUrl { get; set; } = "https://openrouter.ai";

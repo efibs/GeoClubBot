@@ -84,13 +84,22 @@ public class EfKnowledgeSourceRepository(GeoClubBotDbContext dbContext) : IKnowl
             candidates = candidates.Where(source => source.SourceType.ToLower() == type);
         }
 
-        // The queue's order, as far as SQL can express it: never indexed, owed pictures, a re-index, and
-        // last whatever failed — the same split the domain draws with IsRetrying. Within each, the
-        // longest-waiting first; among the failing, the fewest failures first, so a source that has
-        // failed once is not starved by a backlog of dead links.
+        // The queue's order, as far as SQL can express it: missing from the collection searched, owed
+        // pictures, a re-index, and last whatever failed — the same split the domain draws with IsRetrying.
+        // Within each, the longest-waiting first; among the failing, the fewest failures first, so a source
+        // that has failed once is not starved by a backlog of dead links.
+        //
+        // Missing means never indexed, queued again (Pending), or indexed with another embedding model,
+        // whose content is in that model's collection and not the one searched. Such sources used to sort
+        // by their old index date, behind every source owed pictures: in December 2026, 319 guides waited
+        // behind 60 owed only their pictures, and one failed batch of pictures ended the night before any
+        // of them was reached.
+        var model = schedule.EmbeddingModel;
         var ordered = candidates
             .OrderBy(source => source.ConsecutiveFailures > 0 ? 3
-                : source.LastIngestedAtUtc == null ? 0
+                : source.LastIngestedAtUtc == null
+                  || source.Status == KnowledgeSourceStatus.Pending
+                  || (model != null && source.EmbeddingModel != model) ? 0
                 : source.ImagesDeferred ? 1
                 : 2)
             .ThenBy(source => source.ConsecutiveFailures)

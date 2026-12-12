@@ -59,6 +59,14 @@ public class GeoClubBotDbContext : DbContext
 
     public DbSet<AiQuizGuess> AiQuizGuesses { get; set; }
 
+    public DbSet<AiQuizReport> AiQuizReports { get; set; }
+
+    public DbSet<AiQuizRetiredQuestion> AiQuizRetiredQuestions { get; set; }
+
+    public DbSet<AiQuizSeries> AiQuizSeries { get; set; }
+
+    public DbSet<AiQuizPracticeCard> AiQuizPracticeCards { get; set; }
+
     public DbSet<AiRetrievalGap> AiRetrievalGaps { get; set; }
 
     public DbSet<ClubChatForward> ClubChatForwards { get; set; }

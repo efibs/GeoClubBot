@@ -1,3 +1,4 @@
+using Grpc.Core;
 using Qdrant.Client;
 using Qdrant.Client.Grpc;
 using UseCases.OutputPorts.AI;
@@ -399,6 +400,46 @@ public sealed class QdrantKnowledgeIndex(QdrantClient client, IKnowledgeCollecti
 
         // A draw has no ranking: whatever number the store attaches is not a similarity.
         return [.. points.Select(ToHit).Where(hit => hit.Id != Guid.Empty).Select(hit => hit with { Score = 0f })];
+    }
+
+    public async Task<IReadOnlyList<KnowledgeHit>> ReadLookAlikesAsync(
+        KnowledgeHit picture,
+        IReadOnlyCollection<string> excludedCountries,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(picture);
+        ArgumentNullException.ThrowIfNull(excludedCountries);
+
+        if (picture.Id == Guid.Empty || limit <= 0)
+        {
+            return [];
+        }
+
+        var filter = BuildFilter(country: null, sourceType: null, ingestRun: null, sourceKey: null, KnowledgeChunkKind.Image)!;
+        foreach (var country in excludedCountries.Where(country => !string.IsNullOrWhiteSpace(country)).Select(country => country.ToLowerInvariant()).Distinct())
+        {
+            filter.MustNot.Add(KeywordCondition("country", country));
+        }
+
+        try
+        {
+            // The picture's own stored image vector, so nothing is embedded.
+            var points = await client.QueryAsync(
+                ActiveCollection,
+                query: picture.Id,
+                usingVector: ImageVectorName,
+                filter: filter,
+                limit: (ulong)limit,
+                payloadSelector: true,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            return [.. points.Select(ToHit).Where(hit => hit.Id != Guid.Empty && hit.Id != picture.Id)];
+        }
+        catch (RpcException ex) when (ex.StatusCode is StatusCode.InvalidArgument or StatusCode.NotFound)
+        {
+            // A picture that was never embedded has no vector to search by.
+            return [];
+        }
     }
 
     /// <summary>The chunks of a source type filed under a hit's country, however that country is spelt; all of them for a hit with none.</summary>

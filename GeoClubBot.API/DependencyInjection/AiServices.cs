@@ -13,6 +13,7 @@ using Infrastructure.OutputAdapters.AI.PlantNet;
 using Infrastructure.OutputAdapters.AI.Regions;
 using Infrastructure.OutputAdapters.AI.StreetView;
 using Infrastructure.OutputAdapters.Http;
+using Infrastructure.OutputAdapters.Scheduling;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Qdrant.Client;
@@ -21,6 +22,7 @@ using UseCases.OutputPorts.AI.Ingestion;
 using UseCases.OutputPorts.Discord;
 using UseCases.UseCases.AI.ClueOfTheDay;
 using UseCases.UseCases.AI.Conversations;
+using UseCases.UseCases.AI.Ingestion;
 using UseCases.UseCases.AI.Quiz;
 using UseCases.UseCases.AI.Retrieval;
 using UseCases.UseCases.AI.Review;
@@ -241,6 +243,13 @@ public static class AiServices
         // scoped, like the budget and quiz repositories it writes through.
         services.AddScoped<QuizPictureRater>();
         services.AddScoped<QuizPictureDraw>();
+        // Whether a quiz series may be running (#576), so its five-second job reads the database only then.
+        services.AddSingleton<QuizSeriesActivity>();
+        // When the daily question is posted and revealed (#577), read from the job's own schedule keys.
+        services.AddSingleton<IQuizDailySchedule, CronQuizDailySchedule>();
+        // The 2×2 picture of a "which one is from X" question (#580).
+        services.AddSingleton<IQuizPictureComposer, SkiaQuizPictureComposer>();
+        services.AddScoped<QuizLookAlikeQuestion>();
 
         // Scoped, like the budget repository it claims requests through.
         services.AddScoped<AiAnswerLoop>();
@@ -349,6 +358,10 @@ public static class AiServices
         // clues drawn at random for those that name nothing to look for.
         services.AddSingleton<MainGuideOverlap>();
         services.AddSingleton<ClueSampler>();
+
+        // Whether today's indexing run was cut short by the embedding provider, which the retry job reads,
+        // and the gate that keeps the two jobs from indexing at once.
+        services.AddSingleton<IngestionRetryTracker>();
 
         // The clue of the day's look at each candidate (#555): scoped, as it claims from the allowance.
         services.AddScoped<ClueOfTheDayCheck>();

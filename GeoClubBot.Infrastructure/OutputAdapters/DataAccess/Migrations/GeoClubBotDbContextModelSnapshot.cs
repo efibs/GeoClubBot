@@ -17,7 +17,7 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211190128_LearnQuizDifficultyFromGuesses";
+    public override string LastMigrationId => "20261211225438_AddQuizPractice";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -301,6 +301,9 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("AnsweredAtUtc")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<int>("BonusPoints")
+                    .HasColumnType("integer");
+
                 b.Property<bool>("Correct")
                     .HasColumnType("boolean");
 
@@ -310,9 +313,14 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Points")
                     .HasColumnType("integer");
 
+                b.Property<int>("Streak")
+                    .HasColumnType("integer");
+
                 b.HasKey("RoundId", "UserId");
 
                 b.HasIndex("AnsweredAtUtc", "UserId");
+
+                b.HasIndex("UserId", "AnsweredAtUtc");
 
                 b.ToTable("AiQuizGuesses");
             });
@@ -335,6 +343,10 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(256)
                     .HasColumnType("character varying(256)");
 
+                b.Property<string>("PictureText")
+                    .HasMaxLength(2048)
+                    .HasColumnType("character varying(2048)");
+
                 b.Property<DateTimeOffset>("RatedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -342,8 +354,16 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)");
 
+                b.Property<string>("Topic")
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
                 b.Property<int>("Version")
                     .HasColumnType("integer");
+
+                b.Property<List<string>>("Withheld")
+                    .IsRequired()
+                    .HasColumnType("text[]");
 
                 b.HasKey("ChunkId");
 
@@ -366,6 +386,10 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(128)
                     .HasColumnType("character varying(128)");
 
+                b.Property<List<string>>("DecoyNotes")
+                    .IsRequired()
+                    .HasColumnType("text[]");
+
                 b.Property<List<string>>("Decoys")
                     .IsRequired()
                     .HasColumnType("text[]");
@@ -378,10 +402,20 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Guesses")
                     .HasColumnType("integer");
 
+                b.Property<string>("HowToTell")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
                 b.Property<string>("RatedDifficulty")
                     .IsRequired()
                     .HasMaxLength(16)
                     .HasColumnType("character varying(16)");
+
+                b.Property<DateTimeOffset?>("ReviewedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<decimal?>("ReviewedByUserId")
+                    .HasColumnType("numeric(20,0)");
 
                 b.Property<int>("RightGuesses")
                     .HasColumnType("integer");
@@ -391,6 +425,104 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Kind", "Difficulty");
 
                 b.ToTable("AiQuizItemQuestions");
+            });
+
+        modelBuilder.Entity("Entities.AiQuizPracticeCard", b =>
+            {
+                b.Property<decimal>("UserId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.Property<Guid>("ChunkId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Country")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<DateTimeOffset>("DueAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset?>("LearntAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("Step")
+                    .HasColumnType("integer");
+
+                b.HasKey("UserId", "ChunkId", "Kind");
+
+                b.HasIndex("UserId", "LearntAtUtc", "DueAtUtc");
+
+                b.ToTable("AiQuizPracticeCards");
+            });
+
+        modelBuilder.Entity("Entities.AiQuizReport", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<bool>("ByAdmin")
+                    .HasColumnType("boolean");
+
+                b.Property<Guid>("ChunkId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset?>("DismissedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
+                b.Property<DateTimeOffset>("ReportedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("RoundId")
+                    .HasColumnType("uuid");
+
+                b.Property<decimal>("UserId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ReportedAtUtc");
+
+                b.HasIndex("ChunkId", "Kind", "UserId")
+                    .IsUnique();
+
+                b.ToTable("AiQuizReports");
+            });
+
+        modelBuilder.Entity("Entities.AiQuizRetiredQuestion", b =>
+            {
+                b.Property<Guid>("ChunkId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Kind")
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
+                b.Property<DateTimeOffset>("RetiredAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<decimal>("RetiredByUserId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.HasKey("ChunkId", "Kind");
+
+                b.ToTable("AiQuizRetiredQuestions");
             });
 
         modelBuilder.Entity("Entities.AiQuizRound", b =>
@@ -412,6 +544,10 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(16)
                     .HasColumnType("character varying(16)");
 
+                b.Property<string>("AskedTopic")
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
                 b.Property<decimal>("ChannelId")
                     .HasColumnType("numeric(20,0)");
 
@@ -424,6 +560,9 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("CountryName")
                     .HasMaxLength(128)
                     .HasColumnType("character varying(128)");
+
+                b.Property<DateOnly?>("DailyDate")
+                    .HasColumnType("date");
 
                 b.Property<string>("Difficulty")
                     .IsRequired()
@@ -440,10 +579,18 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(512)
                     .HasColumnType("character varying(512)");
 
+                b.Property<string>("HowToTell")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
                 b.Property<string>("ImageUrl")
                     .IsRequired()
                     .HasMaxLength(2048)
                     .HasColumnType("character varying(2048)");
+
+                b.Property<bool>("IsQueued")
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false);
 
                 b.Property<string>("Kind")
                     .IsRequired()
@@ -456,9 +603,16 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.Property<decimal?>("MessageId")
                     .HasColumnType("numeric(20,0)");
 
+                b.Property<List<string>>("OptionNotes")
+                    .IsRequired()
+                    .HasColumnType("text[]");
+
                 b.Property<List<string>>("Options")
                     .IsRequired()
                     .HasColumnType("text[]");
+
+                b.Property<decimal?>("PracticeUserId")
+                    .HasColumnType("numeric(20,0)");
 
                 b.Property<DateTimeOffset>("RevealAtUtc")
                     .HasColumnType("timestamp with time zone");
@@ -471,18 +625,78 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(1024)
                     .HasColumnType("character varying(1024)");
 
+                b.Property<Guid?>("SeriesId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("SeriesPosition")
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0);
+
+                b.Property<int>("SeriesSize")
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0);
+
                 b.Property<string>("SourceUrl")
                     .IsRequired()
                     .HasMaxLength(2048)
                     .HasColumnType("character varying(2048)");
 
+                b.Property<int?>("SpeedFullSeconds")
+                    .HasColumnType("integer");
+
+                b.Property<int>("SpeedLowestPercent")
+                    .HasColumnType("integer")
+                    .HasDefaultValue(100);
+
                 b.HasKey("Id");
 
                 b.HasIndex("ChunkId");
 
+                b.HasIndex("DailyDate")
+                    .IsUnique()
+                    .HasFilter("\"DailyDate\" IS NOT NULL");
+
+                b.HasIndex("PracticeUserId")
+                    .HasFilter("\"PracticeUserId\" IS NOT NULL");
+
                 b.HasIndex("RevealedAtUtc", "RevealAtUtc");
 
+                b.HasIndex("SeriesId", "SeriesPosition");
+
                 b.ToTable("AiQuizRounds");
+            });
+
+        modelBuilder.Entity("Entities.AiQuizSeries", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<decimal>("AskedByUserId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.Property<decimal>("ChannelId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.Property<DateTimeOffset?>("EndedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("QuestionCount")
+                    .HasColumnType("integer");
+
+                b.Property<int>("QuestionSeconds")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset>("StartedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<decimal?>("StoppedByUserId")
+                    .HasColumnType("numeric(20,0)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EndedAtUtc");
+
+                b.ToTable("AiQuizSeries");
             });
 
         modelBuilder.Entity("Entities.AiRetrievalGap", b =>
@@ -1354,6 +1568,14 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("ChunkId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Entities.AiQuizRound", b =>
+            {
+                b.HasOne("Entities.AiQuizSeries", null)
+                    .WithMany()
+                    .HasForeignKey("SeriesId")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 
         modelBuilder.Entity("Entities.ClubMember", b =>

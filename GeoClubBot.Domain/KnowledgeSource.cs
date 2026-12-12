@@ -423,6 +423,20 @@ public class KnowledgeSource : BaseEntity
             : lastAttempt + schedule.ReingestInterval;
     }
 
+    /// <summary>
+    /// Whether this source is due only because it still owes pictures: indexed with the model in use, not
+    /// failing, and not yet due again by its re-index interval. A run that has given up on pictures passes
+    /// such a source over without fetching it, since all it would do is fetch the guide to find it unchanged.
+    /// </summary>
+    public bool IsDueOnlyForPictures(DateTimeOffset nowUtc, KnowledgeSourceSchedule schedule) =>
+        ImagesDeferred
+        && Status == KnowledgeSourceStatus.Ingested
+        && ConsecutiveFailures == 0
+        && RemovedFromSyncAtUtc is null
+        && IsIndexedWith(schedule.EmbeddingModel)
+        && LastAttemptedAtUtc is { } lastAttempt
+        && lastAttempt + schedule.ReingestInterval > nowUtc;
+
     private static string Truncate(string reason) =>
         reason.Length <= StatusReasonMaxLength ? reason : reason[..StatusReasonMaxLength];
 

@@ -50,6 +50,28 @@ public class ComponentIds
 
     /// <summary>Shows a quiz question's answer early: <c>ai-quiz-reveal:{roundId}</c>.</summary>
     public const string AiQuizRevealButtonId = "ai-quiz-reveal";
+    public const string AiQuizSeriesStopButtonId = "ai-quiz-series-stop";
+
+    /// <summary>An answer to a private practice question (#579): <c>ai-quiz-practice-pick:{roundId}:{option}</c>.</summary>
+    public const string AiQuizPracticePickButtonId = "ai-quiz-practice-pick";
+
+    /// <summary>The next practice question (#579), with the filters of <see cref="AiQuizAgainButtonId"/>: <c>ai-quiz-practice-next:{filters}</c>.</summary>
+    public const string AiQuizPracticeNextButtonId = "ai-quiz-practice-next";
+
+    /// <summary>Flags a quiz question as bad (#582): <c>ai-quiz-report:{roundId}</c>, which offers the reasons.</summary>
+    public const string AiQuizReportButtonId = "ai-quiz-report";
+
+    /// <summary>A reason for a report: <c>ai-quiz-report-reason:{roundId}:{reason}</c>.</summary>
+    public const string AiQuizReportReasonButtonId = "ai-quiz-report-reason";
+
+    /// <summary>An admin retires a quiz question: <c>ai-quiz-retire:{chunkId}:{kind}</c>.</summary>
+    public const string AiQuizRetireButtonId = "ai-quiz-retire";
+
+    /// <summary>An admin asks a retired quiz question again: <c>ai-quiz-reinstate:{chunkId}:{kind}</c>.</summary>
+    public const string AiQuizReinstateButtonId = "ai-quiz-reinstate";
+
+    /// <summary>An admin's review of quiz questions (#585): <c>ai-quiz-review:{action}:{queue}:{position}:{chunkId}:{kind}</c>.</summary>
+    public const string AiQuizReviewButtonId = "ai-quiz-review";
 
     public const string SelfRolesSelectButtonId =
         "self-roles-select-btn";

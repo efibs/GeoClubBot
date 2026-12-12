@@ -9,7 +9,17 @@ using UseCases.UseCases.AI.Tools;
 namespace UseCases.UseCases.AI.Quiz;
 
 /// <summary>A question the model wrote for a picture, checked: the right answer, three distinct wrong ones, a difficulty.</summary>
-public sealed record RatedQuizQuestion(AiQuizQuestionKind Kind, string Answer, IReadOnlyList<string> Decoys, AiQuizDifficulty Difficulty);
+public sealed record RatedQuizQuestion(AiQuizQuestionKind Kind, string Answer, IReadOnlyList<string> Decoys, AiQuizDifficulty Difficulty)
+{
+    /// <summary>One line on how to tell the right answer from the picture (#583); null when the model wrote none fit to show.</summary>
+    public string? HowToTell { get; init; }
+
+    /// <summary>
+    /// Per wrong answer, in the order of <see cref="Decoys"/>, what would have pointed to it instead (#584);
+    /// empty where the model could not back one. Empty when it wrote none at all.
+    /// </summary>
+    public IReadOnlyList<string> DecoyNotes { get; init; } = [];
+}
 
 /// <summary>What the guide's words teach about a picture (#538), which decides what may be asked of it.</summary>
 public enum QuizLesson
@@ -38,6 +48,9 @@ public sealed record QuizRating(IReadOnlyList<RatedQuizQuestion> Questions, bool
 
     /// <summary>What the model says the guide's words teach; null when it did not say.</summary>
     public QuizLesson? Lesson { get; init; }
+
+    /// <summary>What the picture is about (#581); <see cref="AiQuizTopic.Other"/> when the model named nothing on the list.</summary>
+    public AiQuizTopic Topic { get; init; } = AiQuizTopic.Other;
 
     /// <summary>Why questions the model judged fair were not kept ("a map", "its writing names Oslo"); empty when none was withheld.</summary>
     public IReadOnlyList<string> Withheld { get; init; } = [];
@@ -88,6 +101,10 @@ public static partial class QuizRatingPrompt
           labels, captions, notes beside arrows, signs, place and road names, watermarks. Write "none"
           only when there is no writing at all.
 
+        Then say what the picture is about (Topic), the one from this list that fits best: bollards,
+        utility poles, road signs, licence plates, road lines, vegetation, architecture, landscape, cars &
+        vehicles, Google car & camera, writing & language, other. The guide's section is a strong hint.
+
         Then say what the guide's words teach about the picture (Lesson):
         - country: how to tell the country, or the country and a few look-alikes.
         - region: which part of the country it is from (a region, province, state, city, "the north").
@@ -121,6 +138,17 @@ public static partial class QuizRatingPrompt
         answer must never be anything the guide's words mention, nor anything else typical of the
         country, since a player who picks it would be right. Never repeat the right answer among them.
         Keep every answer under 60 characters.
+
+        For each question you judge fair, write its Tell: one short line (under 120 characters) a player
+        can learn from, saying what in the picture points to the right answer, such as "bottle-shaped
+        guy-wire guards → far northern Honshu". It must make sense on its own and answer that question:
+        the country for Country, the part of the country for Region, why the thing is typical for Clue.
+        Use only what the guide's words say; write "no" when they do not say how to tell.
+
+        For each fair question, also write Why not: for each wrong answer, one short line (under 100
+        characters) on what would have pointed to it instead, such as "Latvia: bollards there have a white
+        reflector". Write only what you are sure of: leave out any wrong answer you cannot back, and
+        write "no" when you can back none. Fewer lines are better than a guess. Never use ; inside a line.
         """;
 
     /// <summary>The messages for one picture: the task, then what the guide says of it and the picture itself.</summary>
@@ -162,15 +190,22 @@ public static partial class QuizRatingPrompt
         text.AppendLine("Text: every word written on the picture, separated by ; (or none)");
         text.AppendLine("Country shown: yes or no (is the country's name, flag, outline or domain in the picture?)");
         text.AppendLine("Region shown: yes or no (is a region or town named in the picture?)");
+        text.AppendLine("Topic: one from the list");
         text.AppendLine("Lesson: country, region or neither");
         text.AppendLine("Country: easy, medium, hard or no");
         text.AppendLine("Country wrong: three countries, separated by ;");
+        text.AppendLine("Country tell: how to tell the country from the picture, one short line (or no)");
+        text.AppendLine("Country why not: wrong answer: what would point to it, separated by ; (or no)");
         text.AppendLine("Region: easy, medium, hard or no");
         text.AppendLine("Region answer: the part of the country the picture is from");
         text.AppendLine("Region wrong: three other parts of the country, separated by ;");
+        text.AppendLine("Region tell: how to tell that part of the country from the picture, one short line (or no)");
+        text.AppendLine("Region why not: wrong answer: what would point to it, separated by ; (or no)");
         text.AppendLine("Clue: easy, medium, hard or no");
         text.AppendLine("Clue answer: the thing in the picture that is typical, in a few words");
-        text.Append("Clue wrong: three other things, separated by ;");
+        text.AppendLine("Clue wrong: three other things, separated by ;");
+        text.AppendLine("Clue tell: why the thing tells the country, one short line (or no)");
+        text.Append("Clue why not: wrong answer: why it does not tell this country, separated by ; (or no)");
 
         return
         [
@@ -222,20 +257,32 @@ public static partial class QuizRatingPrompt
             var decoys = ReadCountries(fields.GetValueOrDefault("Country wrong"), countryCode);
             if (decoys.Count >= 3)
             {
-                questions.Add(new RatedQuizQuestion(AiQuizQuestionKind.Country, IsoCountries.NameOf(countryCode), [.. decoys.Take(3)], countryDifficulty));
+                questions.Add(new RatedQuizQuestion(AiQuizQuestionKind.Country, IsoCountries.NameOf(countryCode), [.. decoys.Take(3)], countryDifficulty)
+                {
+                    HowToTell = ReadTell(fields.GetValueOrDefault("Country tell")),
+                    DecoyNotes = ReadDecoyNotes(fields.GetValueOrDefault("Country why not"), [.. decoys.Take(3)], countryNames: true)
+                });
             }
         }
 
         if (!regionShown && ReadDifficulty(fields.GetValueOrDefault("Region")) is { } regionDifficulty
             && ReadChoices(fields.GetValueOrDefault("Region answer"), fields.GetValueOrDefault("Region wrong")) is { } region)
         {
-            questions.Add(new RatedQuizQuestion(AiQuizQuestionKind.Region, region.Answer, region.Decoys, regionDifficulty));
+            questions.Add(new RatedQuizQuestion(AiQuizQuestionKind.Region, region.Answer, region.Decoys, regionDifficulty)
+            {
+                HowToTell = ReadTell(fields.GetValueOrDefault("Region tell")),
+                DecoyNotes = ReadDecoyNotes(fields.GetValueOrDefault("Region why not"), region.Decoys, countryNames: false)
+            });
         }
 
         if (ReadDifficulty(fields.GetValueOrDefault("Clue")) is { } clueDifficulty
             && ReadChoices(fields.GetValueOrDefault("Clue answer"), fields.GetValueOrDefault("Clue wrong")) is { } clue)
         {
-            questions.Add(new RatedQuizQuestion(AiQuizQuestionKind.Clue, clue.Answer, clue.Decoys, clueDifficulty));
+            questions.Add(new RatedQuizQuestion(AiQuizQuestionKind.Clue, clue.Answer, clue.Decoys, clueDifficulty)
+            {
+                HowToTell = ReadTell(fields.GetValueOrDefault("Clue tell")),
+                DecoyNotes = ReadDecoyNotes(fields.GetValueOrDefault("Clue why not"), clue.Decoys, countryNames: false)
+            });
         }
 
         var withheld = new List<string>();
@@ -279,6 +326,7 @@ public static partial class QuizRatingPrompt
         return new QuizRating(questions, true)
         {
             IsMap = isMap,
+            Topic = AiQuizTopics.Parse(fields.GetValueOrDefault("Topic")) ?? AiQuizTopic.Other,
             PictureText = text,
             Lesson = lesson,
             Withheld = withheld,
@@ -297,7 +345,8 @@ public static partial class QuizRatingPrompt
 
     /// <summary>
     /// Every "Label: value" line, the first of each label kept. A line that is no label of the form
-    /// continues the field before it, so writing copied over several lines stays with "Text".
+    /// continues the field before it when that is "Text" or a "why not", so writing copied over several
+    /// lines stays with "Text" and a wrong answer per line stays with its question.
     /// </summary>
     private static Dictionary<string, string> ReadFields(string reply)
     {
@@ -317,7 +366,9 @@ public static partial class QuizRatingPrompt
             {
                 current = fields.TryAdd(key, field.Groups["value"].Value.Trim()) ? key : null;
             }
-            else if (current is not null && string.Equals(current, "Text", StringComparison.OrdinalIgnoreCase))
+            else if (current is not null
+                     && (string.Equals(current, "Text", StringComparison.OrdinalIgnoreCase)
+                         || current.EndsWith("why not", StringComparison.OrdinalIgnoreCase)))
             {
                 fields[current] = $"{fields[current]}; {line}";
             }
@@ -330,9 +381,89 @@ public static partial class QuizRatingPrompt
     // Stryker disable once all : lookup data
     private static readonly HashSet<string> Labels = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Map", "Text", "Country shown", "Region shown", "Lesson", "Country", "Country wrong", "Region",
-        "Region answer", "Region wrong", "Clue", "Clue answer", "Clue wrong"
+        "Map", "Text", "Topic", "Country shown", "Region shown", "Lesson", "Country", "Country wrong", "Region",
+        "Region answer", "Region wrong", "Clue", "Clue answer", "Clue wrong", "Country tell", "Region tell", "Clue tell",
+        "Country why not", "Region why not", "Clue why not"
     };
+
+    /// <summary>Longest "why not" line kept (#584), its wrong answer left out.</summary>
+    public const int MaxDecoyNoteLength = 140;
+
+    /// <summary>
+    /// "Latvia: white reflectors; Finland: no" as one line per wrong answer, in the order of
+    /// <paramref name="decoys"/>: a line is kept only when it names one of them, so a line about something
+    /// else is never shown under the wrong answer. Empty when none is kept.
+    /// </summary>
+    /// <param name="countryNames">Whether the wrong answers are countries, matched by any of their names.</param>
+    private static IReadOnlyList<string> ReadDecoyNotes(string? value, IReadOnlyList<string> decoys, bool countryNames)
+    {
+        var notes = new string[decoys.Count];
+        Array.Fill(notes, string.Empty);
+        foreach (var part in (value ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var colon = part.IndexOf(':', StringComparison.Ordinal);
+            if (colon <= 0)
+            {
+                continue;
+            }
+
+            var named = Option(part[..colon]);
+            var index = named is null ? -1 : IndexOfDecoy(named, decoys, countryNames);
+            if (index < 0 || notes[index].Length > 0 || ReadTell(part[(colon + 1)..]) is not { } note || note.Length > MaxDecoyNoteLength)
+            {
+                continue;
+            }
+
+            notes[index] = note;
+        }
+
+        return notes.Any(note => note.Length > 0) ? notes : [];
+    }
+
+    private static int IndexOfDecoy(string named, IReadOnlyList<string> decoys, bool countryNames)
+    {
+        var bare = LeadingEnumeration().Replace(named, string.Empty).Trim();
+        for (var i = 0; i < decoys.Count; i++)
+        {
+            if (string.Equals(decoys[i], bare, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        if (countryNames && IsoCountries.Resolve(bare, IsoCountries.Gazetteer) is { } code)
+        {
+            for (var i = 0; i < decoys.Count; i++)
+            {
+                if (string.Equals(IsoCountries.Resolve(decoys[i], IsoCountries.Gazetteer), code, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>Longest "how to tell" line kept (#583); a longer one is no short line and is dropped.</summary>
+    public const int MaxTellLength = 160;
+
+    /// <summary>A "how to tell" line as shown: one line, a capital first, a full stop last; null for "no" or one too long.</summary>
+    private static string? ReadTell(string? value)
+    {
+        var flat = Spaces().Replace(value ?? string.Empty, " ").Trim().Trim('"', '“', '”', '\'', '-', '–', '—', ' ').Trim();
+        var bare = flat.TrimEnd('.').Trim();
+        if (bare.Length == 0 || flat.Length > MaxTellLength || NoText().IsMatch(bare)
+            || bare.Equals("no", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var capitalised = char.IsLower(flat[0])
+            ? string.Concat(char.ToUpper(flat[0], CultureInfo.InvariantCulture).ToString(), flat[1..])
+            : flat;
+        return capitalised.EndsWith('.') || capitalised.EndsWith('!') || capitalised.EndsWith('?') ? capitalised : $"{capitalised}.";
+    }
 
     /// <summary>The writing copied off the picture; null for "none" and the like.</summary>
     private static string? ReadText(string? value)

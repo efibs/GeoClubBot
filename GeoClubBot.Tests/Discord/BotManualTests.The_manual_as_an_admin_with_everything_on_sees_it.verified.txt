@@ -371,9 +371,26 @@ Handy for finding the guide itself, or checking whether I know anything about a 
 - `country` *(optional)* — Only pictures of one country, e.g. Vietnam: then it asks where in it, or what is typical
 - `difficulty` *(optional)* — How hard; easy or medium if left out
 - `lesser-known` *(optional, default off)* — Only clues PlonkIt does not have
-Without a country it asks which country, or where in the country when the picture's clue is regional. Easy, medium and hard questions score 1, 2 and 3 points; once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it.
+- `topic` *(optional)* — Only pictures of one kind of clue, e.g. bollards
+- `kind` *(optional)* — Which one is from the country: four look-alike pictures from four countries
+- `count` *(optional)* — Ask this many questions one after another, with a scoreboard at the end
+Without a country it asks which country, or where in the country when the picture's clue is regional. A right answer to an easy, medium or hard question scores 10, 20 or 30 points, and a wrong one loses a third of that (3, 7 or 10), so guessing blindly does not pay. A right answer scores in full for the first 30 seconds, then less, down to half by the reveal. Right answers in a row build a streak, and the answer that makes it 5, 10 or 20 scores half again. Once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it. 🚩 *Report* flags a bad question: an admin's report retires it at once, otherwise two members' reports do. With `count` it runs a series, a quiz night: the questions follow one another, each open for a minute, never the same picture twice, and a scoreboard of the series ends it. One series runs per channel; whoever started it, or an admin, may stop it. `kind: which one` shows four look-alike pictures from four countries instead, lettered A–D, and asks which is from the country; the answer tells what gives each of the others away.
 
 **`/ai quiz-scores`** — The quiz leaderboard: points over all time and over the last days
+-- Page 1/3
+
+# 🤖 AI assistant
+### Commands
+**`/ai quiz-practice`** — Practise privately: questions you missed come back until you know them, no points
+- `country` *(optional)* — Only questions about this country, e.g. Vietnam
+- `difficulty` *(optional)* — How hard the new questions are
+- `lesser-known` *(optional, default off)* — Only clues PlonkIt does not have
+- `topic` *(optional)* — Only pictures of one kind of clue, e.g. bollards
+Only you see it, and it scores nothing. A question you miss, here or in a public quiz, comes back tomorrow, then after 3, 7 and 21 days while you get it right; a miss starts it again. Questions due come first, then new ones; **Next** keeps going. The filters work as in `/ai quiz` (the difficulty only picks new questions).
+
+**`/ai quiz-stats`** — Your quiz stats: how you do by country, region and topic, and what you miss most
+- `user` *(optional)* — Admins only: whose stats to show
+Only you see them. Admins can pass `user:` to read a member's. For "which country" questions it also lists the countries you took for others.
 
 **`/ai review`** — Review a game or a Street View place: the clues each round showed, and what to study
 - `link` *(optional)* — A challenge, game or Google Maps Street View link; empty for the latest daily challenge
@@ -392,10 +409,7 @@ Right-click a message → Apps → **👎 Bad AI answer** — Rate one of my ans
 ### 🛡️ Admins
 **`/ai gaps`** — Which questions the guides answer badly, by country and topic
 - `days` *(optional)* — Days to cover; the configured period if left out
--- Page 1/2
 
-# 🤖 AI assistant
-### 🛡️ Admins
 **`/ai feedback-export`** — Download the rated conversations as a JSONL file, to work out what to improve
 - `rating` *(optional)* — Only good or only bad answers
 - `days` *(optional, default 90)* — Days to export; 0 exports everything
@@ -420,12 +434,22 @@ Indexing runs by itself overnight; this and `/ai ingest` only kick it along.
 - `status` *(optional, default needing a look)* — Which sources to list
 - `source-type` *(optional)* — Only one source type, e.g. gdoc
 With how many times in a row it happened and when each is tried next.
+-- Page 2/3
 
+# 🤖 AI assistant
+### 🛡️ Admins
 **`/ai source-retry`** — Queue failed, skipped or unavailable guide sources to be tried again
 - `key` *(optional)* — One source, by the key or link /ai sources shows
 - `source-type` *(optional)* — Every such source of one type, e.g. rmrg
 E.g. after a site's extractor was fixed or a document was shared again. Give `key` or `source-type`.
--- Page 2/2
+
+**`/ai quiz-admin review`** — Look through quiz questions one at a time: keep or retire them
+- `list` *(optional, default ToReview)* — Which questions: to review (default) or retired
+Shows each question privately with its picture, answers, what the rating left out and why, members' guesses and reports. **Keep** takes it off the list until it is reported again; **Retire** stops it being asked; `list: retired` walks the retired ones to **Reinstate**.
+
+**`/ai quiz-admin daily-now`** — Post today's daily quiz question now, if it is not out yet
+The daily question is posted on its schedule in its own channel, once a day, and stays open until the next. This posts today's ahead of time, for instance after the bot was down; a day whose question is out is left alone.
+-- Page 3/3
 
 # 📢 Club chat forwarding
 Send a Discord message on to the clubs' chats in GeoGuessr.

@@ -54,10 +54,25 @@ public class AiQuizConfiguration : IValidatableObject
     [Required]
     public AiQuizLearningConfiguration Learning { get; set; } = new();
 
+    [Required]
+    public AiQuizSpeedConfiguration Speed { get; set; } = new();
+
+    [Required]
+    public AiQuizStreakConfiguration Streaks { get; set; } = new();
+
+    [Required]
+    public AiQuizReportsConfiguration Reports { get; set; } = new();
+
+    /// <summary>Series of questions, <c>/ai quiz count:</c> (#576).</summary>
+    public AiQuizSeriesConfiguration Series { get; set; } = new();
+
+    /// <summary>The daily question (#577), posted on <c>AI:QuizDailySchedule</c>.</summary>
+    public AiQuizDailyConfiguration Daily { get; set; } = new();
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         // Data annotations stop at the section; the nested sections' own ranges are read here.
-        foreach (var (name, section) in new (string, object?)[] { (nameof(Rating), Rating), (nameof(Learning), Learning) })
+        foreach (var (name, section) in new (string, object?)[] { (nameof(Rating), Rating), (nameof(Learning), Learning), (nameof(Speed), Speed), (nameof(Streaks), Streaks), (nameof(Reports), Reports), (nameof(Series), Series) })
         {
             var results = new List<ValidationResult>();
             if (section is not null && !Validator.TryValidateObject(section, new ValidationContext(section), results, validateAllProperties: true))
@@ -100,6 +115,83 @@ public class AiQuizLearningConfiguration
 }
 
 /// <summary>
+/// Speed points (#578): a right answer scores in full for <see cref="FullPointsSeconds"/> after the question
+/// is posted, then less, evenly, down to <see cref="LowestPercent"/> of its value when the answer is shown.
+/// </summary>
+public class AiQuizSpeedConfiguration
+{
+    /// <summary>Off, a right answer scores in full whenever it came.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>How long after posting a right answer still scores in full.</summary>
+    [Range(0, 86_400)]
+    public int FullPointsSeconds { get; set; } = 30;
+
+    /// <summary>The share of its value (in percent) a right answer scores just before the reveal.</summary>
+    [Range(0, 100)]
+    public int LowestPercent { get; set; } = 50;
+}
+
+/// <summary>
+/// Answer streaks (#587): right answers in a row over the public questions, a wrong one ending the run.
+/// The answer that brings a run to one of <see cref="Milestones"/> scores <see cref="BonusPercent"/> more.
+/// </summary>
+public class AiQuizStreakConfiguration
+{
+    /// <summary>
+    /// Runs that earn the bonus; empty pays none (streaks are still shown). Null until configured: the
+    /// configuration binder adds a list's items to any it finds, so a default list here could never shrink.
+    /// </summary>
+    public List<int>? Milestones { get; set; }
+
+    /// <summary>The milestones in effect: the configured ones, else 5, 10 and 20.</summary>
+    public IReadOnlyList<int> EffectiveMilestones => Milestones ?? [5, 10, 20];
+
+    /// <summary>The bonus, as a share (in percent) of what the milestone answer scored.</summary>
+    [Range(0, 1_000)]
+    public int BonusPercent { get; set; } = 50;
+}
+
+/// <summary>
+/// The 🚩 under each quiz question (#582): an admin's report retires the question at once, otherwise
+/// <see cref="MembersToRetire"/> different members' reports do. Reports are always stored.
+/// </summary>
+/// <summary>
+/// A series of questions posted one after another in a channel (#576): each stays open
+/// <see cref="QuestionSeconds"/>, then its answer is shown and the next is posted.
+/// </summary>
+public class AiQuizSeriesConfiguration
+{
+    /// <summary>How long each question of a series stays open. Speed points fall to their lowest by then.</summary>
+    [Range(15, 600)]
+    public int QuestionSeconds { get; set; } = 60;
+
+    /// <summary>The most questions one series asks.</summary>
+    [Range(2, 20)]
+    public int MaxQuestions { get; set; } = 20;
+}
+
+/// <summary>
+/// One question a day in a channel of its own (#577), open until the next is posted, with a streak of
+/// days answered right. Off until a channel is set.
+/// </summary>
+public class AiQuizDailyConfiguration
+{
+    /// <summary>The channel the daily question is posted in; null leaves it off.</summary>
+    public ulong? ChannelId { get; set; }
+}
+
+public class AiQuizReportsConfiguration
+{
+    /// <summary>Where each report is posted for the admins, with the picture and Retire/Reinstate; null posts nowhere.</summary>
+    public ulong? ChannelId { get; set; }
+
+    /// <summary>Different members whose reports retire a question.</summary>
+    [Range(1, 100)]
+    public int MembersToRetire { get; set; } = 2;
+}
+
+/// <summary>
 /// The vision model's look at each quiz picture: which questions it can fairly ask, how hard each is, and
 /// the wrong answers. Run by <c>AiQuizRatingJob</c> after the caption job, within its own share of the day.
 /// </summary>
@@ -121,7 +213,7 @@ public class AiQuizRatingConfiguration
     /// over the following runs, and only current ratings are asked meanwhile.
     /// </summary>
     [Range(1, int.MaxValue)]
-    public int Version { get; set; } = 2;
+    public int Version { get; set; } = 5;
 
     /// <summary>How long one picture may take the model before the next is asked.</summary>
     [Range(5, 600)]

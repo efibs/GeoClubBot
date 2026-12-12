@@ -400,13 +400,13 @@ explanation posted above the guide's quoted words; rejections recorded with `Rej
   (`QuizPictureRater`/`QuizRatingPrompt`, pure: giveaway or too vague → no question; difficulty; the model
   writes the 3 wrong answers), stored in `AiQuizItems` by chunk id and content hash, by
   `AiQuizRatingJob` (own budget share) or on the spot when nothing rated fits. The model also flags maps
-  (never asked), copies the picture's writing and names the guide's lesson (country/region/neither, #538);
+  (never asked), copies the picture's writing and names the guide's lesson (country/region/neither, #538) and writes a "how to tell" line per question, shown above the guide's words (#583), and a line per wrong answer on what would have pointed to it, shown in a wrong verdict and the reveal (#584), and tags its topic from a fixed list (`AiQuizTopic`, `/ai quiz topic:`, #581);
   the bot checks the writing itself (`QuizPictureText`, pure: any country, the domain, the country's own
   towns and regions via `KnownPlaceDirectory`, million-cities) and asks only what the lesson is about. No
   country chosen draws "which country" and "where in X" together; a country chosen asks "where in X"
   (regional clue) else "what here is typical of X". Difficulty follows the share of right guesses once
   `AI:Quiz:Learning:MinGuesses` were made (`AiQuizDifficultyLearning`, counted from the stored guesses).
-  Everyone guesses once (`AiQuizRounds`, `AiQuizGuesses`, points = difficulty 1–3); the asker/admins
+  Everyone guesses once (`AiQuizRounds`, `AiQuizGuesses`, points 10/20/30 by difficulty, a wrong one −3/−7/−10, `AiQuizScoring`, #588; a right one falls to half by the reveal after `Speed:FullPointsSeconds`, `AiQuizSpeedRule` stored per round, #578; the answer reaching 5/10/20 right in a row scores half again, each guess storing its `Streak`, #587); 🚩 reports retire a question for good (`AiQuizRetiredQuestions`, apart from the rating) at an admin's or `Reports:MembersToRetire` members' word, #582; `/ai quiz-admin review` walks reported then unreviewed questions (Keep / Retire / Next) or the retired ones (Reinstate), #585; `/ai quiz count:N` runs a series (`AiQuizSeries`, drawn up front, later rounds `IsQueued`; `AiQuizSeriesJob` every 5 s reveals each after `Series:QuestionSeconds` and posts the next, then a series scoreboard; one per channel, stopped by its starter or an admin), #576; the daily question (`AI:Quiz:Daily:ChannelId`, `AiQuizDailyJob` on `AI:QuizDailySchedule`/`TimeZone`, `DailyDate` unique, revealed when the next is due, medium else easy, daily streak computed by `AiQuizDailyStreak`), #577; `/ai quiz-stats [user]` (`QuizStats.Of`, pure: accuracy by country, region, topic, most missed, confusions), #586; `/ai quiz-practice` (ephemeral rounds with `PracticeUserId`, no guesses stored; `AiQuizPracticeCards` queue fed by every miss, back after 1/3/7/21 days, `QuizPractice.RecordAsync`), #579; `/ai quiz kind:which one` (`QuizLookAlikeQuestion`: a rated picture of X and its 3 nearest of other countries by the stored image vector, `IKnowledgeIndex.ReadLookAlikesAsync`, composed 2×2 A–D by `SkiaQuizPictureComposer`, confirmed by one vision request `QuizLookAlikeCheckPrompt`, never practised), #580; the asker/admins
   reveal, or `AiQuizRevealJob` after `RevealAfterMinutes`; `/ai quiz-scores` is the leaderboard (all time
   + rolling days).
   A question asking for something new (`LesserKnownQuestion`: "not on PlonkIt", "a clue I don't know
@@ -478,9 +478,14 @@ explanation posted above the guide's quoted words; rejections recorded with `Rej
   `AI:Ingestion:UnavailableRecheckDays` (a second "gone" sweeps the chunks); a guide site's 401/403, a
   429 or an open circuit (`HostRefusedRequestException`) leave the source untouched and skip that host
   for the run. An embedding failure that is not a rejection (unreachable, overloaded, open circuit) leaves the
-  source untouched too, as does a source owed only pictures none of which could be embedded, and
-  `AI:Ingestion:MaxConsecutiveEmbeddingFailures` (3) in a row end the run. A request the open circuit
-  refused (`EmbeddingErrorCodes.NotSent`) also ends that source's pictures, since each would still claim a request. The schedule lives in one place, `KnowledgeSource.NextAttemptAtUtc`, read by the queue
+  source untouched too, and `AI:Ingestion:MaxConsecutiveEmbeddingFailures` (3) such texts in a row end the run;
+  the first open-circuit refusal of a run's text is waited out (`OpenRouterConfiguration.CircuitBreakDuration`)
+  and sent again. Pictures never end it: one refused unsent (`EmbeddingErrorCodes.NotSent`), or that many sources
+  in a row with every picture failed, makes the rest of the run index text only, pictures owed, passing over
+  sources due only for pictures (`IsDueOnlyForPictures`). The queue takes sources missing from the collection
+  searched (never indexed, Pending, another model) before those owed pictures. A run the provider cut short is
+  run again the same day by `KnowledgeIngestionRetryJob` (`AI:IngestionRetrySchedule`, `MaxRetryRunsPerDay`,
+  in-memory `IngestionRetryTracker`). The schedule lives in one place, `KnowledgeSource.NextAttemptAtUtc`, read by the queue
   and `/ai sources`; `/ai source-retry` re-queues. Answers
   can be rated (👍/👎 reaction, or a message context menu for a written comment); a rated conversation
   is **copied** into `AiAnswerFeedbacks`/`AiFeedbackTurns`, which the conversation retention sweep

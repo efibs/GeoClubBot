@@ -359,6 +359,17 @@ public interface IKnowledgeIndex
     Task<IReadOnlyList<KnowledgeHit>> SampleAsync(KnowledgeSample sample, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The pictures that look most like <paramref name="picture"/>, by its stored image vector (nothing is
+    /// embedded), most alike first, leaving out those filed under any of <paramref name="excludedCountries"/>:
+    /// the look-alikes of a "which one is from X" question (#580). Empty when the picture has no image vector.
+    /// </summary>
+    Task<IReadOnlyList<KnowledgeHit>> ReadLookAlikesAsync(
+        KnowledgeHit picture,
+        IReadOnlyCollection<string> excludedCountries,
+        int limit,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Removes points of a source that the latest run did not re-produce, identified by carrying a
     /// different <paramref name="ingestRun"/>. Deleting after writing rather than before means the
     /// index is never briefly empty, so queries stay correct throughout a re-ingest.

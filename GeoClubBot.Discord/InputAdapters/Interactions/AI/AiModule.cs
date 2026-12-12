@@ -130,16 +130,24 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
 
     [SlashCommand("quiz", "A guide picture with four answers to pick from; everyone guesses once and scores points")]
     [HelpShownWhen(HelpToggle.AiQuiz)]
-    [HelpDetail("Without a country it asks which country, or where in the country when the picture's clue is regional. Easy, medium and hard questions score 1, 2 and 3 points; once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it.")]
+    [HelpDetail("Without a country it asks which country, or where in the country when the picture's clue is regional. A right answer to an easy, medium or hard question scores 10, 20 or 30 points, and a wrong one loses a third of that (3, 7 or 10), so guessing blindly does not pay. A right answer scores in full for the first 30 seconds, then less, down to half by the reveal. Right answers in a row build a streak, and the answer that makes it 5, 10 or 20 scores half again. Once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it. 🚩 *Report* flags a bad question: an admin's report retires it at once, otherwise two members' reports do. With `count` it runs a series, a quiz night: the questions follow one another, each open for a minute, never the same picture twice, and a scoreboard of the series ends it. One series runs per channel; whoever started it, or an admin, may stop it. `kind: which one` shows four look-alike pictures from four countries instead, lettered A–D, and asks which is from the country; the answer tells what gives each of the others away.")]
     public Task QuizAsync(
         [Summary(description: "Only pictures of one country, e.g. Vietnam: then it asks where in it, or what is typical")] string? country = null,
         [Summary(description: "How hard; easy or medium if left out")]
-        [Choice("easy (1 point)", "easy")]
-        [Choice("medium (2 points)", "medium")]
-        [Choice("hard (3 points)", "hard")]
+        [Choice("easy (10 points)", "easy")]
+        [Choice("medium (20 points)", "medium")]
+        [Choice("hard (30 points)", "hard")]
         string? difficulty = null,
-        [Summary(name: "lesser-known", description: "Only clues PlonkIt does not have")] bool lesserKnown = false) =>
-        ExecuteAsync(ct => PostQuizAsync(country, lesserKnown, ParseDifficulty(difficulty), ct),
+        [Summary(name: "lesser-known", description: "Only clues PlonkIt does not have")] bool lesserKnown = false,
+        [Summary(description: "Only pictures of one kind of clue, e.g. bollards")] QuizTopicChoice? topic = null,
+        [Summary(description: "Which one is from the country: four look-alike pictures from four countries")] QuizKindChoice? kind = null,
+        [Summary(description: "Ask this many questions one after another, with a scoreboard at the end")]
+        [MinValue(2)]
+        [MaxValue(20)]
+        int? count = null) =>
+        ExecuteAsync(ct => count is >= 2
+                ? PostQuizSeriesAsync(count.Value, country, lesserKnown, ParseDifficulty(difficulty), ToTopic(topic), kind == QuizKindChoice.WhichOne, ct)
+                : PostQuizAsync(country, lesserKnown, ParseDifficulty(difficulty), ToTopic(topic), ct, kind == QuizKindChoice.WhichOne),
             failureMessage: "The quiz could not draw a picture just now.");
 
     [SlashCommand("quiz-scores", "The quiz leaderboard: points over all time and over the last days")]
@@ -158,13 +166,83 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
                 .ConfigureAwait(false);
         }, ephemeral: true, failureMessage: "The quiz leaderboard could not be read just now.");
 
+    [SlashCommand("quiz-practice", "Practise privately: questions you missed come back until you know them, no points")]
+    [HelpShownWhen(HelpToggle.AiQuiz)]
+    [HelpDetail("Only you see it, and it scores nothing. A question you miss, here or in a public quiz, comes back tomorrow, then after 3, 7 and 21 days while you get it right; a miss starts it again. Questions due come first, then new ones; **Next** keeps going. The filters work as in `/ai quiz` (the difficulty only picks new questions).")]
+    public Task QuizPracticeAsync(
+        [Summary(description: "Only questions about this country, e.g. Vietnam")] string? country = null,
+        [Summary(description: "How hard the new questions are")]
+        [Choice("easy", "easy")]
+        [Choice("medium", "medium")]
+        [Choice("hard", "hard")]
+        string? difficulty = null,
+        [Summary(name: "lesser-known", description: "Only clues PlonkIt does not have")] bool lesserKnown = false,
+        [Summary(description: "Only pictures of one kind of clue, e.g. bollards")] QuizTopicChoice? topic = null) =>
+        ExecuteAsync(ct => PostPracticeAsync(country, lesserKnown, ParseDifficulty(difficulty), ToTopic(topic), ct),
+            ephemeral: true, failureMessage: "The practice could not draw a picture just now.");
+
+    [ComponentInteraction($"{ComponentIds.AiQuizPracticeNextButtonId}:*", ignoreGroupNames: true)]
+    public Task QuizPracticeNextAsync(string filters)
+    {
+        var (country, lesserKnown, difficulty, topic) = AiQuizFormatter.ReadAgainFilters(filters);
+        return ExecuteAsync(ct => PostPracticeAsync(country, lesserKnown, difficulty, topic, ct),
+            ephemeral: true, failureMessage: "The practice could not draw a picture just now.");
+    }
+
+    [ComponentInteraction($"{ComponentIds.AiQuizPracticePickButtonId}:*:*", ignoreGroupNames: true)]
+    public Task QuizPracticePickAsync(string roundId, string option) =>
+        ExecuteAsync(async ct =>
+        {
+            if (AiQuizFormatter.ReadPick(roundId, option) is not { } pick)
+            {
+                await FollowupAsync("That button is no answer I know.", ephemeral: true).ConfigureAwait(false);
+                return;
+            }
+
+            var result = await Mediator.Send(new AnswerQuizPracticeCommand(pick.RoundId, Context.User.Id, pick.Option), ct).ConfigureAwait(false);
+            if (result.IsFailure)
+            {
+                await FollowupFailureAsync(result.Error).ConfigureAwait(false);
+                return;
+            }
+
+            // The question's own buttons go grey, the right one green, so it reads as answered.
+            if (Context.Interaction is IComponentInteraction component)
+            {
+                await component.ModifyOriginalResponseAsync(message => message.Components = AiQuizFormatter.PracticeButtons(result.Value.Round))
+                    .ConfigureAwait(false);
+            }
+
+            await FollowupAsync(AiQuizFormatter.PracticeVerdict(result.Value), ephemeral: true,
+                    components: AiQuizFormatter.PracticeNext(result.Value.Round), allowedMentions: AllowedMentions.None)
+                .ConfigureAwait(false);
+        }, ephemeral: true, failureMessage: "Your answer could not be recorded just now.");
+
+    [SlashCommand("quiz-stats", "Your quiz stats: how you do by country, region and topic, and what you miss most")]
+    [HelpShownWhen(HelpToggle.AiQuiz)]
+    [HelpDetail("Only you see them. Admins can pass `user:` to read a member's. For \"which country\" questions it also lists the countries you took for others.")]
+    public Task QuizStatsAsync([Summary(description: "Admins only: whose stats to show")] IUser? user = null) =>
+        ExecuteAsync(async ct =>
+        {
+            var whose = user ?? Context.User;
+            var result = await Mediator.Send(new ReadQuizStatsQuery(whose.Id, Context.User.Id, IsQuizAdmin(Context.User)), ct).ConfigureAwait(false);
+            if (result.IsFailure)
+            {
+                await FollowupFailureAsync(result.Error).ConfigureAwait(false);
+                return;
+            }
+
+            await FollowupAsync(AiQuizFormatter.Stats(result.Value, own: whose.Id == Context.User.Id), ephemeral: true, allowedMentions: AllowedMentions.None)
+                .ConfigureAwait(false);
+        }, ephemeral: true, failureMessage: "The quiz stats could not be read just now.");
+
     // One wildcard for all filters: Discord.Net's wildcard needs at least one character, so a separate
     // one for the country never matched a quiz played without a country (#479).
     [ComponentInteraction($"{ComponentIds.AiQuizAgainButtonId}:*", ignoreGroupNames: true)]
     public Task QuizAgainAsync(string filters)
     {
-        var (country, lesserKnown, difficulty) = AiQuizFormatter.ReadAgainFilters(filters);
-        return ExecuteAsync(ct => PostQuizAsync(country, lesserKnown, difficulty, ct),
+        var (country, lesserKnown, difficulty, topic) = AiQuizFormatter.ReadAgainFilters(filters);
+        return ExecuteAsync(ct => PostQuizAsync(country, lesserKnown, difficulty, topic, ct, AiQuizFormatter.IsWhichOne(filters)),
             failureMessage: "The quiz could not draw a picture just now.");
     }
 
@@ -200,9 +278,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
                 return;
             }
 
-            var isAdmin = Context.User is IGuildUser member
-                          && (member.GuildPermissions.Administrator || member.GuildPermissions.ManageMessages);
-            var result = await Mediator.Send(new RevealQuizRoundCommand(id, Context.User.Id, isAdmin), ct).ConfigureAwait(false);
+            var result = await Mediator.Send(new RevealQuizRoundCommand(id, Context.User.Id, IsQuizAdmin()), ct).ConfigureAwait(false);
             if (result.IsFailure)
             {
                 await FollowupFailureAsync(result.Error).ConfigureAwait(false);
@@ -211,6 +287,26 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
 
             await UpdateQuizMessageAsync(result.Value).ConfigureAwait(false);
         }, ephemeral: true, failureMessage: "The answer could not be revealed just now.");
+
+    [ComponentInteraction($"{ComponentIds.AiQuizSeriesStopButtonId}:*", ignoreGroupNames: true)]
+    public Task QuizSeriesStopAsync(string seriesId) =>
+        ExecuteAsync(async ct =>
+        {
+            if (AiQuizFormatter.ReadSeriesId(seriesId) is not { } id)
+            {
+                await FollowupAsync("That button is no series I know.", ephemeral: true).ConfigureAwait(false);
+                return;
+            }
+
+            var result = await Mediator.Send(new StopQuizSeriesCommand(id, Context.User.Id, IsQuizAdmin()), ct).ConfigureAwait(false);
+            if (result.IsFailure)
+            {
+                await FollowupFailureAsync(result.Error).ConfigureAwait(false);
+                return;
+            }
+
+            await FollowupAsync("Stopped: the scoreboard is posted.", ephemeral: true).ConfigureAwait(false);
+        }, ephemeral: true, failureMessage: "The series could not be stopped just now.");
 
     // The self-judged buttons of the quiz before #491, still under old messages.
     [ComponentInteraction(ComponentIds.AiQuizRightButtonId, ignoreGroupNames: true)]
@@ -222,6 +318,32 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
     private Task AnswerOldQuizAsync() =>
         FollowupAsync("That question is from the old quiz, which kept no score. Press *Another*, or run `/ai quiz`, for one with points.",
             ephemeral: true);
+
+    /// <summary>Kinds of question a member may ask for (#580); left out, the quiz picks as before.</summary>
+    public enum QuizKindChoice
+    {
+        [ChoiceDisplay("which one is from the country (4 pictures)")]
+        WhichOne
+    }
+
+    /// <summary>The topics as Discord offers them (#581); the names are what members read.</summary>
+    public enum QuizTopicChoice
+    {
+        [ChoiceDisplay("Bollards")] Bollards = AiQuizTopic.Bollards,
+        [ChoiceDisplay("Utility poles")] UtilityPoles = AiQuizTopic.UtilityPoles,
+        [ChoiceDisplay("Road signs")] RoadSigns = AiQuizTopic.RoadSigns,
+        [ChoiceDisplay("Licence plates")] LicencePlates = AiQuizTopic.LicencePlates,
+        [ChoiceDisplay("Road lines")] RoadLines = AiQuizTopic.RoadLines,
+        [ChoiceDisplay("Vegetation")] Vegetation = AiQuizTopic.Vegetation,
+        [ChoiceDisplay("Architecture")] Architecture = AiQuizTopic.Architecture,
+        [ChoiceDisplay("Landscape")] Landscape = AiQuizTopic.Landscape,
+        [ChoiceDisplay("Cars & vehicles")] Vehicles = AiQuizTopic.Vehicles,
+        [ChoiceDisplay("Google car & camera")] GoogleCar = AiQuizTopic.GoogleCar,
+        [ChoiceDisplay("Writing & language")] WritingAndLanguage = AiQuizTopic.WritingAndLanguage,
+        [ChoiceDisplay("Other")] Other = AiQuizTopic.Other
+    }
+
+    private static AiQuizTopic? ToTopic(QuizTopicChoice? topic) => topic is { } chosen ? (AiQuizTopic)chosen : null;
 
     private static AiQuizDifficulty? ParseDifficulty(string? difficulty) =>
         Enum.TryParse<AiQuizDifficulty>(difficulty, ignoreCase: true, out var parsed) ? parsed : null;
@@ -253,23 +375,36 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
     [LoggerMessage(LogLevel.Warning, "Could not update quiz message {MessageId}.")]
     static partial void LogQuizMessageNotUpdated(ILogger logger, Exception exception, ulong messageId);
 
-    /// <summary>
-    /// Draws a question and posts it with its picture: uploaded from the relay when the picture is a
-    /// relayed one, so it shows whether or not Discord can reach this host; linked otherwise. The round is
-    /// recorded before posting, and the message it went out as after.
-    /// </summary>
-    private async Task PostQuizAsync(string? country, bool lesserKnown, AiQuizDifficulty? difficulty, CancellationToken cancellationToken)
+    /// <summary>Whether the quiz is played here; tells the member why not when it is not.</summary>
+    private async Task<bool> IsQuizChannelAsync()
     {
         var quiz = serviceProvider.GetRequiredService<IOptions<AiQuizConfiguration>>().Value;
         var ai = serviceProvider.GetRequiredService<IOptions<AiConfiguration>>().Value;
         if (quiz.OnlyInAllowedChannels && ai.AllowedChannelIds.Count > 0 && !ai.AllowedChannelIds.Contains(Context.Channel.Id))
         {
             await FollowupAsync("The quiz is only played in the channels the assistant answers in.", ephemeral: true).ConfigureAwait(false);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Draws a question and posts it. The round is recorded before posting.</summary>
+    private async Task PostQuizAsync(
+        string? country,
+        bool lesserKnown,
+        AiQuizDifficulty? difficulty,
+        AiQuizTopic? topic,
+        CancellationToken cancellationToken,
+        bool whichOne = false)
+    {
+        if (!await IsQuizChannelAsync().ConfigureAwait(false))
+        {
             return;
         }
 
         var result = await Mediator.Send(
-                new StartQuizRoundCommand(Context.Channel.Id, Context.User.Id, country, lesserKnown, difficulty),
+                new StartQuizRoundCommand(Context.Channel.Id, Context.User.Id, country, lesserKnown, difficulty, topic, WhichOne: whichOne),
                 cancellationToken)
             .ConfigureAwait(false);
         if (result.IsFailure)
@@ -278,10 +413,73 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
             return;
         }
 
-        var round = result.Value;
-        var text = AiQuizFormatter.Question(round);
-        var buttons = AiQuizFormatter.Buttons(round);
+        await PostRoundAsync(result.Value, cancellationToken).ConfigureAwait(false);
+    }
 
+    /// <summary>A private practice question (#579), in the member's ephemeral reply; it is never posted in the channel.</summary>
+    private async Task PostPracticeAsync(string? country, bool lesserKnown, AiQuizDifficulty? difficulty, AiQuizTopic? topic, CancellationToken cancellationToken)
+    {
+        var result = await Mediator.Send(
+                new StartQuizPracticeCommand(Context.Channel.Id, Context.User.Id, country, lesserKnown, difficulty, topic),
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (result.IsFailure)
+        {
+            await FollowupFailureAsync(result.Error).ConfigureAwait(false);
+            return;
+        }
+
+        var round = result.Value.Round;
+        await SendRoundAsync(round, AiQuizFormatter.PracticeQuestion(result.Value), AiQuizFormatter.PracticeButtons(round), ephemeral: true, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Starts a series (#576): its opening message, then its first question. The series job posts the rest.
+    /// </summary>
+    private async Task PostQuizSeriesAsync(
+        int count,
+        string? country,
+        bool lesserKnown,
+        AiQuizDifficulty? difficulty,
+        AiQuizTopic? topic,
+        bool whichOne,
+        CancellationToken cancellationToken)
+    {
+        if (!await IsQuizChannelAsync().ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var result = await Mediator.Send(
+                new StartQuizSeriesCommand(Context.Channel.Id, Context.User.Id, count, country, lesserKnown, difficulty, topic, whichOne),
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (result.IsFailure)
+        {
+            await FollowupFailureAsync(result.Error).ConfigureAwait(false);
+            return;
+        }
+
+        await FollowupAsync(AiQuizFormatter.SeriesStart(result.Value), allowedMentions: AllowedMentions.None).ConfigureAwait(false);
+        await PostRoundAsync(result.Value.First, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Posts a question with its picture: uploaded from the relay when the picture is a relayed one, so it
+    /// shows whether or not Discord can reach this host; linked otherwise. The message it went out as is
+    /// recorded after.
+    /// </summary>
+    private async Task PostRoundAsync(AiQuizRound round, CancellationToken cancellationToken)
+    {
+        var posted = await SendRoundAsync(round, AiQuizFormatter.Question(round), AiQuizFormatter.Buttons(round), ephemeral: false, cancellationToken)
+            .ConfigureAwait(false);
+        await Mediator.Send(new AttachQuizMessageCommand(round.Id, posted.Id), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>A question's text and buttons with its picture: uploaded from the relay when it is a relayed one, linked otherwise.</summary>
+    private async Task<IUserMessage> SendRoundAsync(AiQuizRound round, string text, MessageComponent buttons, bool ephemeral, CancellationToken cancellationToken)
+    {
         IUserMessage posted;
         var imageRelay = serviceProvider.GetRequiredService<IImageRelay>();
         if (RelayedImageUrl.TryReadName(round.ImageUrl, out var storedName)
@@ -290,17 +488,19 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
             await using (stored.Content.ConfigureAwait(false))
             {
                 var extension = RelayedImageUrl.TrySplitName(storedName, out _, out var ext) && !string.IsNullOrEmpty(ext) ? ext : ".jpg";
-                posted = await FollowupWithFileAsync(stored.Content, $"quiz{extension}", text, components: buttons, allowedMentions: AllowedMentions.None)
+                posted = await FollowupWithFileAsync(stored.Content, $"quiz{extension}", text, ephemeral: ephemeral, components: buttons,
+                        allowedMentions: AllowedMentions.None)
                     .ConfigureAwait(false);
             }
         }
         else
         {
             var embed = new EmbedBuilder().WithImageUrl(round.ImageUrl).Build();
-            posted = await FollowupAsync(text, embed: embed, components: buttons, allowedMentions: AllowedMentions.None).ConfigureAwait(false);
+            posted = await FollowupAsync(text, embed: embed, ephemeral: ephemeral, components: buttons, allowedMentions: AllowedMentions.None)
+                .ConfigureAwait(false);
         }
 
-        await Mediator.Send(new AttachQuizMessageCommand(round.Id, posted.Id), cancellationToken).ConfigureAwait(false);
+        return posted;
     }
 
     [SlashCommand("review", "Review a game or a Street View place: the clues each round showed, and what to study")]

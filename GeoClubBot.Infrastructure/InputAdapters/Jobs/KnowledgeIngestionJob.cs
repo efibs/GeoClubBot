@@ -12,12 +12,14 @@ namespace Infrastructure.InputAdapters.Jobs;
 /// <summary>
 /// Indexes a bounded batch of due sources. Runs overnight and stops early when the daily allowance is
 /// spent, so a full library is indexed over several nights rather than in one burst that would
-/// exhaust the provider's quota and hammer the source sites.
+/// exhaust the provider's quota and hammer the source sites. A run the embedding provider cut short is
+/// run again later the same day by <see cref="KnowledgeIngestionRetryJob"/>.
 /// </summary>
 [DisallowConcurrentExecution]
 [ConfiguredCronJob(ConfigKeys.AiIngestionCronScheduleConfigurationKey)]
 public partial class KnowledgeIngestionJob(
     ISender mediator,
+    IngestionRetryTracker tracker,
     IOptions<AiConfiguration> configuration,
     ILogger<KnowledgeIngestionJob> logger) : IJob
 {
@@ -28,6 +30,7 @@ public partial class KnowledgeIngestionJob(
             return;
         }
 
+        await tracker.RunLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var result = await mediator.Send(new IngestKnowledgeSourcesCommand(), cancellationToken)
@@ -35,34 +38,49 @@ public partial class KnowledgeIngestionJob(
 
             if (result.IsSuccess)
             {
-                var report = result.Value;
-                LogCompleted(logger, report.Attempted, report.Ingested, report.Unchanged,
-                    report.Failed, report.Skipped, report.ChunksWritten);
-
-                // By kind of trouble, because each calls for something different: a deleted guide for
-                // nothing (it is rechecked, then dropped), a refusing host for patience, a failure for a
-                // look at the warnings above. One "failed" count was all ten dead links ever showed.
-                LogBreakdown(logger, report.Gone, report.NotPublic, report.TooLarge, report.HostRefused, report.Removed);
-
-                if (report.BudgetExhausted)
-                {
-                    LogBudgetExhausted(logger);
-                }
-
-                if (report.RateLimited)
-                {
-                    LogRateLimited(logger);
-                }
-
-                if (report.EmbeddingFailed > 0 || report.EmbedderUnavailable)
-                {
-                    LogEmbeddingFailed(logger, report.EmbeddingFailed, report.EmbedderUnavailable);
-                }
+                tracker.RecordScheduledRun(result.Value);
+                LogReport(logger, result.Value);
             }
         }
         catch (Exception ex)
         {
             LogFailed(logger, ex);
+        }
+        finally
+        {
+            tracker.RunLock.Release();
+        }
+    }
+
+    /// <summary>Logs a run's report; shared with <see cref="KnowledgeIngestionRetryJob"/>.</summary>
+    internal static void LogReport(ILogger logger, IngestionReport report)
+    {
+        LogCompleted(logger, report.Attempted, report.Ingested, report.Unchanged,
+            report.Failed, report.Skipped, report.ChunksWritten);
+
+        // By kind of trouble, because each calls for something different: a deleted guide for
+        // nothing (it is rechecked, then dropped), a refusing host for patience, a failure for a
+        // look at the warnings above. One "failed" count was all ten dead links ever showed.
+        LogBreakdown(logger, report.Gone, report.NotPublic, report.TooLarge, report.HostRefused, report.Removed);
+
+        if (report.BudgetExhausted)
+        {
+            LogBudgetExhausted(logger);
+        }
+
+        if (report.RateLimited)
+        {
+            LogRateLimited(logger);
+        }
+
+        if (report.EmbeddingFailed > 0 || report.EmbedderUnavailable)
+        {
+            LogEmbeddingFailed(logger, report.EmbeddingFailed, report.EmbedderUnavailable);
+        }
+
+        if (report.PicturesPaused)
+        {
+            LogPicturesPaused(logger, report.PicturesPostponed);
         }
     }
 
@@ -75,15 +93,19 @@ public partial class KnowledgeIngestionJob(
     static partial void LogBreakdown(ILogger logger, int gone, int notPublic, int tooLarge, int hostRefused, int removed);
 
     [LoggerMessage(LogLevel.Warning, "Ingestion stopped early: the daily AI request allowance is spent.")]
-    static partial void LogBudgetExhausted(ILogger<KnowledgeIngestionJob> logger);
+    static partial void LogBudgetExhausted(ILogger logger);
 
     [LoggerMessage(LogLevel.Warning,
         "Ingestion stopped early: the AI provider kept rate-limiting after its window was waited out.")]
-    static partial void LogRateLimited(ILogger<KnowledgeIngestionJob> logger);
+    static partial void LogRateLimited(ILogger logger);
 
     [LoggerMessage(LogLevel.Warning,
         "Ingestion left {Sources} source(s) for a later run because the embedding provider failed on its side; stopped early: {Stopped}.")]
-    static partial void LogEmbeddingFailed(ILogger<KnowledgeIngestionJob> logger, int sources, bool stopped);
+    static partial void LogEmbeddingFailed(ILogger logger, int sources, bool stopped);
+
+    [LoggerMessage(LogLevel.Warning,
+        "Ingestion indexed text only once the embedding provider failed on pictures, which stay owed; {Postponed} source(s) due only for pictures were left for a later run.")]
+    static partial void LogPicturesPaused(ILogger logger, int postponed);
 
     [LoggerMessage(LogLevel.Error, "Failed to run AI knowledge ingestion.")]
     static partial void LogFailed(ILogger<KnowledgeIngestionJob> logger, Exception ex);

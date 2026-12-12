@@ -33,7 +33,24 @@ public sealed class AttachQuizMessageHandler(IAiQuizRoundRepository rounds)
 /// <param name="Guess">The member's guess and what it scored.</param>
 /// <param name="AllTime">The member's record over all time, this guess included.</param>
 /// <param name="Recent">The member's record over the leaderboard's recent window, this guess included.</param>
-public sealed record QuizGuessOutcome(AiQuizRound Round, AiQuizGuess Guess, QuizScoreLine AllTime, QuizScoreLine Recent, int RecentDays);
+/// <param name="StreakBefore">The member's right answers in a row before this guess (#587).</param>
+/// <param name="BestStreak">The member's longest run, this guess included.</param>
+/// <param name="NextMilestone">The next run that earns a bonus; null when none is left.</param>
+/// <param name="DailyStreakBefore">For the daily question (#577): the days in a row answered right before this one; null for any other.</param>
+public sealed record QuizGuessOutcome(
+    AiQuizRound Round,
+    AiQuizGuess Guess,
+    QuizScoreLine AllTime,
+    QuizScoreLine Recent,
+    int RecentDays,
+    int StreakBefore = 0,
+    int BestStreak = 0,
+    int? NextMilestone = null,
+    int? DailyStreakBefore = null)
+{
+    /// <summary>The daily streak with this answer; null for a question that is not the daily one.</summary>
+    public int? DailyStreak => DailyStreakBefore is { } before ? Guess.Correct ? before + 1 : 0 : null;
+}
 
 /// <summary>
 /// A member's one guess at a quiz question (#491). The guess also tells how hard the picture's question
@@ -45,6 +62,7 @@ public sealed record GuessQuizCommand(Guid RoundId, ulong UserId, int OptionInde
 public sealed class GuessQuizHandler(
     IAiQuizRoundRepository rounds,
     IAiQuizItemRepository items,
+    IAiQuizPracticeRepository practice,
     IOptions<AiQuizConfiguration> configuration,
     TimeProvider timeProvider)
     : IRequestHandler<GuessQuizCommand, Result<QuizGuessOutcome>>
@@ -69,7 +87,10 @@ public sealed class GuessQuizHandler(
         }
 
         var now = timeProvider.GetUtcNow();
-        var guess = round.Guess(request.UserId, request.OptionIndex, now);
+        var streaks = await rounds.ReadStreaksAsync([request.UserId], cancellationToken).ConfigureAwait(false);
+        var streak = streaks.GetValueOrDefault(request.UserId, QuizStreak.None);
+        var bonus = StreakBonusOf(configuration.Value);
+        var guess = round.Guess(request.UserId, request.OptionIndex, now, streak.Current, bonus);
         if (guess is null)
         {
             return Error.Validation(QuizErrorCodes.RoundNotFound, "That is none of the answers.");
@@ -77,11 +98,39 @@ public sealed class GuessQuizHandler(
 
         // Read before this guess is saved, so it is added on top.
         await LearnAsync(round, guess, cancellationToken).ConfigureAwait(false);
+
+        // A miss comes back in the member's private practice (#579).
+        await QuizPractice.RecordAsync(practice, request.UserId, round, guess.Correct, now, cancellationToken).ConfigureAwait(false);
         var days = Math.Max(1, configuration.Value.LeaderboardRecentDays);
         var allTime = await ReadAsync(null, request.UserId, guess, cancellationToken).ConfigureAwait(false);
         var recent = await ReadAsync(now.AddDays(-days), request.UserId, guess, cancellationToken).ConfigureAwait(false);
 
-        return new QuizGuessOutcome(round, guess, allTime, recent, days);
+        // Read from the saved guesses, this one not yet among them: today's question, still open, is skipped.
+        int? dailyBefore = null;
+        if (round.DailyDate is not null)
+        {
+            var daily = await rounds.ReadDailyStreaksAsync([request.UserId], cancellationToken).ConfigureAwait(false);
+            dailyBefore = daily.GetValueOrDefault(request.UserId);
+        }
+
+        return new QuizGuessOutcome(
+            round,
+            guess,
+            allTime,
+            recent,
+            days,
+            streak.Current,
+            Math.Max(streak.Best, guess.Streak),
+            guess.Correct ? bonus.NextAfter(guess.Streak) : null,
+            dailyBefore);
+    }
+
+    /// <summary>The bonus for runs of right answers (#587), as configured.</summary>
+    public static AiQuizStreakBonus StreakBonusOf(AiQuizConfiguration settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var streaks = settings.Streaks ?? new AiQuizStreakConfiguration();
+        return new AiQuizStreakBonus([.. streaks.EffectiveMilestones.Where(milestone => milestone > 0).Distinct().Order()], streaks.BonusPercent);
     }
 
     /// <summary>Judges the picture's question again with this guess counted; nothing when its rating no longer makes the question.</summary>
@@ -179,12 +228,18 @@ public sealed partial class RevealDueQuizRoundsHandler(
 /// <param name="Recent">The best members over the last <see cref="RecentDays"/> days.</param>
 /// <param name="Player">The asking member's own record and rank over all time; null when they never answered.</param>
 /// <param name="PlayerRecent">The same over the recent window.</param>
+/// <param name="Streaks">The answer streaks (#587) of the members listed and of the asking member.</param>
+/// <param name="PlayerId">The asking member.</param>
+/// <param name="DailyStreaks">The daily streaks (#577) of the members listed and of the asking member.</param>
 public sealed record QuizLeaderboard(
     IReadOnlyList<QuizScoreLine> AllTime,
     IReadOnlyList<QuizScoreLine> Recent,
     int RecentDays,
     (QuizScoreLine Line, int Rank)? Player,
-    (QuizScoreLine Line, int Rank)? PlayerRecent);
+    (QuizScoreLine Line, int Rank)? PlayerRecent,
+    IReadOnlyDictionary<ulong, QuizStreak>? Streaks = null,
+    ulong PlayerId = 0,
+    IReadOnlyDictionary<ulong, int>? DailyStreaks = null);
 
 /// <summary>The quiz's leaderboard: points over all time and over a recent window (#491).</summary>
 public sealed record ReadQuizLeaderboardQuery(ulong UserId) : IQuery<Result<QuizLeaderboard>>;
@@ -203,13 +258,19 @@ public sealed class ReadQuizLeaderboardHandler(
 
         var allTime = await rounds.ReadScoresAsync(null, cancellationToken).ConfigureAwait(false);
         var recent = await rounds.ReadScoresAsync(timeProvider.GetUtcNow().AddDays(-days), cancellationToken).ConfigureAwait(false);
+        var listed = allTime.Take(size).Concat(recent.Take(size)).Select(line => line.UserId).Append(request.UserId).Distinct().ToList();
+        var streaks = await rounds.ReadStreaksAsync(listed, cancellationToken).ConfigureAwait(false);
+        var dailyStreaks = await rounds.ReadDailyStreaksAsync(listed, cancellationToken).ConfigureAwait(false);
 
         return new QuizLeaderboard(
             [.. allTime.Take(size)],
             [.. recent.Take(size)],
             days,
             RankOf(allTime, request.UserId),
-            RankOf(recent, request.UserId));
+            RankOf(recent, request.UserId),
+            streaks,
+            request.UserId,
+            dailyStreaks);
     }
 
     /// <summary>

@@ -247,17 +247,36 @@ public static class QuizCommand
 
         public Task RemoveAsync(IReadOnlyCollection<Guid> chunkIds, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
+        public Task<IReadOnlySet<Guid>> ReadAskableAsync(IReadOnlyCollection<Guid> chunkIds, int version, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+
         public Task<AiQuizItemQuestion?> ReadQuestionAsync(Guid chunkId, AiQuizQuestionKind kind, CancellationToken cancellationToken = default) =>
             Task.FromResult<AiQuizItemQuestion?>(null);
 
         public Task<(int Rated, int WithQuestions)> CountAsync(int version, CancellationToken cancellationToken = default) =>
             Task.FromResult((Stored.Count, Stored.Count(item => item.Questions.Count > 0)));
+
+        public Task<QuizReviewEntry?> ReadReviewAsync(QuizReviewQueue queue, int version, int skip, CancellationToken cancellationToken = default) =>
+            Task.FromResult<QuizReviewEntry?>(null);
     }
 
     /// <summary>No round was ever played here: every rating starts with the model's own difficulty.</summary>
     private sealed class NoQuizRounds : IAiQuizRoundRepository
     {
         public void Add(AiQuizRound round) => throw new InvalidOperationException("The probe plays no round.");
+
+        public void Remove(IEnumerable<AiQuizRound> rounds) => throw new InvalidOperationException("The probe plays no round.");
+
+        public Task<IReadOnlyList<QuizAnswerRecord>> ReadAnswersAsync(ulong userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<QuizAnswerRecord>>([]);
+
+        public Task<bool> HasDailyAsync(DateOnly date, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+        public Task<IReadOnlyDictionary<ulong, int>> ReadDailyStreaksAsync(IReadOnlyCollection<ulong> userIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<ulong, int>>(new Dictionary<ulong, int>());
+
+        public Task<IReadOnlyList<AiQuizRound>> ReadSeriesAsync(Guid seriesId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AiQuizRound>>([]);
 
         public Task<AiQuizRound?> ReadAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult<AiQuizRound?>(null);
 
@@ -269,6 +288,9 @@ public static class QuizCommand
 
         public Task<IReadOnlyList<QuizScoreLine>> ReadScoresAsync(DateTimeOffset? sinceUtc, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<QuizScoreLine>>([]);
+
+        public Task<IReadOnlyDictionary<ulong, QuizStreak>> ReadStreaksAsync(IReadOnlyCollection<ulong> userIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<ulong, QuizStreak>>(new Dictionary<ulong, QuizStreak>());
     }
 
     /// <summary>The one read-only client every download goes through; GETs only.</summary>
