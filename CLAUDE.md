@@ -389,7 +389,9 @@ API + Discord (controllers, slash command modules)
   `ClueSampler` draw not posted within `NoRepeatDays` (`AiCluePosts`), the first a free vision model approves
 (`ClueOfTheDayCheck` + `ClueOfTheDayCheckPrompt`, pure, #555: no icon, shape or map alone; it writes an
 explanation posted above the guide's quoted words; rejections recorded with `RejectedReason`; at most
-`Check:MaxCandidates`; posted unchecked when no model or allowance), as an `AiAnswer`
+`Check:MaxCandidates`; posted unchecked when no model or allowance; an
+explanation giving a road number the guide does not, usually Google's overlay label, is dropped, and the guide's
+other pictures of the same words come along, `ClueCompanions`, #606), as an `AiAnswer`
   (`ClueOfTheDayPost`, pure) through `IAiChannelPublisher` → `DiscordAiChannelPublisher`, which reuses
   `AiConversationGateway.PostAsync` without a message to reply to. Weak retrievals (`WeakRetrieval`, pure:
   nothing found, nothing from the one country the question names, nothing cited) are recorded as asked in

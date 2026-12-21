@@ -8,7 +8,8 @@ namespace UseCases.UseCases.AI.ClueOfTheDay;
 /// heading, the guide's own words of the picture, the picture as [1], and the guide cited beneath.
 /// A clue the vision check approved (#555) opens with the model's explanation, and the guide's words
 /// follow as a quote, so what the guide itself says stays apart from what was written of it.
-/// Pure, so the shape is pinned by a test.
+/// The other pictures the guide shows with the same words (<see cref="ClueCompanions"/>, #606) follow the
+/// first under the same number. Pure, so the shape is pinned by a test.
 /// </summary>
 public static class ClueOfTheDayPost
 {
@@ -17,7 +18,8 @@ public static class ClueOfTheDayPost
 
     /// <param name="explanation">The vision check's explanation of the clue; null for a clue posted unchecked.</param>
     /// <param name="model">The model that wrote the explanation, named beneath the post as under an answer.</param>
-    public static AiAnswer Build(KnowledgeHit clue, string headingTemplate, int maxCharacters, string? explanation = null, string? model = null)
+    /// <param name="maxPictures">The most pictures attached; the clue's own always is.</param>
+    public static AiAnswer Build(KnowledgeHit clue, string headingTemplate, int maxCharacters, string? explanation = null, string? model = null, int maxPictures = 1)
     {
         ArgumentNullException.ThrowIfNull(clue);
 
@@ -35,11 +37,14 @@ public static class ClueOfTheDayPost
         var text = string.IsNullOrWhiteSpace(heading) ? body : $"{heading}\n\n{body}";
 
         var hasPicture = clue.Kind == KnowledgeChunkKind.Image && !string.IsNullOrWhiteSpace(clue.ImageUrl);
+        IReadOnlyList<string> pictures = hasPicture
+            ? [.. new[] { clue.ImageUrl! }.Concat(clue.ExtraImageUrls).Distinct(StringComparer.Ordinal).Take(Math.Max(1, maxPictures))]
+            : [];
         var caption = PictureCaption.Of(clue.Text, clue.SectionPath, clue.Title);
 
         return new AiAnswer(
             text,
-            hasPicture ? [new AiAnswerImage(1, clue.ImageUrl!, clue.SourceUrl, label, Caption: caption)] : [],
+            [.. pictures.Select((url, index) => new AiAnswerImage(1, url, clue.SourceUrl, label, index + 1, pictures.Count, caption))],
             [new AiAnswerSource(1, label, clue.SourceUrl, IsImage: hasPicture)],
             hasExplanation && !string.IsNullOrWhiteSpace(model) ? model.Trim() : NoModel,
             ConversationId: 0,
