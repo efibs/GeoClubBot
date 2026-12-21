@@ -191,6 +191,8 @@ public partial class OpenRouterEmbedder(
     /// at fault. Everything else is about the moment and worth trying again later. Before this, every
     /// status but 429 was reported as "could not be reached", including rejections from a provider that
     /// had been reached perfectly well.
+    ///
+    /// The exception is an outage dressed up as a rejection, see <see cref="IsProviderOutage"/>.
     /// </summary>
     private static Error Classify(int statusCode, string? providerMessage)
     {
@@ -204,7 +206,7 @@ public partial class OpenRouterEmbedder(
                 $"The embedding provider no longer serves the model (HTTP 404){detail}"),
             429 => Error.Conflict(EmbeddingErrorCodes.RateLimited,
                 "The embedding provider is rate-limiting us right now."),
-            400 or 413 or 415 or 422 => Error.Validation(EmbeddingErrorCodes.Rejected,
+            400 or 413 or 415 or 422 when !IsProviderOutage(providerMessage) => Error.Validation(EmbeddingErrorCodes.Rejected,
                 $"The embedding provider rejected the request (HTTP {statusCode}){detail}"),
             > 0 => Error.Unexpected(EmbeddingErrorCodes.Failed,
                 $"The embedding provider failed (HTTP {statusCode}){detail}"),
@@ -212,6 +214,15 @@ public partial class OpenRouterEmbedder(
                 $"The embedding provider reported an error{detail}")
         };
     }
+
+    /// <summary>
+    /// Whether a rejection's own words say the provider is down. Nvidia answers "Function id '…': DEGRADED
+    /// function cannot be invoked" with a 400 while the model's deployment is unhealthy, whatever was sent.
+    /// Read as a rejection (2026-12-19 to 12-21), it marked good guides failed one after another, and kept
+    /// the run from being repeated later the same day.
+    /// </summary>
+    private static bool IsProviderOutage(string? providerMessage) =>
+        providerMessage?.Contains("DEGRADED function", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>The provider's own explanation from an error body, when it sent one it could be read from.</summary>
     private static string? ReadProviderMessage(ApiException exception)

@@ -1865,7 +1865,8 @@ The rest are embedded in groups, and a group's failure is judged by its cause:
 
 A source's **text** that cannot be embedded writes nothing, and is judged the same way. A rejection
 (400, 413, 415, 422) is the source's failure, retried with backoff. Anything else (unreachable,
-overloaded, timed out, refused by the open circuit) is the provider's, and the source is left exactly
+overloaded, timed out, refused by the open circuit, or a 400 saying `DEGRADED function cannot be invoked`,
+which is how Nvidia reports its own outage) is the provider's, and the source is left exactly
 as it was, first in line next run; `MaxConsecutiveEmbeddingFailures` of those in a row end the run.
 The first time in a run that the open circuit refuses a source's text, the run waits out the circuit's
 break (`OpenRouterConfiguration.CircuitBreakDuration`, two minutes, plus five seconds) and sends it
