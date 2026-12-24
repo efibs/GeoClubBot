@@ -92,6 +92,35 @@ public sealed class ClueOfTheDayCheckPromptTests
         verdict.Explanation.Should().EndWith("poles.");
     }
 
+    [Fact]
+    public void SystemPrompt_SaysWhatGoogleDrawsOverStreetView()
+    {
+        ClueOfTheDayCheckPrompt.SystemPrompt.Should().Contain("Explain only the clue the guide's words name")
+            .And.Contain("road names and numbers in flat white");
+    }
+
+    [Theory]
+    [InlineData("Look for a blue river and M41 painted on the road.", "The river is very blue.", true)]
+    [InlineData("Seen along the BR-101.", "Common on the coast.", true)]
+    [InlineData("Seen along the BR-101.", "Common along BR 101 on the coast.", false)]
+    [InlineData("The M41 follows the river.", "The m41 runs beside it.", false)]
+    [InlineData("A 3-armed pole with 2 insulators.", "Poles with three arms.", false)]
+    [InlineData("Look for the blue river between mountains.", "The river is very blue.", false)]
+    public void NamesARoadNumberOfItsOwn_OnlyWhenTheGuideDoesNotGiveIt(string explanation, string guideWords, bool expected)
+    {
+        ClueOfTheDayCheckPrompt.NamesARoadNumberOfItsOwn(explanation, Hit(guideWords, "Guide > Biomes")).Should().Be(expected);
+    }
+
+    [Fact]
+    public void NamesARoadNumberOfItsOwn_CountsHeadings_ButNotAnotherModelsDescription()
+    {
+        const string explanation = "Seen along the M41.";
+
+        ClueOfTheDayCheckPrompt.NamesARoadNumberOfItsOwn(explanation, Hit("A blue river.", "Guide > M41")).Should().BeFalse();
+        ClueOfTheDayCheckPrompt.NamesARoadNumberOfItsOwn(explanation,
+            Hit("A blue river.", "Guide > Biomes") with { GeneratedCaption = "A road marked M41." }).Should().BeTrue();
+    }
+
     private static KnowledgeHit Hit(string text, string sectionPath) =>
         new(Guid.NewGuid(), 0f, KnowledgeChunkKind.Image, text, "https://docs.google.com/document/d/x#heading=h.1",
             "https://bot.example/api/v1/ai/images/abc.jpg", "Comprehensive Argentina Guide", "argentina", sectionPath, null, 0, "gdoc", "x", "p3-img");

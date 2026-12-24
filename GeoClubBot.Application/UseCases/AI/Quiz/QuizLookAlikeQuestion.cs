@@ -89,7 +89,8 @@ public sealed partial class QuizLookAlikeQuestion(
             var order = Enumerable.Range(0, Letters.Count).ToArray();
             Random.Shared.Shuffle(order);
             var shown = order.Select(index => pictures[index]).ToList();
-            if (composer.Compose([.. shown.Select(picture => picture.Bytes)]) is not { } composed)
+            var composed = composer.Compose([.. shown.Select(picture => picture.Bytes)]);
+            if (composed is null)
             {
                 continue;
             }
@@ -179,9 +180,10 @@ public sealed partial class QuizLookAlikeQuestion(
                 break;
             }
 
+            var other = QuizPictureRater.CountryCodeOf(candidate);
             if (candidate.ImageUrl is null
                 || !askable.Contains(candidate.Id)
-                || QuizPictureRater.CountryCodeOf(candidate) is not { } other
+                || other is null
                 || !countries.Add(other))
             {
                 continue;
