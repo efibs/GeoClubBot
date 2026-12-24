@@ -487,8 +487,9 @@ public static partial class ScreenshotPlaceReader
         {
             foreach (Match match in pattern.Matches(text))
             {
-                if (!double.TryParse(match.Groups["lat"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var latitude)
-                    || !double.TryParse(match.Groups["lon"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var longitude))
+                var hasLatitude = double.TryParse(match.Groups["lat"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var latitude);
+                var hasLongitude = double.TryParse(match.Groups["lon"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var longitude);
+                if (!hasLatitude || !hasLongitude)
                 {
                     continue;
                 }

@@ -170,8 +170,10 @@ public static partial class ClueSightPrompt
                 continue;
             }
 
-            if (VerdictLine().Match(line) is not { Success: true } verdict
-                || !int.TryParse(verdict.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+            // A line that is no verdict leaves the group empty, which is no number either.
+            var verdict = VerdictLine().Match(line);
+            var isVerdict = int.TryParse(verdict.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number);
+            if (!isVerdict
                 || number < 1 || number > candidateCount
                 || !judged.Add(number))
             {

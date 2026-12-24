@@ -79,7 +79,7 @@ public sealed partial class UnlinkDepartedMembersHandler(
 
         foreach (var discordUserId in discordUserIds)
         {
-            bool isMember;
+            var isMember = false;
             try
             {
                 isMember = await guildMembership.IsMemberAsync(discordUserId, cancellationToken).ConfigureAwait(false);
