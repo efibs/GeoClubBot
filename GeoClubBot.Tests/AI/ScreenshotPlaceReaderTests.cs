@@ -97,6 +97,10 @@ public sealed class ScreenshotPlaceReaderTests
     [InlineData("-33.865, 151.209 what tree", -33.865, 151.209)]
     [InlineData("42.2511 N 71.0023 W which tree", 42.2511, -71.0023)]
     [InlineData("42.2511, 71.0023 wide trees", 42.2511, 71.0023)]
+    [InlineData("33.865 S, 151.209 E", -33.865, 151.209)]
+    [InlineData("33°51'54\"S 151°12'36\"E", -33.865, 151.21)]
+    [InlineData("0.000, 32.581", 0, 32.581)]
+    [InlineData("51.478, 0.000", 51.478, 0)]
     public void ReadsCoordinates(string text, double latitude, double longitude)
     {
         var found = ScreenshotPlaceReader.FindCoordinates(text);
@@ -105,6 +109,47 @@ public sealed class ScreenshotPlaceReaderTests
         found!.Value.Latitude.Should().BeApproximately(latitude, 0.0001);
         found.Value.Longitude.Should().BeApproximately(longitude, 0.0001);
     }
+
+    [Theory]
+    [InlineData("42.25 N, 71.00", 42.25, 71.0)]
+    [InlineData("42.25, 71.00 W", 42.25, -71.0)]
+    public void ReadsACoarsePair_WhenEitherNumberNamesItsHemisphere(string text, double latitude, double longitude)
+    {
+        var found = ScreenshotPlaceReader.FindCoordinates(text);
+
+        found.Should().NotBeNull();
+        found!.Value.Latitude.Should().BeApproximately(latitude, 0.0001);
+        found.Value.Longitude.Should().BeApproximately(longitude, 0.0001);
+    }
+
+    [Theory]
+    [InlineData("42.251, 31.25")]
+    [InlineData("42.25, 31.251")]
+    public void ReadsNoCoordinates_WhenOnlyOneNumberIsPrecise(string text) =>
+        ScreenshotPlaceReader.FindCoordinates(text).Should().BeNull();
+
+    [Theory]
+    [InlineData("90.000, 45.000", 90, 45)]
+    [InlineData("-16.500, 180.000", -16.5, 180)]
+    [InlineData("90°0'N 45°0'E", 90, 45)]
+    [InlineData("16°30'S 180°0'E", -16.5, 180)]
+    public void ReadsCoordinates_UpToThePolesAndTheDateLine(string text, double latitude, double longitude)
+    {
+        var found = ScreenshotPlaceReader.FindCoordinates(text);
+
+        found.Should().NotBeNull();
+        found!.Value.Latitude.Should().BeApproximately(latitude, 0.0001);
+        found.Value.Longitude.Should().BeApproximately(longitude, 0.0001);
+    }
+
+    [Theory]
+    [InlineData("90.001, 45.000")]
+    [InlineData("45.000, 180.001")]
+    [InlineData("91°0'N 45°0'E")]
+    [InlineData("45°0'N 181°0'E")]
+    [InlineData("0.000, 0.000")]
+    public void ReadsNoCoordinates_OffTheGlobe_OrFromTwoZeros(string text) =>
+        ScreenshotPlaceReader.FindCoordinates(text).Should().BeNull();
 
     [Fact]
     public void ReadsCoordinatesFarFromAnyTown_WithoutACountry()

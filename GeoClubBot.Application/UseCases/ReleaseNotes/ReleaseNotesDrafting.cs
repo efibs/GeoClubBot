@@ -220,7 +220,8 @@ public sealed partial class ReleaseNotesDrafting(
         (ReleaseVersion Version, string Tag)? newest = null;
         foreach (var tag in tags)
         {
-            if (ReleaseVersion.Parse(tag) is not { IsStable: true } version
+            var version = ReleaseVersion.Parse(tag);
+            if (version is not { IsStable: true }
                 || (below is not null && version >= below)
                 || (newest is { } known && version <= known.Version))
             {

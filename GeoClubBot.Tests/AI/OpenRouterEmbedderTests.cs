@@ -158,6 +158,23 @@ public sealed class OpenRouterEmbedderTests
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.OK)]
+    public async Task Embed_ReportsADegradedProvider_AsAFailure_ThoughItAnswers400(HttpStatusCode status)
+    {
+        // Nvidia's answer while its deployment is down, by status or in-band. As a rejection it was held
+        // against every guide the run tried, and the run was not repeated later that day (2026-12-20, 12-21).
+        var handler = new QueueingHandler(["""
+            {"error":{"message":"HTTP 400: Function id '74e6ba8f-affb-4847-80e5-1d0a79d3b834': DEGRADED function cannot be invoked","code":400}}
+            """], status);
+
+        var result = await CreateEmbedder(handler).EmbedAsync([new TextEmbeddingInput("x")]);
+
+        result.Error.Code.Should().Be(EmbeddingErrorCodes.Failed);
+        result.Error.Message.Should().Contain("DEGRADED function cannot be invoked");
+    }
+
+    [Theory]
     [InlineData("network")]
     [InlineData("timeout")]
     public async Task Embed_ReportsAFailureToGetAResponse_AsUnreachable_RatherThanThrowing(string failure)

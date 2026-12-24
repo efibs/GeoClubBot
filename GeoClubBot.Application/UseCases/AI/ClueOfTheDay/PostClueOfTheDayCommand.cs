@@ -39,7 +39,8 @@ public static class ClueOfTheDayErrorCodes
 /// leaves out those posted (or turned down) within <see cref="AiClueOfTheDayConfiguration.NoRepeatDays"/>,
 /// and posts one like an answer: the heading, the guide's words, the picture uploaded, the guide cited
 /// beneath. The post is recorded whether or not the message went out, so a failed post does not make
-/// the same clue the next day's.
+/// the same clue the next day's. The other pictures the guide shows with the same words are posted with it
+/// (<see cref="ClueCompanions"/>, #606) and recorded too, or the same words would come back with the next one.
 ///
 /// With <see cref="AiClueOfTheDayCheckConfiguration.Enabled"/>, a free vision model looks at the
 /// candidates one by one first (#555, <see cref="ClueOfTheDayCheck"/>), at most
@@ -50,6 +51,7 @@ public static class ClueOfTheDayErrorCodes
 /// </summary>
 public sealed partial class PostClueOfTheDayHandler(
     ClueSampler clueSampler,
+    IKnowledgeIndex knowledgeIndex,
     ClueOfTheDayCheck check,
     IAiCluePostRepository posts,
     IAiChannelPublisher publisher,
@@ -61,6 +63,9 @@ public sealed partial class PostClueOfTheDayHandler(
 {
     /// <summary>Longest text posted of a clue; a slide's notes can run to pages.</summary>
     public const int MaxClueCharacters = 900;
+
+    /// <summary>Chunks of the clue's guide read to find its other pictures; more than the longest guide holds.</summary>
+    private const int MaxGuideChunksRead = 5_000;
 
     public async Task<Result<CluePosted>> Handle(PostClueOfTheDayCommand request, CancellationToken cancellationToken)
     {
@@ -109,12 +114,16 @@ public sealed partial class PostClueOfTheDayHandler(
                 $"The {choice.Rejected} clue(s) looked at were all turned down as no clue; try again for another draw.");
         }
 
-        var clue = choice.Clue;
-        var answer = ClueOfTheDayPost.Build(clue, settings.Heading, MaxClueCharacters, choice.Explanation, choice.Model);
+        var clue = await WithCompanionsAsync(choice.Clue, cancellationToken).ConfigureAwait(false);
+        var answer = ClueOfTheDayPost.Build(
+            clue, settings.Heading, MaxClueCharacters, choice.Explanation, choice.Model, aiConfiguration.Value.MaxImagesInReply);
 
         var messageId = await publisher.PostAsync(channelId.Value, answer, cancellationToken).ConfigureAwait(false);
 
-        posts.Add(AiCluePost.Create(clue.Id, clue.SourceUrl, channelId.Value, messageId, now));
+        foreach (var chunkId in clue.ChunkIds)
+        {
+            posts.Add(AiCluePost.Create(chunkId, clue.SourceUrl, channelId.Value, messageId, now));
+        }
 
         if (messageId is null)
         {
@@ -124,6 +133,28 @@ public sealed partial class PostClueOfTheDayHandler(
 
         LogPosted(logger, channelId.Value, clue.SourceUrl);
         return new CluePosted(messageId.Value, answer.Images.Count > 0 ? answer.Images[0].Title ?? string.Empty : string.Empty, clue.SourceUrl);
+    }
+
+    /// <summary>The clue with the other pictures its guide shows with the same words; as it was when they cannot be read.</summary>
+    private async Task<KnowledgeHit> WithCompanionsAsync(KnowledgeHit clue, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(clue.SourceType) || string.IsNullOrWhiteSpace(clue.SourceKey))
+        {
+            return clue;
+        }
+
+        try
+        {
+            var chunks = await knowledgeIndex
+                .ReadSourceChunksAsync(clue.SourceType, clue.SourceKey, MaxGuideChunksRead, cancellationToken)
+                .ConfigureAwait(false);
+            return ClueCompanions.Join(clue, chunks ?? []);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogCompanionsUnread(logger, clue.SourceUrl, exception);
+            return clue;
+        }
     }
 
     /// <summary>
@@ -192,6 +223,9 @@ public sealed partial class PostClueOfTheDayHandler(
 
     [LoggerMessage(LogLevel.Warning, "The clue of the day could not be posted to channel {ChannelId} ({SourceUrl}); it is recorded so it is not drawn again soon.")]
     static partial void LogNotPosted(ILogger logger, ulong channelId, string sourceUrl);
+
+    [LoggerMessage(LogLevel.Warning, "The other pictures of the clue from {SourceUrl} could not be read; posting it with its own alone.")]
+    static partial void LogCompanionsUnread(ILogger logger, string sourceUrl, Exception exception);
 
     [LoggerMessage(LogLevel.Warning, "No clue of the day to post: all {Rejected} looked at were turned down by the vision check.")]
     static partial void LogAllRejected(ILogger logger, int rejected);
