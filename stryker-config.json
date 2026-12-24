@@ -2,12 +2,8 @@
   "stryker-config": {
     "solution": "GeoClubBot.sln",
     "project": "GeoClubBot.Application.csproj",
-    "test-projects": [
-      "GeoClubBot.Tests/GeoClubBot.Tests.csproj"
-    ],
     "test-case-filter": "Category!=Integration",
     "mutation-level": "Standard",
-    "language-version": "Preview",
     "ignore-methods": [
       "Log*"
     ],
