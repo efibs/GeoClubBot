@@ -26,6 +26,12 @@ public sealed record ClueCheckVerdict(bool Understood, bool Usable, string? Expl
 /// without its name, which only the heading held. The model sees what the members will see, the
 /// picture, with the guide's words and headings, turns down a picture that is no clue, and writes a few
 /// sentences that stand on their own for one that is.
+///
+/// Free to describe the picture, it told members to look for "M41 painted on the road" (#606): the road's
+/// name, which Google Maps draws over a Street View picture and the game never shows. The guide's words
+/// were about the river. So the explanation is held to the clue the guide names, the model is told what
+/// Google draws, and a road number the guide does not give is caught by the bot itself
+/// (<see cref="NamesARoadNumberOfItsOwn"/>).
 /// </summary>
 public static partial class ClueOfTheDayCheckPrompt
 {
@@ -54,9 +60,16 @@ public static partial class ClueOfTheDayCheckPrompt
 
         When both are "yes", write the explanation: one to three short sentences saying what to look for in
         the picture and where it is found (the country, and the region, town or road when the guide names
-        one, a heading included). Use only what the guide says and what the picture shows; never add facts
-        of your own. Write plainly, without "this picture" or "the guide says", with no Markdown, no
+        one, a heading included). Explain only the clue the guide's words name. The picture may help you
+        say what that clue looks like; never present anything else you see in it as a clue, and never add
+        facts of your own. Write plainly, without "this picture" or "the guide says", with no Markdown, no
         citations and no emoji.
+
+        Many pictures are screenshots of Google Street View, and Google draws things over them that are not
+        there in reality and that a player never sees in the game: road names and numbers in flat white
+        letters lying on the road (like "M41" or "Main St"), white arrows, crosses and lines on the road,
+        place labels, buttons and watermarks. Never mention them and never call them painted or marked on
+        the road. The same goes for arrows, circles and notes the guide's author drew on the picture.
         """;
 
     /// <summary>The messages for one candidate: the task, then what the guide says of it and the picture itself.</summary>
@@ -161,6 +174,25 @@ public static partial class ClueOfTheDayCheckPrompt
         return new ClueCheckVerdict(true, true, Shorten(Citations().Replace(explanation, string.Empty).Trim()), null);
     }
 
+    /// <summary>
+    /// Whether an explanation gives a road number ("M41", "BR-101") the guide itself does not: read off the
+    /// picture, where it is most often the label Google draws on the road, or made up (#606). The guide's
+    /// words, headings and title count; a description another model wrote of the picture does not, since it
+    /// may have read the same label.
+    /// </summary>
+    public static bool NamesARoadNumberOfItsOwn(string explanation, KnowledgeHit hit)
+    {
+        ArgumentNullException.ThrowIfNull(explanation);
+        ArgumentNullException.ThrowIfNull(hit);
+
+        var told = GuideRoadNumber().Matches($"{hit.Title}\n{hit.SectionPath}\n{hit.Text}")
+            .Select(RoadNumberOf)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return RoadNumber().Matches(explanation).Any(match => !told.Contains(RoadNumberOf(match)));
+    }
+
+    private static string RoadNumberOf(Match match) => $"{match.Groups["letters"].Value}{match.Groups["digits"].Value}";
+
     private static bool IsKnown(string key) =>
         key.Trim() is var name
         && (name.Equals("Picture", StringComparison.OrdinalIgnoreCase)
@@ -215,6 +247,14 @@ public static partial class ClueOfTheDayCheckPrompt
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
     private static partial Regex Spaces();
+
+    /// <summary>"M41", "BR-101". Without a space between, or "A 3-armed pole" would be one.</summary>
+    [GeneratedRegex(@"\b(?<letters>[A-Z]{1,3})-?(?<digits>\d{1,4})\b", RegexOptions.CultureInvariant)]
+    private static partial Regex RoadNumber();
+
+    /// <summary>The same as a guide may write it, "m41" and "BR 101" included: read generously, since it only excuses.</summary>
+    [GeneratedRegex(@"\b(?<letters>[A-Z]{1,3})[ \-]?(?<digits>\d{1,4})\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex GuideRoadNumber();
 
     /// <summary>"[1]", "[2, 3]" a model wrote out of habit; the post cites the guide itself.</summary>
     [GeneratedRegex(@"\s*\[\d+(?:\s*[,\-–]\s*\d+)*\]", RegexOptions.CultureInvariant)]

@@ -68,6 +68,42 @@ public sealed class ClueOfTheDayPostTests
         post.Images[0].Title.Should().Be("a community guide");
     }
 
+    [Fact]
+    public void Build_AttachesTheOtherPictures_UnderTheSameNumber_UpToTheLimit()
+    {
+        var clue = Clue("The river is very blue.", "https://img/photo.jpg") with { ExtraImageUrls = ["https://img/map.png", "https://img/third.png"] };
+
+        var post = ClueOfTheDayPost.Build(clue, "Clue", 900, maxPictures: 2);
+
+        post.Images.Select(image => (image.Marker, image.ImageUrl, image.Position, image.Count)).Should().Equal(
+            (1, "https://img/photo.jpg", 1, 2),
+            (1, "https://img/map.png", 2, 2));
+        post.Sources.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Join_TakesOnlyPicturesOfTheSamePlaceAndWords_InTheGuidesOrder()
+    {
+        var clue = Clue("The river is  very blue.", "https://img/photo.jpg");
+        KnowledgeHit Other(string image, string key) =>
+            clue with { Id = Guid.NewGuid(), ImageUrl = image, LocalKey = key, Text = "The river is very blue." };
+        var tenth = Other("https://img/10.png", "p10-img");
+        var fourth = Other("https://img/4.png", "p4-img");
+
+        var joined = ClueCompanions.Join(clue,
+        [
+            tenth, clue, fourth,
+            Other("https://img/words.png", "p5-img") with { Text = "Another tip." },
+            Other("https://img/section.png", "p6-img") with { SectionPath = "Vietnam region guide > Signs" },
+            Other("https://img/link.png", "p7-img") with { SourceUrl = "https://docs.google.com/document/d/x#heading=h.2" },
+            Other("https://img/text.png", "p8") with { Kind = KnowledgeChunkKind.Text, ImageUrl = null }
+        ]);
+
+        joined.ImageUrl.Should().Be("https://img/photo.jpg");
+        joined.ExtraImageUrls.Should().Equal("https://img/4.png", "https://img/10.png");
+        joined.ChunkIds.Should().Equal(clue.Id, fourth.Id, tenth.Id);
+    }
+
     private static KnowledgeHit Clue(string text, string? imageUrl) =>
         new(Guid.NewGuid(), 0f, imageUrl is null ? KnowledgeChunkKind.Text : KnowledgeChunkKind.Image, text,
             "https://docs.google.com/document/d/x#heading=h.1", imageUrl, "Vietnam region guide", "vietnam",
