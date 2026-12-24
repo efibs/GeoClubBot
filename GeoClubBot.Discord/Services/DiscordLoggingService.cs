@@ -33,7 +33,7 @@ public partial class DiscordLoggingService
         return Task.CompletedTask;
     }
 
-    private Task LogAsync(LogMessage message)
+    internal Task LogAsync(LogMessage message)
     {
         var logger = _loggerFactory.CreateLogger(message.Source);
 
@@ -43,6 +43,14 @@ public partial class DiscordLoggingService
         // WebSocketException (Discord often drops the socket without a clean close
         // handshake); downgrade it to information to avoid noisy periodic warnings.
         if (IsExpectedGatewayDisconnect(message.Exception))
+        {
+            LogDiscordInfo(logger, message.Exception, message.Message);
+            return Task.CompletedTask;
+        }
+
+        // A member leaving the server makes Discord send an update for every thread they were in,
+        // archived ones included, which the library does not know (#624).
+        if (IsUpdateOfUncachedThread(message))
         {
             LogDiscordInfo(logger, message.Exception, message.Message);
             return Task.CompletedTask;
@@ -118,6 +126,16 @@ public partial class DiscordLoggingService
 
         return false;
     }
+
+    /// <summary>
+    /// Determines whether the library complains about the members of a thread it has not cached. It only
+    /// learns of the threads active when it connects or used since, so this is routine, and nothing in the
+    /// bot follows thread members. The library offers no code for it, only this text; the same complaint
+    /// about any other event stays a warning.
+    /// </summary>
+    private static bool IsUpdateOfUncachedThread(LogMessage message) =>
+        message.Severity == LogSeverity.Warning
+        && message.Message?.StartsWith("Unknown Channel (THREAD_MEMBERS_UPDATE ", StringComparison.Ordinal) == true;
 
     private readonly ILoggerFactory _loggerFactory;
 
