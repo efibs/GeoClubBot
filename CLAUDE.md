@@ -90,9 +90,9 @@ and per payload index, and the default limit is exhausted part-way through a run
   to drop the `ConfigureAwait(false)` flips. `Safe Mode! … remove all mutations in X` in the log means one
   mutant of `X` did not compile and the whole method went unmeasured, usually a local that is only
   definitely assigned thanks to a `continue` or `break`; give it an initial value or read it outside a
-  pattern. `language-version` is `Preview` because Stryker's bundled Roslyn still calls C# 15's `closed`
-  a preview feature (CS8652 on every closed record, and the run stops); it only affects Stryker's own
-  compile of mutants. Static lookup tables opt out one by one with `// Stryker disable once String`; the comment
+  pattern. Do not add `test-projects`: next to a solution (set, or merely found in the working directory)
+  Stryker 5 refuses it and stops at once, and it finds the tests through the solution anyway (#627). It
+  takes the C# version from the projects' `LangVersion`. Static lookup tables opt out one by one with `// Stryker disable once String`; the comment
   covers only the member it precedes, however long that is.
 - **Property-based** (`PropertyBased/`, fast): `CsCheck` asserts invariants of the pure logic
   (`TimeRange` algebra; `DateTimeOffset` `Truncate`/`RoundUp` windowing; the AI content chunker, whose
@@ -389,7 +389,9 @@ API + Discord (controllers, slash command modules)
   `ClueSampler` draw not posted within `NoRepeatDays` (`AiCluePosts`), the first a free vision model approves
 (`ClueOfTheDayCheck` + `ClueOfTheDayCheckPrompt`, pure, #555: no icon, shape or map alone; it writes an
 explanation posted above the guide's quoted words; rejections recorded with `RejectedReason`; at most
-`Check:MaxCandidates`; posted unchecked when no model or allowance), as an `AiAnswer`
+`Check:MaxCandidates`; posted unchecked when no model or allowance; an
+explanation giving a road number the guide does not, usually Google's overlay label, is dropped, and the guide's
+other pictures of the same words come along, `ClueCompanions`, #606), as an `AiAnswer`
   (`ClueOfTheDayPost`, pure) through `IAiChannelPublisher` → `DiscordAiChannelPublisher`, which reuses
   `AiConversationGateway.PostAsync` without a message to reply to. Weak retrievals (`WeakRetrieval`, pure:
   nothing found, nothing from the one country the question names, nothing cited) are recorded as asked in

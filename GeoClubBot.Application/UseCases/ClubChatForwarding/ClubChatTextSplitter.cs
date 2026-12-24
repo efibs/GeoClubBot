@@ -33,16 +33,11 @@ public static class ClubChatTextSplitter
         // The prefix's width depends on how many parts there are, which depends on the prefix:
         // guess, and widen until the count fits the digits it was split for.
         var assumed = 2;
-        List<string> chunks;
-        while (true)
+        var chunks = Chunk(trimmed, maxLength - Prefix(assumed, assumed).Length, maxLineBreaks);
+        while (Digits(chunks.Count) > Digits(assumed))
         {
-            chunks = Chunk(trimmed, maxLength - Prefix(assumed, assumed).Length, maxLineBreaks);
-            if (Digits(chunks.Count) <= Digits(assumed))
-            {
-                break;
-            }
-
             assumed = chunks.Count;
+            chunks = Chunk(trimmed, maxLength - Prefix(assumed, assumed).Length, maxLineBreaks);
         }
 
         if (chunks.Count > maxParts)

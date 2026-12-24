@@ -1063,6 +1063,17 @@ requests that fail — the first candidate not turned down is posted **unchecked
 user's choice); when every candidate looked at was turned down, nothing is posted that day
 (`ai.clue_of_the_day_all_rejected`), and `/ai clue-now` draws again.
 
+**Held to the guide's clue, with all its pictures (#606).** One explanation told members to look for "M41
+painted on the road": the road's name, which Google draws over a Street View picture and the game never
+shows. The prompt now lists what Google draws and has only the clue the guide's words name explained. The
+bot also checks: an explanation giving a road number (`M41`, `BR-101`) that is not in the guide's words,
+headings or title is dropped, and the clue is posted with the guide's words alone. The same post showed the
+river but not the map the guide sets beside it. A picture is a chunk of its own, so a draw brings one of
+them; `ClueCompanions` (pure) now adds the guide's other pictures with the same link, section and words, in
+the guide's order, at most `AI:MaxImagesInReply` in all. Every one of these chunks is recorded in
+`AiCluePosts`, so the same words do not come back with the next picture. The check still looks only at the
+picture drawn.
+
 Off by default: a channel has to be chosen first (`Enabled` with no `TextChannelId` fails start-up
 validation). The schedule key must be present even while the feature is off, as every job's must.
 ### `/ai quiz`
@@ -1865,7 +1876,8 @@ The rest are embedded in groups, and a group's failure is judged by its cause:
 
 A source's **text** that cannot be embedded writes nothing, and is judged the same way. A rejection
 (400, 413, 415, 422) is the source's failure, retried with backoff. Anything else (unreachable,
-overloaded, timed out, refused by the open circuit) is the provider's, and the source is left exactly
+overloaded, timed out, refused by the open circuit, or a 400 saying `DEGRADED function cannot be invoked`,
+which is how Nvidia reports its own outage) is the provider's, and the source is left exactly
 as it was, first in line next run; `MaxConsecutiveEmbeddingFailures` of those in a row end the run.
 The first time in a run that the open circuit refuses a source's text, the run waits out the circuit's
 break (`OpenRouterConfiguration.CircuitBreakDuration`, two minutes, plus five seconds) and sends it

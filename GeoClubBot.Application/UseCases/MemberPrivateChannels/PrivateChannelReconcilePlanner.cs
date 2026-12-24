@@ -45,10 +45,12 @@ public static class PrivateChannelReconcilePlanner
         foreach (var member in members.OrderBy(m => m.User.Nickname, StringComparer.OrdinalIgnoreCase))
         {
             // Unlinking archives the channel (#544) and it stays as it is until a re-link restores it or it expires.
-            if (member.User.DiscordUserId is not { } discordUserId)
+            if (member.User.DiscordUserId is null)
             {
                 continue;
             }
+
+            var discordUserId = member.User.DiscordUserId.Value;
 
             var channelId = member.PrivateTextChannelId;
             var exists = placement.ChannelExists(channelId);
