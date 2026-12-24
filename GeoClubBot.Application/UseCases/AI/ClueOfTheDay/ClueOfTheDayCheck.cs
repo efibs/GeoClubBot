@@ -25,7 +25,7 @@ public enum ClueCheckOutcomeKind
     Unavailable
 }
 
-/// <param name="Explanation">For an approved clue, the post's own words.</param>
+/// <param name="Explanation">For an approved clue, the post's own words; null when they were not fit to post, and the guide's words stand alone.</param>
 /// <param name="Reason">For a rejected clue, why.</param>
 /// <param name="Model">The model that looked, when one did.</param>
 public sealed record ClueCheckOutcome(ClueCheckOutcomeKind Kind, string? Explanation = null, string? Reason = null, string? Model = null);
@@ -131,6 +131,13 @@ public sealed partial class ClueOfTheDayCheck(
             return new ClueCheckOutcome(ClueCheckOutcomeKind.Rejected, Reason: verdict.Reason, Model: response.ModelUsed);
         }
 
+        if (verdict.Explanation is { } explanation && ClueOfTheDayCheckPrompt.NamesARoadNumberOfItsOwn(explanation, clue))
+        {
+            // The clue is still a good one; only the words about it are not.
+            LogExplanationDropped(logger, clue.ImageUrl, response.ModelUsed, explanation);
+            return new ClueCheckOutcome(ClueCheckOutcomeKind.Approved, Model: response.ModelUsed);
+        }
+
         LogApproved(logger, clue.ImageUrl, response.ModelUsed);
         return new ClueCheckOutcome(ClueCheckOutcomeKind.Approved, verdict.Explanation, Model: response.ModelUsed);
     }
@@ -143,6 +150,9 @@ public sealed partial class ClueOfTheDayCheck(
 
     [LoggerMessage(LogLevel.Information, "Clue of the day: {Model} approved {ImageUrl}.")]
     static partial void LogApproved(ILogger logger, string imageUrl, string model);
+
+    [LoggerMessage(LogLevel.Warning, "Clue of the day: {Model} approved {ImageUrl}, but its explanation gives a road number the guide does not; posting the guide's words alone. ({Explanation})")]
+    static partial void LogExplanationDropped(ILogger logger, string imageUrl, string model, string explanation);
 
     [LoggerMessage(LogLevel.Information, "Clue of the day: {Model} turned down {ImageUrl}: {Reason}")]
     static partial void LogRejected(ILogger logger, string imageUrl, string model, string reason);

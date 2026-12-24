@@ -409,7 +409,8 @@ public static partial class QuizRatingPrompt
 
             var named = Option(part[..colon]);
             var index = named is null ? -1 : IndexOfDecoy(named, decoys, countryNames);
-            if (index < 0 || notes[index].Length > 0 || ReadTell(part[(colon + 1)..]) is not { } note || note.Length > MaxDecoyNoteLength)
+            var note = ReadTell(part[(colon + 1)..]);
+            if (index < 0 || notes[index].Length > 0 || note is null || note.Length > MaxDecoyNoteLength)
             {
                 continue;
             }

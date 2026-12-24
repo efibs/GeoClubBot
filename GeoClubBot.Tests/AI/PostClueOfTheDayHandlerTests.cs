@@ -187,6 +187,53 @@ public sealed class PostClueOfTheDayHandlerTests
     }
 
     [Fact]
+    public async Task PostsTheGuidesOtherPictureOfTheSameWords_AndRecordsBoth()
+    {
+        var photo = Clue("guide-a", "The Naryn river is very blue. Below is an image of the location and where it is located.");
+        var map = photo with { Id = Guid.NewGuid(), ImageUrl = "https://bot.example/api/v1/ai/images/map.png", LocalKey = "3-img-2" };
+        Draws(photo);
+        _index.ReadSourceChunksAsync("gslides", "guide-a", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<KnowledgeHit>>([map, photo]));
+
+        var result = await Handler().Handle(new PostClueOfTheDayCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await _publisher.Received(1).PostAsync(Channel,
+            Arg.Is<AiAnswer>(answer => answer.Images.Select(image => image.ImageUrl).SequenceEqual(new[] { photo.ImageUrl!, map.ImageUrl! })),
+            Arg.Any<CancellationToken>());
+        _recorded.Select(post => post.ChunkId).Should().Equal(photo.Id, map.Id);
+    }
+
+    [Fact]
+    public async Task PostsTheClueAlone_WhenItsGuideCannotBeRead()
+    {
+        Draws(Clue("guide-a", "In Lạng Sơn the poles carry a white band at eye height, seen nowhere else."));
+        _index.ReadSourceChunksAsync(default!, default!, default, default)
+            .ReturnsForAnyArgs(Task.FromException<IReadOnlyList<KnowledgeHit>>(new InvalidOperationException("index down")));
+
+        var result = await Handler().Handle(new PostClueOfTheDayCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await _publisher.Received(1).PostAsync(Channel, Arg.Is<AiAnswer>(answer => answer.Images.Count == 1), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Check_PostsTheGuidesWordsAlone_WhenTheExplanationReadsARoadNumberOffThePicture()
+    {
+        _settings.Check.Enabled = true;
+        var clue = Clue("guide-a", "The Naryn river is very blue and it follows in between 2 huge mountains into the Toktogul reservoir.");
+        Draws(clue);
+        Replies("Picture: yes\nWords: yes\nReason: none\nExplanation: Look for a blue river between mountains and M41 painted on the road.");
+
+        var result = await Handler().Handle(new PostClueOfTheDayCommand(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await _publisher.Received(1).PostAsync(Channel,
+            Arg.Is<AiAnswer>(answer => answer.Text.Contains(clue.Text) && !answer.Text.Contains("M41") && answer.ModelUsed == ClueOfTheDayPost.NoModel),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task SkipsAClue_PostedWithinTheNoRepeatWindow()
     {
         var recent = Clue("guide-a", "A clue posted last month, long enough to count as a clue of its own in the index.");
@@ -285,7 +332,7 @@ public sealed class PostClueOfTheDayHandlerTests
             _chat, _catalog, _relay, _budget, Options.Create(_ai), Options.Create(_settings), _clock, NullLogger<ClueOfTheDayCheck>.Instance);
 
         return new PostClueOfTheDayHandler(
-            sampler, check, _posts, _publisher, Options.Create(_settings), Options.Create(_ai), _clock, NullLogger<PostClueOfTheDayHandler>.Instance);
+            sampler, _index, check, _posts, _publisher, Options.Create(_settings), Options.Create(_ai), _clock, NullLogger<PostClueOfTheDayHandler>.Instance);
     }
 
     private void Replies(string first, params string[] rest) =>
