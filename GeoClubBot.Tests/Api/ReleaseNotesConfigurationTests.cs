@@ -66,6 +66,20 @@ public sealed class ReleaseNotesConfigurationTests
         Validate(settings).Should().Equal(expected);
     }
 
+    [Theory]
+    [InlineData(0, 24_000, "Ai:MaxRequestsPerAttempt must be between 1 and 10.")]
+    [InlineData(3, 100, "Ai:MaxChangeCharacters must be between 5000 and 200000.")]
+    public void The_requests_and_the_prompt_are_bounded(int maxRequests, int maxChangeCharacters, string expected)
+    {
+        var settings = new ReleaseNotesConfiguration
+        {
+            Schedule = "0 0/30 * ? * * *",
+            Ai = new ReleaseNotesAiConfiguration { MaxRequestsPerAttempt = maxRequests, MaxChangeCharacters = maxChangeCharacters }
+        };
+
+        Validate(settings).Should().Equal(expected);
+    }
+
     private static ReleaseNotesConfiguration ShippedSettings()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

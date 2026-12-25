@@ -18,6 +18,7 @@ public class ReleaseAnnouncementEntityConfiguration : IEntityTypeConfiguration<R
         builder.Property(x => x.WrittenBy).HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(x => x.Text).HasMaxLength(4096);
         builder.Property(x => x.Model).HasMaxLength(256);
+        builder.PrimitiveCollection(x => x.FailedModels).IsRequired();
         builder.Property(x => x.LastError).HasMaxLength(1024);
         builder.Property(x => x.ReplacedByVersion).HasMaxLength(64);
         builder.Property(x => x.CreatedAt).IsRequired();

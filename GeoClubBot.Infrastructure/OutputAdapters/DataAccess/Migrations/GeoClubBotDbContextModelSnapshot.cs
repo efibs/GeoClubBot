@@ -17,7 +17,7 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225180021_MapQuizListsAsPrimitiveCollections";
+    public override string LastMigrationId => "20261225194505_RememberFailedReleaseNotesModels";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1482,6 +1482,10 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("FailedAiAttempts")
                     .HasColumnType("integer");
+
+                b.PrimitiveCollection<List<string>>("FailedModels")
+                    .IsRequired()
+                    .HasColumnType("text[]");
 
                 b.Property<string>("FromVersion")
                     .IsRequired()

@@ -1,4 +1,5 @@
 using Infrastructure.OutputAdapters.AI.OpenRouter.Dtos;
+using Infrastructure.OutputAdapters.Http;
 using Refit;
 
 namespace Infrastructure.OutputAdapters.AI.OpenRouter;
@@ -23,9 +24,14 @@ public interface IOpenRouterApi
         string slug,
         CancellationToken cancellationToken = default);
 
+    /// <param name="timeout">
+    /// Longest this one request may take, read by <see cref="ResponseBodyDeadlineHandler"/>; not sent. Null
+    /// keeps the handler's own limit.
+    /// </param>
     [Post("/api/v1/chat/completions")]
     Task<OpenRouterChatResponseDto> CreateChatCompletionAsync(
         [Body] OpenRouterChatRequestDto request,
+        [Property(ResponseBodyDeadlineHandler.TimeoutProperty)] TimeSpan? timeout = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>

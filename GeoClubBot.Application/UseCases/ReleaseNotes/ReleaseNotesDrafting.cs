@@ -184,7 +184,12 @@ public sealed partial class ReleaseNotesDrafting(
         else
         {
             var request = new ReleaseNotesRequest(notes.FromVersion, notes.ToVersion, set, features.Read() ?? BotFeatureOverview.Empty);
-            var outcome = await writer.WriteAsync(request, cancellationToken).ConfigureAwait(false);
+            var outcome = await writer.WriteAsync(request, notes.FailedModels, cancellationToken).ConfigureAwait(false);
+            if (outcome.FailedModels is { } failedModels)
+            {
+                notes.RememberFailedModels(failedModels);
+            }
+
             reason = outcome.Reason;
             switch (outcome.Kind)
             {

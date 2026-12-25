@@ -258,4 +258,24 @@ public sealed class PrepareReleaseNotesHandlerTests
     }
 
     private Task RunAsync() => _harness.Prepare().Handle(new PrepareReleaseNotesCommand(), CancellationToken.None);
+
+    [Fact]
+    public async Task The_next_attempt_asks_models_that_have_not_failed_for_these_notes()
+    {
+        _harness.Models.Clear();
+        _harness.Models.AddRange(["a/model", "b/model"]);
+        _harness.Settings.Ai.MaxRequestsPerAttempt = 1;
+        _harness.Answers(model => model == "a/model" ? ReleaseNotesHarness.TimedOut() : ReleaseNotesHarness.Reply(model));
+
+        await _harness.Prepare().Handle(new PrepareReleaseNotesCommand(), CancellationToken.None);
+        var notes = _harness.Repository.All.Should().ContainSingle().Which;
+        notes.FailedModels.Should().Equal("a/model");
+
+        _harness.Clock.Advance(TimeSpan.FromMinutes(30));
+        await _harness.Prepare().Handle(new PrepareReleaseNotesCommand(), CancellationToken.None);
+
+        _harness.Asked.Should().Equal("a/model", "b/model");
+        notes.WrittenBy.Should().Be(ReleaseNotesAuthor.Ai);
+        notes.Model.Should().Be("b/model");
+    }
 }
