@@ -98,7 +98,7 @@ const errorMessage = computed(() => {
           <FactRow v-if="current.helpedThisWeek != null" label="Helped out (unverified)">
             {{ current.helpedThisWeek }}
           </FactRow>
-          <FactRow v-if="current.missionCompletion" label="Mission completion">
+          <FactRow v-if="current.missionCompletion" label="Club mission completion">
             {{ formatMissionCompletion(current.missionCompletion) }}
           </FactRow>
           <p class="stat-caption">since the last weekly check</p>
@@ -116,7 +116,7 @@ const errorMessage = computed(() => {
               · {{ formatXp(activity.boardClearBonusXp) }} board bonus
             </template>
           </p>
-          <FactRow v-if="activity.missionCompletion" label="Mission completion">
+          <FactRow v-if="activity.missionCompletion" label="Club mission completion">
             {{ formatMissionCompletion(activity.missionCompletion) }}
           </FactRow>
           <ul class="day-strip" data-testid="day-strip">

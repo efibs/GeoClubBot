@@ -39,7 +39,7 @@ to GeoGuessr profiles.
 - **🔗 Account linking** — members link their Discord account to their GeoGuessr profile through a
   one-time-password handshake performed *inside* GeoGuessr, so ownership is verified.
 - **📊 Activity tracking & strikes** — a weekly check right after GeoGuessr's board reset against
-  configurable requirements (e.g. 6 streak days and 2 board missions, optionally a minimum XP), with
+  configurable requirements (e.g. 6 streak days and 2 club missions, optionally a minimum rule XP), with
   grace periods, excuses, automatic strikes, time-based strike decay, and optional swap suggestions
   between the main and the second club.
 - **🗺️ Club mission board** — `/club-stats board` shows this week's boards and who holds which open
@@ -169,7 +169,7 @@ Since **2026-09-23** GeoGuessr's club XP comes from:
 The board week and the claim day both reset at 12:00 UK time (11:00 UTC in summer). The daily and
 weekly missions (feed types 1 and 2) are gone. The bot's rules are configurable
 (`ActivityChecker:Requirements`, `RuleXp`, `MinXP`) and default to what the club agreed: 6 streak
-days and 2 board missions a week, and averages that leave out the board bonus and count at most 3
+days and 2 club missions a week, and averages that leave out the board bonus and count at most 3
 missions a week. See [`Tools/GeoClubBot.ApiProbe/README.md`](Tools/GeoClubBot.ApiProbe/README.md)
 for the feed's activity types and the board's shape.
 

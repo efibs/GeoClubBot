@@ -14,7 +14,7 @@ defineProps<{
     <p
       class="stat-caption leaderboard-caption"
       data-testid="leaderboard-caption"
-      title="Excused weeks are skipped, and members with fewer checks are not listed. Checks from before rule XP was recorded count all club XP."
+      title="Excused weeks are skipped, and members with fewer weekly checks are not listed. Weekly checks from before rule XP was recorded count all XP."
     >
       average rule XP per weekly check
     </p>

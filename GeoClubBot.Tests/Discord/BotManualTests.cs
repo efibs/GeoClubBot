@@ -93,6 +93,21 @@ public sealed class BotManualTests
         ai.Commands.Single(c => c.Name == "ai quiz").RequiredPermission.Should().BeNull();
     }
 
+    [Fact]
+    public async Task The_manual_uses_one_set_of_terms()
+    {
+        // #647: the terms are explained on the "Your activity" page; these are the words they replaced.
+        var features = (await RealManualAsync()).For(_ => true, _ => true);
+
+        foreach (var feature in features)
+        {
+            string.Join('\n', HelpFormatter.Pages(feature, NoIds)).ToLowerInvariant()
+                .Should().NotContainAny("claim cycle", "board mission", "activity check", "club xp");
+        }
+
+        features.Should().Contain(f => f.Key == "activity" && f.Sections.Any(s => s.Text.Contains("**Daily claim:**")));
+    }
+
     /// <summary>A command that starts or stops asking first (#657) changes this list and its [HelpDetail] together.</summary>
     [Fact]
     public async Task Exactly_the_commands_that_ask_first_say_so()
@@ -164,7 +179,7 @@ public sealed class BotManualTests
     public void A_failed_command_points_to_its_feature_page_even_from_a_nested_module()
     {
         HelpHint.For(typeof(ActivityModule.ActivityStrikeModule))
-            .Should().Be("-# `/help` → 🛡️ Activity checks explains these commands.");
+            .Should().Be("-# `/help` → 🛡️ Weekly checks explains these commands.");
     }
 
     private static async Task<BotManual> RealManualAsync()

@@ -14,6 +14,7 @@ test('switches between the member tabs', async ({ page }) => {
   await expect(page.getByTestId('missions-view')).toBeVisible();
   await expect(page.getByTestId('todays-xp-tile')).toContainText('51,230 XP');
   await expect(page.getByTestId('todays-xp-tile')).toContainText('21 / 30');
+  await expect(page.getByTestId('daily-claim-hint')).toContainText('one club mission a day');
   const board = page.getByTestId('board-panel');
   await expect(board.getByTestId('tile-grid').locator('.tile')).toHaveCount(4);
   await expect(board.getByTestId('board-viewer-state')).toContainText('Finish your open mission');

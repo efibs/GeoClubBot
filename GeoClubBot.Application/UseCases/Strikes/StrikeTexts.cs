@@ -20,7 +20,7 @@ public static class StrikeTexts
             ? Invariant($"{Strikes(numStrikes)}, only {maxNumStrikes} allowed")
             : Invariant($"{numStrikes} of {Strikes(maxNumStrikes)}");
 
-    /// <param name="missed">The requirements missed, e.g. <c>streak 4/6 · missions 1/2</c>.</param>
+    /// <param name="missed">The requirements missed, e.g. <c>streak 4/6 · club missions 1/2</c>.</param>
     /// <param name="individualTargetReason">Why the member's own targets were lower, if they were.</param>
     public static string MissedWeeklyCheck(
         string clubName, string? missed, string? individualTargetReason,

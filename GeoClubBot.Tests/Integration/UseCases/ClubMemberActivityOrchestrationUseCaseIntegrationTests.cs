@@ -151,7 +151,7 @@ public sealed class ClubMemberActivityOrchestrationUseCaseIntegrationTests(Postg
         var inactiveStatus = statuses.Single(s => s.UserId == inactive.userId);
         inactiveStatus.TargetAchieved.Should().BeFalse();
         inactiveStatus.NumStrikes.Should().Be(1);
-        inactiveStatus.FailedRequirementsText.Should().Be("missions 1/2");
+        inactiveStatus.FailedRequirementsText.Should().Be("club missions 1/2");
 
         await using var read = fixture.CreateDbContext();
         var inactiveStrikes = await read.ClubMemberStrikes.AsNoTracking()
@@ -183,7 +183,7 @@ public sealed class ClubMemberActivityOrchestrationUseCaseIntegrationTests(Postg
         await host.Mock<IActivityStatusMessageSender>()
             .Received()
             .SendActivityStatusUpdateMessageAsync(
-                Arg.Any<List<ClubMemberActivityStatus>>(), Arg.Any<string>(), "streak 6 · missions 2", 3, Arg.Any<CancellationToken>());
+                Arg.Any<List<ClubMemberActivityStatus>>(), Arg.Any<string>(), "streak 6 · club missions 2", 3, Arg.Any<CancellationToken>());
     }
 
     [Fact]

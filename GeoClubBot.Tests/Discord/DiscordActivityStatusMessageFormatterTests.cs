@@ -16,7 +16,7 @@ namespace GeoClubBot.Tests.Discord;
 /// </summary>
 public sealed class DiscordActivityStatusMessageFormatterTests
 {
-    private const string Requirements = "streak 6 · missions 2";
+    private const string Requirements = "streak 6 · club missions 2";
 
     private readonly DiscordActivityStatusMessageFormatter _formatter = new();
 

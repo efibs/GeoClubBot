@@ -240,6 +240,8 @@ API + Discord (controllers, slash command modules)
   mentions are clickable from the guild's command ids, read once. A public `/help`'s menu answers each
   picker privately. Failed commands' replies point to their page (`HelpHint`). `BotManualTests` fails on a
   command without a feature or a parameter without a description.
+  One set of terms in every text people read (#647), explained in `MyActivityModule`'s help section: *XP*, *rule XP*,
+  *weekly check*, *club mission*, *daily claim* (code: claim cycle), *member*. "Points" only in the quiz and country challenges.
 - **Random draws** (`/random`, `RandomDraws:Enabled`, #2; `Interactions/RandomDraws/`): country (all of
   `IsoCountries`, or `coverage-only` from `DrawableCountries`' built-in list read from PlonkIt's sitemap,
   overridable by `StreetViewCountryCodes`; each links to its PlonkIt guide), number, coin, dice, pick,

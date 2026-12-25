@@ -55,7 +55,7 @@ internal static class ActivityStatisticsFormatter
             embed, statistics.NumMembers, statistics.FirstQuartileAveragePoints, statistics.ThirdQuartileAveragePoints, "members");
     }
 
-    /// <summary>The line above the chart of <c>player-history</c>.</summary>
+    /// <summary>The line above the chart of <c>member-history</c>.</summary>
     public static string DescribeHistory(string nickname, int checks) =>
         $"XP **{Format.Sanitize(nickname)}** gained per weekly check (all XP, not only rule XP), {LastChecks(checks)} at most:";
 
@@ -71,7 +71,7 @@ internal static class ActivityStatisticsFormatter
     public static string DescribeEmptyLeaderboard(string clubName, int checks) =>
         $"No member of {Format.Sanitize(clubName)} can be ranked yet: that takes {Count(checks, "full week")} between weekly checks "
         + "without an excuse, and the week of joining does not count."
-        + (checks > 1 ? " Try a smaller number of checks." : "");
+        + (checks > 1 ? " Try a smaller number of weekly checks." : "");
 
     private static EmbedBuilder Embed(string title) =>
         new EmbedBuilder()

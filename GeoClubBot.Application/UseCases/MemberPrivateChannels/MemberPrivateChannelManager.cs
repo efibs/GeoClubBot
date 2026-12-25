@@ -92,8 +92,8 @@ public sealed partial class MemberPrivateChannelManager(
 
         var welcome = $"Welcome <@{clubMember.User.DiscordUserId.Value}>! This is your " +
                       "private space to talk to our admins. Only you and the admins can see the messages in this " +
-                      "text channel. Use this channel for example to talk about when you need an excuse for the " +
-                      "club XP rule or any other concerns you might have.";
+                      "text channel. Use this channel for example to talk about when you need an excuse from the " +
+                      "weekly check or any other concerns you might have.";
         await messages.SendMessageAsync(welcome, channelId.Value, cancellationToken).ConfigureAwait(false);
 
         return channelId.Value;

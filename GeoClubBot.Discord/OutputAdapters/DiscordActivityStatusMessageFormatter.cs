@@ -120,7 +120,7 @@ public sealed class DiscordActivityStatusMessageFormatter : IActivityStatusMessa
     {
         var shortfall = player.FailedRequirementsText is { } failed
             ? $"missed {failed}"
-            : Invariant($"got only {player.RankingXp} XP");
+            : Invariant($"got only {player.RankingXp} {(player.RuleXp is null ? "XP" : "rule XP")}");
 
         return string.IsNullOrWhiteSpace(player.IndividualTargetReason)
             ? shortfall
@@ -130,7 +130,7 @@ public sealed class DiscordActivityStatusMessageFormatter : IActivityStatusMessa
     private static string DescribeTargets(ClubMemberActivityStatus player) =>
         player.RequirementResults.Count > 0
             ? string.Join(" · ", player.RequirementResults.Select(r => Invariant($"{r.Label} {r.Target}")))
-            : Invariant($"{player.IndividualTarget} XP");
+            : Invariant($"{player.IndividualTarget} rule XP");
 
     private static IReadOnlyList<string> Ranked<T>(IReadOnlyList<T> members, Func<T, string> describe) =>
         [.. members.Select((member, index) => Invariant($"{index + 1}. {describe(member)}"))];

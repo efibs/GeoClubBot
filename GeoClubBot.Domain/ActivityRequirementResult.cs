@@ -15,5 +15,5 @@ public sealed record ActivityRequirementResult(ClubXpActivityKind? Kind, int Act
     public bool Met => Actual >= Target;
 
     /// <summary>Short lower-case name for messages, e.g. <c>streak</c> or <c>missions</c>.</summary>
-    public string Label => Kind?.ShortLabel() ?? "XP";
+    public string Label => Kind?.ShortLabel() ?? "rule XP";
 }

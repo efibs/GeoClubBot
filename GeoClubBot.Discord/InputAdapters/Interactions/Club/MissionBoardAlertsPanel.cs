@@ -63,7 +63,7 @@ public static class MissionBoardAlertsPanel
     }
 
     /// <summary>Added below a subscription's confirmation.</summary>
-    public const string SkipNote = "-# No DM is sent while you have already claimed a mission this claim cycle.";
+    public const string SkipNote = "-# No DM is sent while your daily claim is used up.";
 
     /// <summary>The private panel: the member's state and a button for each other choice.</summary>
     public static (string Text, MessageComponent Components) Build(MissionBoardSubscriptionMode? mode, string? note = null)

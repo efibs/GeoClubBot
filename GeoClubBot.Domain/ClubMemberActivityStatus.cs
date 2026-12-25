@@ -23,7 +23,7 @@ public record ClubMemberActivityStatus(
     /// <summary>The XP figure used for rankings: rule XP when evaluated, raw XP otherwise.</summary>
     public int RankingXp => RuleXp ?? XpSinceLastUpdate;
 
-    /// <summary>The requirements the member missed, e.g. "streak 4/6 · missions 1/2"; null when none.</summary>
+    /// <summary>The requirements the member missed, e.g. "streak 4/6 · club missions 1/2"; null when none.</summary>
     public string? FailedRequirementsText =>
         RequirementResults.Where(r => !r.Met).ToList() is { Count: > 0 } failed
             ? string.Join(" · ", failed.Select(r => $"{r.Label} {r.Actual}/{r.Target}"))

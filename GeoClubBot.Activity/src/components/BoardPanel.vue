@@ -48,7 +48,7 @@ const totals = computed(() => {
 const claimStateText: Record<ClaimState, string> = {
   ClaimAvailable: 'You can claim a mission now',
   HoldingOpenMission: 'Finish your open mission (or request help)',
-  ClaimedThisCycle: 'Claimed today — next claim after the reset',
+  ClaimedThisCycle: 'Daily claim used — next one after the reset',
   NoneFree: 'No mission is free right now',
 };
 

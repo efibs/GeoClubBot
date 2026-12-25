@@ -229,7 +229,7 @@ public sealed class ActivityStatusCalculatorTests
         var statuses = await ExecuteAsync(ArrangeMember(), Entries(streakDays: 6, boardMissions: 2), rules: rules);
 
         statuses[0].TargetAchieved.Should().BeFalse();
-        statuses[0].FailedRequirementsText.Should().Be("XP 160/200");
+        statuses[0].FailedRequirementsText.Should().Be("rule XP 160/200");
         statuses[0].IndividualTarget.Should().Be(200);
     }
 

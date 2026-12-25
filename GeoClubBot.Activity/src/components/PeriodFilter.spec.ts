@@ -17,7 +17,7 @@ describe('PeriodFilter', () => {
       'false',
     ]);
     expect(wrapper.find('.period-button.active').attributes('aria-label')).toBe(
-      'Average over the last 4 checks',
+      'Average over the last 4 weekly checks',
     );
 
     await wrapper.find(`[data-testid="period-${depthOptions[1].value}"]`).trigger('click');

@@ -17,8 +17,8 @@ namespace GeoClubBot.Discord.InputAdapters.Interactions.DailyMissionReminder;
     Summary = "A DM at times you choose, naming what you still owe today: your streak, a club mission.")]
 [HelpSection(1, "What it reminds you of", """
     - **Your streak:** play the daily challenge or a duel (UTC day).
-    - **A club mission:** claim one while the board has a free mission and you haven't used today's claim. If you still hold a mission from an earlier day, it reminds you to finish it (or ask for help) instead.
-    The DM names only what is left, and none is sent once nothing is. Claims reset at 12:00 UK time; the reminder says when. Without a linked account I can't see your activity, so you are reminded of both.
+    - **A club mission:** claim one while the board has a free one and you haven't used your daily claim. If you still hold one from an earlier day, it reminds you to finish it (or ask for help) instead.
+    The DM names only what is left, and none is sent once nothing is. The daily claim resets at 12:00 UK time; the reminder says when. Without a linked account I can't see your activity, so you are reminded of both.
     You can have several reminders, each with its own time and message. If I was offline at a reminder's time, I send one catch-up DM when I'm back.
     """)]
 [Group("daily-reminder", "Your daily DMs to keep your streak and claim a club mission")]

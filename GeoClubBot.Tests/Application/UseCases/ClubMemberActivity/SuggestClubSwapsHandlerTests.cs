@@ -125,8 +125,8 @@ public sealed class SuggestClubSwapsHandlerTests
 
         _sentChannel.Should().Be(SwapChannel);
         _sentMessage.Should().Contain("Swap suggestions - Main Club")
-            .And.Contain("over the last 3 week(s)")
-            .And.Contain("at least 10 XP more")
+            .And.Contain("over the last 3 weekly checks")
+            .And.Contain("at least 10 rule XP more")
             .And.Contain("**Strong** (Second Club, 100.0 XP) swaps with **Weak** (50.0 XP)");
     }
 

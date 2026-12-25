@@ -44,8 +44,8 @@ A DM at times you choose, naming what you still owe today: your streak, a club m
 
 ### What it reminds you of
 - **Your streak:** play the daily challenge or a duel (UTC day).
-- **A club mission:** claim one while the board has a free mission and you haven't used today's claim. If you still hold a mission from an earlier day, it reminds you to finish it (or ask for help) instead.
-The DM names only what is left, and none is sent once nothing is. Claims reset at 12:00 UK time; the reminder says when. Without a linked account I can't see your activity, so you are reminded of both.
+- **A club mission:** claim one while the board has a free one and you haven't used your daily claim. If you still hold one from an earlier day, it reminds you to finish it (or ask for help) instead.
+The DM names only what is left, and none is sent once nothing is. The daily claim resets at 12:00 UK time; the reminder says when. Without a linked account I can't see your activity, so you are reminded of both.
 You can have several reminders, each with its own time and message. If I was offline at a reminder's time, I send one catch-up DM when I'm back.
 
 ### Commands
@@ -77,18 +77,27 @@ Asks you to confirm first.
 # 📊 Your activity
 Your streak, club missions and XP, and where you stand on the club's weekly requirements.
 
+### What the words mean
+- **XP:** what members earn for their club, by keeping the streak, finishing club missions and clearing boards.
+- **Rule XP:** the part of the XP that averages and swaps count: without the board-clear bonus, and with at most 3 club missions a week.
+- **Weekly check:** right after GeoGuessr's weekly board reset, I check whether every member met the club's requirements; whoever missed one gets a strike.
+- **Club mission:** a mission on the club's mission board. It counts for the member who claimed it.
+- **Daily claim:** each member can claim one club mission a day. `/club-stats board` shows when it resets.
+- **Member:** someone in one of our GeoGuessr clubs; a *member of the server* is anyone on this Discord server.
+
+### Commands
 **`/my-activity current-week`** — Your streak, club missions and requirements since the last weekly check
-The week the next check judges (it runs right after GeoGuessr's weekly board reset):
-- XP earned, and your **rule XP**: what averages and swaps count, without the board-clear bonus and with at most 3 missions a week
-- streak days and club missions finished (missions you claimed; helping doesn't count)
-- the requirements and where you stand, e.g. `✅ streak 6/6 · ❌ missions 1/2`
-- the missions of others you pressed **help out** on (for information only)
-- a day-by-day strip: 🟩 streak kept, ⬛ not kept, a digit for missions finished that day
+The week the next weekly check judges:
+- XP earned, and your rule XP if it differs
+- streak days and club missions finished (those you claimed; helping doesn't count)
+- the requirements and where you stand, e.g. `✅ streak 6/6 · ❌ club missions 1/2`
+- the club missions of others you pressed **help out** on (for information only)
+- a day-by-day strip: 🟩 streak kept, ⬛ not kept, a digit for club missions finished that day
 Needs your account linked.
 
 **`/my-activity last-days`** — Your streak, club missions and XP over the last days
 - `days` *(optional, default 7)* — How many days back to include, up to 14
-A rolling window instead of the check week, so no requirements. GeoGuessr's feed reaches back about two weeks. Needs your account linked.
+It counts back from today instead of from the last weekly check, so no requirements. GeoGuessr's feed reaches back about two weeks. Needs your account linked.
 
 **`/my-activity strikes`** — Your active strikes, when they expire, and your excuses
 Only you see the answer. I also message you privately when you get a strike. Needs your account linked.
@@ -96,18 +105,18 @@ Only you see the answer. I also message you privately when you get a strike. Nee
 # 🏆 Club stats
 How the club is doing today, and this week's mission boards.
 
-**`/club-stats todays-xp`** — A club's XP so far today, streaks kept, missions finished and claimed
+**`/club-stats todays-xp`** — A club's XP so far today, streaks kept, club missions finished, daily claims used
 - `club` *(optional)* — The club; the main club if left out
-Today is the UTC day; claims count in the current claim cycle.
+Today is the UTC day; daily claims count since they last reset.
 
 **`/club-stats board`** — This week's club mission boards and who holds which open mission
 - `club` *(optional)* — The club; the main club if left out
-When the week ends and claims reset, each board (✅ cleared, ▶️ current, 🔒 locked), and every open mission: who holds it, its progress, when it was claimed, and 🆘 if they asked for help.
+When the week ends and the daily claims reset, each board (✅ cleared, ▶️ current, 🔒 locked), and every open club mission: who holds it, its progress, when it was claimed, and 🆘 if they asked for help.
 
 **`/club-stats board-alerts`** — Get a DM when your club's next mission board is unlocked or a new week starts
 - `alerts` — Every new board, only the next one, or off
-So you can pick an easy mission before others take them. Your club is the one your linked GeoGuessr account is in, so link it first (`/gg-account link`).
-Pick **every new board**, **only the next one** (the alerts then stop by themselves) or **off**. No DM is sent while you have already claimed this claim cycle, since you couldn't claim anyway. The 🔔 button under `/club-stats board` and the 🔕 button under each DM do the same.
+So you can pick an easy club mission before others take them. Your club is the one your linked GeoGuessr account is in, so link it first (`/gg-account link`).
+Pick **every new board**, **only the next one** (the alerts then stop by themselves) or **off**. No DM is sent while your daily claim is used up, since you couldn't claim anyway. The 🔔 button under `/club-stats board` and the 🔕 button under each DM do the same.
 
 # 👤 User info
 Look up members' GeoGuessr nicknames, profiles and ranked stats, and who is who.

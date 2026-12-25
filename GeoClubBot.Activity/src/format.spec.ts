@@ -71,9 +71,13 @@ describe('format', () => {
   });
 
   it('labels each depth with the number of checks it averages', () => {
-    expect(depthOptions.map((o) => o.label)).toEqual(['4 checks', '8 checks', '14 checks']);
+    expect(depthOptions.map((o) => o.label)).toEqual([
+      '4 weekly checks',
+      '8 weekly checks',
+      '14 weekly checks',
+    ]);
     for (const option of depthOptions) {
-      expect(option.label).toBe(`${option.value} checks`);
+      expect(option.label).toBe(`${option.value} weekly checks`);
       expect(option.accessibleLabel).toContain(option.label);
     }
   });

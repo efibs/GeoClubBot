@@ -12,7 +12,7 @@ public sealed class ReadMemberStrikesHandler(IClubMemberRepository clubMembers, 
 {
     private static readonly Error MemberNotFound = Error.NotFound(
         "club_member.not_found",
-        "That player is not tracked by the bot. Please pick one of the suggested members; " +
+        "That member is not tracked by the bot. Please pick one of the suggested members; " +
         "a member who just joined is tracked after the next sync.");
 
     public async Task<Result<ClubMemberStrikeStatus>> Handle(ReadMemberStrikesQuery request, CancellationToken cancellationToken)

@@ -125,9 +125,9 @@ public sealed class CheckGeoGuessrPlayerActivityHandlerTests
 
         statuses.Should().ContainSingle();
         statuses[0].TargetAchieved.Should().BeFalse();
-        statuses[0].FailedRequirementsText.Should().Be("missions 1/2");
+        statuses[0].FailedRequirementsText.Should().Be("club missions 1/2");
         await _messageSender.Received(1).SendActivityStatusUpdateMessageAsync(
-            Arg.Any<List<ClubMemberActivityStatus>>(), "club", "streak 6 · missions 2", 3, Arg.Any<CancellationToken>());
+            Arg.Any<List<ClubMemberActivityStatus>>(), "club", "streak 6 · club missions 2", 3, Arg.Any<CancellationToken>());
     }
 
     [Fact]

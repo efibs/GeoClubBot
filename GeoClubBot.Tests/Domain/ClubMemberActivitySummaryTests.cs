@@ -53,7 +53,7 @@ public sealed class ActivityRequirementResultTests
 
     [Theory]
     [InlineData(ClubXpActivityKind.DailyChallengeOrDuel, "streak")]
-    [InlineData(ClubXpActivityKind.BoardMission, "missions")]
+    [InlineData(ClubXpActivityKind.BoardMission, "club missions")]
     public void Label_NamesTheKindShortly(ClubXpActivityKind kind, string label)
     {
         new ActivityRequirementResult(kind, 0, 1, 1).Label.Should().Be(label);
@@ -62,7 +62,7 @@ public sealed class ActivityRequirementResultTests
     [Fact]
     public void Label_IsXp_ForTheRuleXpRequirement()
     {
-        new ActivityRequirementResult(null, 0, 80, 80).Label.Should().Be("XP");
+        new ActivityRequirementResult(null, 0, 80, 80).Label.Should().Be("rule XP");
     }
 }
 
@@ -80,7 +80,7 @@ public sealed class ClubMemberActivityStatusTests
                 new ActivityRequirementResult(null, 100, 120, 120)
             ]);
 
-        status.FailedRequirementsText.Should().Be("streak 4/6 · XP 100/120");
+        status.FailedRequirementsText.Should().Be("streak 4/6 · rule XP 100/120");
     }
 
     [Fact]
