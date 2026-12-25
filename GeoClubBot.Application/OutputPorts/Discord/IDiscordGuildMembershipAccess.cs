@@ -8,4 +8,10 @@ public interface IDiscordGuildMembershipAccess
     /// reads as "left"; throws when Discord cannot be reached at all.
     /// </summary>
     Task<bool> IsMemberAsync(ulong discordUserId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The names on the server of those of the given users the gateway's member cache knows. Never asks
+    /// Discord, so it is cheap for many users; whoever left, or a cold cache, is missing from the answer.
+    /// </summary>
+    IReadOnlyDictionary<ulong, string> GetDisplayNames(IReadOnlyCollection<ulong> discordUserIds);
 }

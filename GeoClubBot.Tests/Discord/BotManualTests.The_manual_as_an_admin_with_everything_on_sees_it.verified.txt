@@ -50,17 +50,14 @@ For example to start over with another GeoGuessr account. An existing link stays
 ### 🛡️ Admins
 **`/gg-account-link-admin complete`** — Complete a member's account link with the one-time password they sent you
 - `discord-user` — The member who asked to link
-- `geo-guessr-user-id` — Their GeoGuessr user id: the end of their profile link
 - `one-time-password` — The password they sent you inside GeoGuessr
 Usually quicker with the buttons on the request I post for admins.
 
 **`/gg-account-link-admin cancel`** — Cancel a member's pending account link
 - `discord-user` — The member who asked to link
-- `geo-guessr-user-id` — Their GeoGuessr user id: the end of their profile link
 
 **`/gg-account-link-admin unlink`** — Undo the link between a member's Discord and GeoGuessr accounts
 - `discord-user` — The linked member
-- `geo-guessr-user-id` — Their GeoGuessr user id: the end of their profile link
 
 **`/gg-account-link-admin unlink-departed`** — Unlink members who left the server while the bot was offline
 - `dry-run` *(optional, default on)* — Only report who would be unlinked

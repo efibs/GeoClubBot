@@ -1,4 +1,5 @@
 using Entities;
+using UseCases.UseCases.GeoGuessrAccountLinking;
 
 namespace GeoClubBot.DTOs.Assemblers;
 
@@ -25,9 +26,19 @@ public static class ActivityAdminDtoAssembler
         excuse.From,
         excuse.To);
 
-    public static AdminLinkRequestDto AssembleLinkRequest(GeoGuessrAccountLinkingRequest request) => new(
+    public static AdminLinkRequestDto AssembleLinkRequest(OpenAccountLinkingRequest request) => new(
         request.DiscordUserId.ToString(),
-        request.GeoGuessrUserId);
+        request.DiscordName,
+        request.GeoGuessrUserId,
+        request.GeoGuessrNickname,
+        GeoGuessrProfileLink.For(request.GeoGuessrUserId));
+
+    public static AdminLinkedAccountsDto AssembleLinkedAccounts(LinkedAccounts linked) => new(
+        linked.DiscordUserId.ToString(),
+        linked.DiscordName,
+        linked.GeoGuessrUserId,
+        linked.GeoGuessrNickname,
+        GeoGuessrProfileLink.For(linked.GeoGuessrUserId));
 
     public static PlayerStatisticsDto AssemblePlayerStatistics(PlayerStatistics statistics) => new(
         statistics.Nickname,

@@ -74,6 +74,11 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
                 services.RemoveAll<IGeoGuessrActivityReader>();
                 services.AddSingleton<IGeoGuessrActivityReader>(new StubGeoGuessrActivityReader());
 
+                // Listing link requests reads the nickname of accounts the bot does not know; fail
+                // like an unreachable GeoGuessr instead of calling it.
+                services.RemoveAll<IGeoGuessrUserProfileReader>();
+                services.AddSingleton<IGeoGuessrUserProfileReader>(new UnreachableUserProfileReader());
+
                 // Completing/cancelling a link (and the AccountLinked/Unlinked domain events)
                 // assign roles and manage private channels via the gateway — no-op them here.
                 services.RemoveAll<IDiscordServerRolesAccess>();
@@ -102,7 +107,8 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
         "/api/v1/activity/admin/members/some-user-id/activity",
         "/api/v1/activity/admin/members/some-user-id/statistics",
         "/api/v1/activity/admin/club/statistics",
-        "/api/v1/activity/admin/link-requests");
+        "/api/v1/activity/admin/link-requests",
+        "/api/v1/activity/admin/links");
 
     [Theory]
     [MemberData(nameof(AdminReadRoutes))]
@@ -399,8 +405,24 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
         raw.Should().NotContainEquivalentOf("oneTimePassword");
 
         var requests = await response.Content.ReadFromJsonAsync<List<AdminLinkRequestDto>>();
-        requests.Should().Contain(r =>
-            r.DiscordUserId == _memberDiscordId.ToString() && r.GeoGuessrUserId == _memberUserId);
+        // The account is unknown to the bot and GeoGuessr is unreachable: listed all the same, by its id.
+        requests.Should().Contain(new AdminLinkRequestDto(
+            _memberDiscordId.ToString(), $"Discord name of {_memberDiscordId}", _memberUserId, null,
+            $"https://www.geoguessr.com/user/{_memberUserId}"));
+    }
+
+    [Fact]
+    public async Task GET_links_lists_the_linked_members_with_their_names()
+    {
+        await SeedMemberAsync();
+
+        var response = await _client.SendAsync(AuthorizedGet("/api/v1/activity/admin/links", AdminToken));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var links = await response.Content.ReadFromJsonAsync<List<AdminLinkedAccountsDto>>();
+        links.Should().Contain(new AdminLinkedAccountsDto(
+            _memberDiscordId.ToString(), $"Discord name of {_memberDiscordId}", _memberUserId, _memberNickname,
+            $"https://www.geoguessr.com/user/{_memberUserId}"));
     }
 
     private static HttpRequestMessage AuthorizedGet(string path, string token)
@@ -512,6 +534,9 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
     {
         public Task<bool> IsMemberAsync(ulong discordUserId, CancellationToken cancellationToken = default) =>
             Task.FromResult(true);
+
+        public IReadOnlyDictionary<ulong, string> GetDisplayNames(IReadOnlyCollection<ulong> discordUserIds) =>
+            discordUserIds.Distinct().ToDictionary(id => id, id => $"Discord name of {id}");
     }
 
     private sealed class StubGeoGuessrActivityReader : IGeoGuessrActivityReader
@@ -523,6 +548,12 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
         public Task<IReadOnlyList<ReadClubActivitiesItemDto>> ReadActivitiesSinceAsync(
             Guid clubId, DateTimeOffset since, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ReadClubActivitiesItemDto>>([]);
+    }
+
+    private sealed class UnreachableUserProfileReader : IGeoGuessrUserProfileReader
+    {
+        public Task<UserDto?> ReadUserProfileAsync(string userId, CancellationToken cancellationToken = default) =>
+            throw new HttpRequestException("unreachable");
     }
 
     private sealed class StubServerRolesAccess : IDiscordServerRolesAccess
