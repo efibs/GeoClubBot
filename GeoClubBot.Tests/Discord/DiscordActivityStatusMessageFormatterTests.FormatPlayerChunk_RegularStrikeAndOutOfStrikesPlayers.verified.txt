@@ -1,5 +1,0 @@
-﻿
-* Alice missed streak 5/6 · missions 1/2 and therefore is now on 2 strikes.
-```ansi
-[2;31mBob[0m missed streak 1/6 · missions 0/2 and already had 3 strikes and therefore [2;31mneeds to be kicked[0m.
-```

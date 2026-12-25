@@ -123,7 +123,8 @@ public sealed partial class ActivityStatusCalculator(
             ActivityRuleEvaluator.ScaleTarget(rules.MinRuleXp, targetFactor),
             individualTargetReason,
             evaluation.RuleXp,
-            evaluation.Requirements);
+            evaluation.Requirements,
+            clubMember.User.DiscordUserId);
     }
 
     /// <summary>

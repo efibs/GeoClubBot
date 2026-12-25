@@ -2,37 +2,26 @@ using Entities;
 
 namespace UseCases.OutputPorts.Notifications;
 
+/// <param name="MentionedUserIds">The only Discord users this message may notify.</param>
+public sealed record ActivityReportMessage(string Text, IReadOnlyList<ulong> MentionedUserIds);
+
 /// <summary>
-/// Pure-function port that turns activity-check results into ready-to-send message text.
-/// Implementations are platform-specific (Discord, email, Slack, ...). Chunking by message
-/// length lives in the caller; the formatter is fed the slices it needs to render.
+/// Pure-function port that turns activity-check results into ready-to-send messages, each within
+/// the platform's length limit. Implementations are platform-specific (Discord, email, Slack, ...).
 /// </summary>
 public interface IActivityStatusMessageFormatter
 {
     /// <summary>
-    /// Renders the first message of an activity-status update: a header with the club
-    /// name + requirements, followed by the first chunk of failed-requirement players.
-    /// When <paramref name="firstChunk"/> is empty, the body shows a "None" indicator.
+    /// Renders the outcome of a check: the members out of strikes, those with a new strike, and those
+    /// who had an individual target. Linked members who got a strike are mentioned.
     /// </summary>
-    string FormatStatusUpdateHeader(IReadOnlyList<ClubMemberActivityStatus> firstChunk, string clubName, string requirements);
+    /// <param name="requirements">The club's requirements, e.g. "streak 6 · missions 2".</param>
+    /// <param name="maxNumStrikes">How many strikes a member may have before they are out.</param>
+    IReadOnlyList<ActivityReportMessage> FormatStatusUpdate(
+        IReadOnlyList<ClubMemberActivityStatus> statuses, string clubName, string requirements, int maxNumStrikes);
 
-    /// <summary>
-    /// Renders an additional chunk of failed-requirement players (i.e. the continuation
-    /// messages after <see cref="FormatStatusUpdateHeader"/>).
-    /// </summary>
-    string FormatPlayerChunk(IReadOnlyList<ClubMemberActivityStatus> players);
-
-    /// <summary>
-    /// Renders the trailing "players that had an individual target" section. Callers
-    /// only invoke this when the slice is non-empty.
-    /// </summary>
-    string FormatIndividualTargets(IReadOnlyList<ClubMemberActivityStatus> playersWithIndividualTarget);
-
-    /// <summary>
-    /// Renders the top / bottom average-XP summary. Returns <c>null</c> if both slices
-    /// are empty, signalling "nothing to send".
-    /// </summary>
-    string? FormatAverageXpSummary(
+    /// <summary>Renders the top / bottom average-XP summary. Empty when there is nobody to name.</summary>
+    IReadOnlyList<ActivityReportMessage> FormatAverageXpSummary(
         IReadOnlyList<ClubMemberAverageXp> topMembers,
         IReadOnlyList<ClubMemberAverageXp> bottomMembers,
         int historyDepth);
@@ -40,9 +29,9 @@ public interface IActivityStatusMessageFormatter
     /// <summary>
     /// Renders the mission-completion report: the members slowest to finish their claimed board
     /// missions within <paramref name="averageWindow"/>, and those who left claims unfinished.
-    /// Returns <c>null</c> if both slices are empty.
+    /// Empty when there is nobody to name.
     /// </summary>
-    string? FormatMissionCompletionSummary(
+    IReadOnlyList<ActivityReportMessage> FormatMissionCompletionSummary(
         IReadOnlyList<ClubMemberMissionCompletion> slowestMembers,
         IReadOnlyList<ClubMemberMissionCompletion> unfinishedMembers,
         TimeSpan averageWindow);

@@ -115,7 +115,7 @@ public sealed partial class CheckGeoGuessrPlayerActivityHandler(
         await using (await publishGate.AcquireAsync(cancellationToken).ConfigureAwait(false))
         {
             await activityStatusMessageSender
-                .SendActivityStatusUpdateMessageAsync(newStatuses, clubName, rules.Describe(), cancellationToken)
+                .SendActivityStatusUpdateMessageAsync(newStatuses, clubName, rules.Describe(), maxNumStrikes, cancellationToken)
                 .ConfigureAwait(false);
 
             if (averageXpTopN.HasValue || averageXpBottomN.HasValue)

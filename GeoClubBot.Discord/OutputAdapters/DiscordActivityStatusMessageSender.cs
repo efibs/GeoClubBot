@@ -1,8 +1,8 @@
 using Configuration;
 using Discord.WebSocket;
 using Entities;
-using Extensions;
 using Microsoft.Extensions.Options;
+using UseCases.OutputPorts.Discord;
 using UseCases.OutputPorts.Notifications;
 
 namespace GeoClubBot.Discord.OutputAdapters;
@@ -13,80 +13,37 @@ public sealed class DiscordActivityStatusMessageSender(
     IOptions<DiscordConfiguration> discordConfig,
     IOptions<ActivityCheckerConfiguration> activityCheckerConfig) : IActivityStatusMessageSender
 {
-    private const int MaxNumPlayersPerMessage = 15;
+    public Task SendActivityStatusUpdateMessageAsync(
+        List<ClubMemberActivityStatus> statuses, string clubName, string requirements, int maxNumStrikes, CancellationToken cancellationToken = default) =>
+        SendAsync(formatter.FormatStatusUpdate(statuses, clubName, requirements, maxNumStrikes));
 
-    private const int DiscordMessageLimit = 2000;
-
-    public async Task SendActivityStatusUpdateMessageAsync(
-        List<ClubMemberActivityStatus> statuses, string clubName, string requirements, CancellationToken cancellationToken = default)
-    {
-        var channel = ResolveChannel();
-
-        var playersWithFailedRequirement = statuses
-            .Where(s => s.TargetAchieved == false)
-            .OrderByDescending(s => s.NumStrikes)
-            .ThenBy(s => s.RankingXp)
-            .ToList();
-
-        var firstChunk = playersWithFailedRequirement.Take(MaxNumPlayersPerMessage).ToList();
-        await channel
-            .SendMessageAsync(formatter.FormatStatusUpdateHeader(firstChunk, clubName, requirements))
-            .ConfigureAwait(false);
-
-        var skipCount = MaxNumPlayersPerMessage;
-        while (playersWithFailedRequirement.Skip(skipCount).Any())
-        {
-            var chunk = playersWithFailedRequirement.Skip(skipCount).Take(MaxNumPlayersPerMessage).ToList();
-            await channel.SendMessageAsync(formatter.FormatPlayerChunk(chunk)).ConfigureAwait(false);
-            skipCount += MaxNumPlayersPerMessage;
-        }
-
-        var playersWithIndividualTargets = statuses
-            .Where(s => !string.IsNullOrWhiteSpace(s.IndividualTargetReason))
-            .ToList();
-
-        if (playersWithIndividualTargets.Count > 0)
-        {
-            await channel
-                .SendMessageAsync(formatter.FormatIndividualTargets(playersWithIndividualTargets))
-                .ConfigureAwait(false);
-        }
-    }
-
-    public async Task SendAverageXpMessageAsync(
+    public Task SendAverageXpMessageAsync(
         List<ClubMemberAverageXp> topMembers,
         List<ClubMemberAverageXp> bottomMembers,
         string clubName,
         int historyDepth,
-        CancellationToken cancellationToken = default)
-    {
-        var message = formatter.FormatAverageXpSummary(topMembers, bottomMembers, historyDepth);
-        if (message is null)
-        {
-            return;
-        }
+        CancellationToken cancellationToken = default) =>
+        SendAsync(formatter.FormatAverageXpSummary(topMembers, bottomMembers, historyDepth));
 
-        var channel = ResolveChannel();
-        await channel.SendMessageAsync(message).ConfigureAwait(false);
-    }
-
-    public async Task SendMissionCompletionMessageAsync(
+    public Task SendMissionCompletionMessageAsync(
         List<ClubMemberMissionCompletion> slowestMembers,
         List<ClubMemberMissionCompletion> unfinishedMembers,
         TimeSpan averageWindow,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        SendAsync(formatter.FormatMissionCompletionSummary(slowestMembers, unfinishedMembers, averageWindow));
+
+    private async Task SendAsync(IReadOnlyList<ActivityReportMessage> messages)
     {
-        var message = formatter.FormatMissionCompletionSummary(slowestMembers, unfinishedMembers, averageWindow);
-        if (message is null)
+        if (messages.Count == 0)
         {
             return;
         }
 
-        // Every member can be on the unfinished list, which can outgrow one message.
         var channel = ResolveChannel();
-        foreach (var chunk in message.SplitAtCharWithLimit("\n", DiscordMessageLimit))
+        foreach (var message in messages)
         {
-            await channel.SendMessageAsync(chunk).ConfigureAwait(false);
+            var mentions = DiscordDiscordMessageAccess.ToAllowedMentions(new MessageMentions([], message.MentionedUserIds, Everyone: false));
+            await channel.SendMessageAsync(message.Text, allowedMentions: mentions).ConfigureAwait(false);
         }
     }
 
