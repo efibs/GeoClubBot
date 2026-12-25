@@ -19,7 +19,8 @@ public sealed record DailyChallengeCommand : ICommand;
 /// Runs the daily challenge in three phases: reward the players of the challenges that just ended,
 /// create the challenges for the next round, and publish both to Discord. The phases are isolated
 /// from each other, so a GeoGuessr or Discord hiccup in one of them cannot take the others down:
-/// publishing always runs, and when neither of the first two phases delivered anything it says so.
+/// publishing always runs, and tells the members in plain words what is not available today. What failed
+/// and why goes to the admins, in one notice at the end of the run.
 /// </summary>
 public sealed partial class DailyChallengeHandler(
     IGeoGuessrClientFactory geoGuessrClientFactory,
@@ -29,18 +30,22 @@ public sealed partial class DailyChallengeHandler(
     IUnitOfWork unitOfWork,
     ILogger<DailyChallengeHandler> logger,
     IOptions<DailyChallengesConfiguration> config,
-    IOptions<GeoGuessrConfiguration> geoGuessrConfig) : IRequestHandler<DailyChallengeCommand, Unit>
+    IOptions<GeoGuessrConfiguration> geoGuessrConfig,
+    IOptions<GeoGuessrAccountLinkingConfiguration> accountLinkingConfig) : IRequestHandler<DailyChallengeCommand, Unit>
 {
-    private const string BothPhasesFailedMessage =
-        "# :warning: The daily challenge could not be run\n" +
-        "Neither the results of the last challenges nor new challenges could be fetched. " +
-        "The challenges that are already running stay active — check the bot logs for the cause.";
+    private const string NextChallengesTitle = "# :dart: Next challenges :dart:";
+
+    private const string NoResultsAndNoChallengesMessage =
+        "# Daily challenge\n" +
+        "There are no results and no new challenges today. Yesterday's challenges stay open.";
 
     private const string NoResultsMessage =
-        "# :warning: The results of the last challenges could not be determined.";
+        "# Daily challenge results\nThe results of yesterday's challenges are not available.";
 
     private const string NoChallengesMessage =
-        "# :warning: No new challenges could be created. The current ones stay active.";
+        NextChallengesTitle + "\nNo new challenges are available today.";
+
+    private const string YesterdaysStayOpen = " Yesterday's challenges stay open.";
 
     private static readonly Random Rng = new();
 
@@ -51,21 +56,39 @@ public sealed partial class DailyChallengeHandler(
 
     public async Task<Unit> Handle(DailyChallengeCommand request, CancellationToken cancellationToken)
     {
+        var failures = new List<DailyChallengeFailure>();
+
         // Reading the active challenges is the one step without a fallback: a database that cannot
         // be read has nothing to reward, nothing to replace and nowhere to store the next round.
-        var activeLinks = await clubChallenges.ReadLatestClubChallengeLinksAsync(cancellationToken).ConfigureAwait(false);
+        List<ClubChallengeLink> activeLinks;
+        try
+        {
+            activeLinks = await clubChallenges.ReadLatestClubChallengeLinksAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            failures.Add(DailyChallengeFailure.Of("reading the active challenges (nothing else was run)", ex));
+            await TellAdminsAsync(failures, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
 
-        var previous = await RewardPreviousChallengesAsync(activeLinks, cancellationToken).ConfigureAwait(false);
-        var next = await CreateNextChallengesAsync(activeLinks, cancellationToken).ConfigureAwait(false);
+        var previous = await RewardPreviousChallengesAsync(activeLinks, failures, cancellationToken).ConfigureAwait(false);
+        var next = await CreateNextChallengesAsync(activeLinks, failures, cancellationToken).ConfigureAwait(false);
 
-        await PublishAsync(previous, next, cancellationToken).ConfigureAwait(false);
+        await PublishAsync(activeLinks, previous, next, failures, cancellationToken).ConfigureAwait(false);
+
+        // Last, so that it can name a message that could not be posted, and never delays the members' posts.
+        await TellAdminsAsync(failures, cancellationToken).ConfigureAwait(false);
 
         return Unit.Value;
     }
 
-    /// <summary>The outcome of a phase: what it produced, and whether it produced all of it.</summary>
-    private sealed record PreviousChallenges(List<ClubChallengeResult> Results, bool Faulted);
+    /// <summary>
+    /// The outcome of phase 1: the results it read, and the difficulties whose results it could not read.
+    /// </summary>
+    private sealed record PreviousChallenges(List<ClubChallengeResult> Results, List<string> MissingDifficulties);
 
+    /// <summary>The outcome of phase 2. When it faulted, no challenge was stored and the active ones stay.</summary>
     private sealed record NextChallenges(List<ClubChallenge> Challenges, bool Faulted);
 
     /// <summary>
@@ -74,10 +97,11 @@ public sealed partial class DailyChallengeHandler(
     /// </summary>
     private async Task<PreviousChallenges> RewardPreviousChallengesAsync(
         List<ClubChallengeLink> activeLinks,
+        List<DailyChallengeFailure> failures,
         CancellationToken cancellationToken)
     {
         var results = new List<ClubChallengeResult>(activeLinks.Count);
-        var faulted = false;
+        var missingDifficulties = new List<string>();
 
         foreach (var link in activeLinks)
         {
@@ -96,7 +120,8 @@ public sealed partial class DailyChallengeHandler(
             catch (Exception ex)
             {
                 LogHighscoresFailed(logger, ex, link.Difficulty, link.ChallengeId);
-                faulted = true;
+                failures.Add(DailyChallengeFailure.Of($"reading the results of {link.Difficulty}", ex));
+                missingDifficulties.Add(link.Difficulty);
             }
         }
 
@@ -111,10 +136,10 @@ public sealed partial class DailyChallengeHandler(
             // The roles are a reward, not the announcement: the players still get to read the
             // results in Discord even when Discord refused the role update.
             LogRoleDistributionFailed(logger, ex);
-            faulted = true;
+            failures.Add(DailyChallengeFailure.Of("handing out the podium roles", ex));
         }
 
-        return new PreviousChallenges(results, faulted);
+        return new PreviousChallenges(results, missingDifficulties);
     }
 
     /// <summary>
@@ -124,6 +149,7 @@ public sealed partial class DailyChallengeHandler(
     /// </summary>
     private async Task<NextChallenges> CreateNextChallengesAsync(
         List<ClubChallengeLink> activeLinks,
+        List<DailyChallengeFailure> failures,
         CancellationToken cancellationToken)
     {
         List<ClubChallengeConfigurationDifficulty> challengeConfig;
@@ -134,6 +160,14 @@ public sealed partial class DailyChallengeHandler(
         catch (Exception ex)
         {
             LogConfigurationUnreadable(logger, ex, config.Value.ConfigurationFilePath);
+            failures.Add(DailyChallengeFailure.Of("reading the challenge configuration file", ex));
+            return new NextChallenges([], Faulted: true);
+        }
+
+        if (challengeConfig.Count == 0)
+        {
+            failures.Add(new DailyChallengeFailure(
+                "creating the new challenges", "The challenge configuration file lists no difficulty."));
             return new NextChallenges([], Faulted: true);
         }
 
@@ -143,7 +177,8 @@ public sealed partial class DailyChallengeHandler(
 
         foreach (var difficulty in challengeConfig)
         {
-            var (challenge, link) = await CreateChallengeAsync(difficulty, cancellationToken).ConfigureAwait(false);
+            var (challenge, link) = await CreateChallengeAsync(difficulty, failures, cancellationToken)
+                .ConfigureAwait(false);
             challenges.Add(challenge);
 
             if (link is null)
@@ -175,6 +210,7 @@ public sealed partial class DailyChallengeHandler(
         catch (Exception ex)
         {
             LogChallengesNotStored(logger, ex);
+            failures.Add(DailyChallengeFailure.Of("storing the new challenges", ex));
             return new NextChallenges(challenges, Faulted: true);
         }
 
@@ -182,51 +218,65 @@ public sealed partial class DailyChallengeHandler(
     }
 
     /// <summary>
-    /// Phase 3: always runs. Publishes whatever the phases above produced, and replaces the part
-    /// they could not deliver with a notice — or a single failure notice if that is both of them.
+    /// Phase 3: always runs. Publishes whatever the phases above produced, and tells the members which
+    /// part is not available, in a single message if that is all of it.
     /// </summary>
     private async Task PublishAsync(
+        List<ClubChallengeLink> activeLinks,
         PreviousChallenges previous,
         NextChallenges next,
+        List<DailyChallengeFailure> failures,
         CancellationToken cancellationToken)
     {
-        if (previous.Faulted && next.Faulted)
+        var noResultsReadable = previous.Results.Count == 0 && previous.MissingDifficulties.Count > 0;
+
+        if (noResultsReadable && next.Faulted)
         {
-            await TryPublishAsync(() => SendMessageAsync(BothPhasesFailedMessage, cancellationToken))
+            await TryPublishAsync(
+                    "posting that nothing is available today",
+                    () => SendMessageAsync(NoResultsAndNoChallengesMessage, cancellationToken),
+                    failures)
                 .ConfigureAwait(false);
             return;
         }
 
         // Two separate attempts: failing to publish the results must not cost the players the
         // announcement of the challenges they are supposed to play today.
-        await TryPublishAsync(async () =>
-        {
-            if (previous.Results.Count > 0)
+        await TryPublishAsync(
+            "posting the results",
+            async () =>
             {
-                await SendLastChallengeResultsAsync(previous.Results, cancellationToken).ConfigureAwait(false);
-            }
-            else if (previous.Faulted)
-            {
-                await SendMessageAsync(NoResultsMessage, cancellationToken).ConfigureAwait(false);
-            }
-        }).ConfigureAwait(false);
+                if (noResultsReadable)
+                {
+                    await SendMessageAsync(NoResultsMessage, cancellationToken).ConfigureAwait(false);
+                }
+                else if (previous.Results.Count > 0)
+                {
+                    await SendLastChallengeResultsAsync(previous, cancellationToken).ConfigureAwait(false);
+                }
+            },
+            failures).ConfigureAwait(false);
 
-        await TryPublishAsync(async () =>
-        {
-            // Only challenges that are stored may be announced; a faulted phase 2 stored none, so
-            // the players are told that the challenges they already have stay active instead.
-            if (next.Faulted)
+        await TryPublishAsync(
+            "posting the new challenges",
+            async () =>
             {
-                await SendMessageAsync(NoChallengesMessage, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                await SendNextChallengesAsync(next.Challenges, cancellationToken).ConfigureAwait(false);
-            }
-        }).ConfigureAwait(false);
+                // Only challenges that are stored may be announced; a faulted phase 2 stored none, so
+                // the players are told that the challenges they already have stay open instead.
+                if (next.Faulted)
+                {
+                    var message = activeLinks.Count > 0 ? NoChallengesMessage + YesterdaysStayOpen : NoChallengesMessage;
+                    await SendMessageAsync(message, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await SendNextChallengesAsync(next.Challenges, activeLinks, cancellationToken).ConfigureAwait(false);
+                }
+            },
+            failures).ConfigureAwait(false);
     }
 
-    private async Task TryPublishAsync(Func<Task> publish)
+    private async Task TryPublishAsync(string step, Func<Task> publish, List<DailyChallengeFailure> failures)
     {
         try
         {
@@ -235,6 +285,30 @@ public sealed partial class DailyChallengeHandler(
         catch (Exception ex)
         {
             LogPublishFailed(logger, ex);
+            failures.Add(DailyChallengeFailure.Of(step, ex));
+        }
+    }
+
+    private async Task TellAdminsAsync(List<DailyChallengeFailure> failures, CancellationToken cancellationToken)
+    {
+        if (failures.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await discordMessageAccess
+                .SendMessageAsync(
+                    DailyChallengeFailureNotice.Render(failures),
+                    accountLinkingConfig.Value.AdminChannelId,
+                    MessageMentions.None,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            LogAdminNoticeFailed(logger, ex);
         }
     }
 
@@ -251,10 +325,11 @@ public sealed partial class DailyChallengeHandler(
 
     /// <summary>
     /// Creates the challenge for one difficulty. Returns a challenge without a link when GeoGuessr
-    /// could not create it, which publishes as an error entry and keeps the current challenge alive.
+    /// could not create it, which publishes as not available and keeps the current challenge alive.
     /// </summary>
     private async Task<(ClubChallenge Challenge, ClubChallengeLink? Link)> CreateChallengeAsync(
         ClubChallengeConfigurationDifficulty difficulty,
+        List<DailyChallengeFailure> failures,
         CancellationToken cancellationToken)
     {
         try
@@ -285,6 +360,7 @@ public sealed partial class DailyChallengeHandler(
         catch (Exception ex)
         {
             LogChallengeCreationFailed(logger, ex, difficulty.Difficulty);
+            failures.Add(DailyChallengeFailure.Of($"creating the new {difficulty.Difficulty} challenge", ex));
             return (new ClubChallenge(difficulty.Difficulty, difficulty.RolePriority, string.Empty, string.Empty), null);
         }
     }
@@ -292,11 +368,11 @@ public sealed partial class DailyChallengeHandler(
     private Task SendMessageAsync(string message, CancellationToken cancellationToken) =>
         discordMessageAccess.SendMessageAsync(message, config.Value.TextChannelId, cancellationToken);
 
-    private async Task SendLastChallengeResultsAsync(List<ClubChallengeResult> lastChallengeResults, CancellationToken cancellationToken)
+    private async Task SendLastChallengeResultsAsync(PreviousChallenges previous, CancellationToken cancellationToken)
     {
         var builder = new StringBuilder("# :trophy: The results are in! :trophy: ");
 
-        foreach (var lastChallengeResult in lastChallengeResults)
+        foreach (var lastChallengeResult in previous.Results)
         {
             builder.Append("\n## ");
             builder.Append(lastChallengeResult.Difficulty);
@@ -314,6 +390,12 @@ public sealed partial class DailyChallengeHandler(
             await SendMessageAsync(builder.ToString(), cancellationToken).ConfigureAwait(false);
 
             builder = new StringBuilder();
+        }
+
+        foreach (var difficulty in previous.MissingDifficulties)
+        {
+            await SendMessageAsync($"\n## {difficulty}\nThe results are not available.", cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 
@@ -345,9 +427,12 @@ public sealed partial class DailyChallengeHandler(
         }
     }
 
-    private async Task SendNextChallengesAsync(List<ClubChallenge> nextChallenges, CancellationToken cancellationToken)
+    private async Task SendNextChallengesAsync(
+        List<ClubChallenge> nextChallenges,
+        List<ClubChallengeLink> activeLinks,
+        CancellationToken cancellationToken)
     {
-        var builder = new StringBuilder("# :dart: Next challenges :dart:");
+        var builder = new StringBuilder(NextChallengesTitle);
 
         foreach (var nextChallenge in nextChallenges)
         {
@@ -355,7 +440,12 @@ public sealed partial class DailyChallengeHandler(
             {
                 builder.Append("\n - ");
                 builder.Append(nextChallenge.Difficulty);
-                builder.Append(": ERROR");
+                builder.Append(": not available today");
+                if (activeLinks.Any(l => l.Difficulty == nextChallenge.Difficulty))
+                {
+                    builder.Append(", yesterday's challenge stays open");
+                }
+
                 continue;
             }
 
@@ -398,4 +488,7 @@ public sealed partial class DailyChallengeHandler(
 
     [LoggerMessage(LogLevel.Error, "Could not publish the daily challenge message.")]
     static partial void LogPublishFailed(ILogger<DailyChallengeHandler> logger, Exception exception);
+
+    [LoggerMessage(LogLevel.Error, "Could not tell the admins that part of the daily challenge failed.")]
+    static partial void LogAdminNoticeFailed(ILogger<DailyChallengeHandler> logger, Exception exception);
 }
