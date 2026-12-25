@@ -83,10 +83,21 @@ public static partial class ClueSightPrompt
         text.Append(pictures.Count == 1 ? ", the one view the player saw" : string.Empty).Append(". ");
         if (pictures.Count > 1)
         {
-            text.Append("Looking ")
-                .Append(string.Join(", ", angles.Take(pictures.Count).Select((angle, index) =>
-                    $"picture {(index + 1).ToString(CultureInfo.InvariantCulture)} {Compass(angle.Heading)}")))
-                .Append('.');
+            var shown = angles.Take(pictures.Count).Select((angle, index) => (Angle: angle, Number: index + 1)).ToList();
+            var wide = shown.Where(entry => !entry.Angle.IsCloseUp).ToList();
+            var closeUps = shown.Where(entry => entry.Angle.IsCloseUp).ToList();
+            if (wide.Count > 0)
+            {
+                text.Append("Looking ").Append(string.Join(", ", wide.Select(entry => Looking(entry.Number, entry.Angle)))).Append('.');
+            }
+
+            if (closeUps.Count > 0)
+            {
+                text.Append(wide.Count > 0 ? " " : string.Empty)
+                    .Append("Close-ups of the same scene, for things too small to make out in a wide view: ")
+                    .Append(string.Join(", ", closeUps.Select(entry => Looking(entry.Number, entry.Angle) + Tilt(entry.Angle.Pitch))))
+                    .Append(". What shows in a view and in its close-up is one thing, not two.");
+            }
         }
 
         text.AppendLine();
@@ -209,6 +220,16 @@ public static partial class ClueSightPrompt
             : $"{label}: {flat}";
         return Cut(text, MaxCandidateLength);
     }
+
+    private static string Looking(int number, StreetViewAngle angle) =>
+        $"picture {number.ToString(CultureInfo.InvariantCulture)} {Compass(angle.Heading)}";
+
+    private static string Tilt(double pitch) => pitch switch
+    {
+        <= -15 => " and down",
+        >= 15 => " and up",
+        _ => string.Empty
+    };
 
     /// <summary>"north-east", for a heading in degrees.</summary>
     public static string Compass(double heading)

@@ -399,7 +399,9 @@ API + Discord (controllers, slash command modules)
   hex-encoded → `GeoGuessrPanoId`), `/v3/games` on 2026-11-21 (same shape). Optionally **GeoNN**
   (`AI:RoundReview:StreetViewGuesser:BaseUrl`, empty = off; `IStreetViewGuesser` → `GeoNnStreetViewGuesser`,
   `POST /api/predict` of GeoNN's `play.py` on a GPU machine) reads each round's panorama as the game showed
-  it, and its likeliest countries tell the model how plainly the round showed its country, never a source. The **clue of the day** (`AI:ClueOfTheDay`, off until a channel
+  it, and its likeliest countries tell the model how plainly the round showed its country, never a source.
+  Close-ups for the check (#696, both off until measured): `SightCheck:RoadCloseUps` (fixed) and `StreetViewGuesser:Areas`
+  (where GeoNN's guess rests; rounds then asked one by one), kept inside a no-rotate round's view by `StreetViewAngles.CloseUps`. The **clue of the day** (`AI:ClueOfTheDay`, off until a channel
   is set; `AiClueOfTheDayJob` on `AI:ClueOfTheDaySchedule`/`TimeZone`, `/ai clue-now`) posts one
   `ClueSampler` draw not posted within `NoRepeatDays` (`AiCluePosts`), the first a free vision model approves
 (`ClueOfTheDayCheck` + `ClueOfTheDayCheckPrompt`, pure, #555: no icon, shape or map alone; it writes an

@@ -170,9 +170,11 @@ worth knowing:
 | `AI:RoundReview:StreetViewLinksInQuestions` | true | A Street View link in a question is checked like a round (two requests) |
 | `AI:RoundReview:SightCheck:Enabled` / `CluesPerRound` / `ExcerptsPerSearch` | true / 14 / 5 | A free vision model checks each round's views against the guides' clues for it |
 | `AI:RoundReview:SightCheck:TimeoutSeconds` / `UnseenCluesForMissedRounds` | 90 / 2 | One round's deadline; clues to look for offered for a missed round that showed none |
+| `AI:RoundReview:SightCheck:RoadCloseUps` | false | Adds three 30° close-ups to a round's views: down the road and along its edges (not measured yet, #696) |
 | `AI:RoundReview:HighscoresLimit` | 100 | Places of the highscores read to find the player |
 | `AI:RoundReview:StreetViewGuesser:BaseUrl` | "" | GeoNN's `play.py` (`http://host:8765`); empty, reviews do without it |
-| `AI:RoundReview:StreetViewGuesser:Model` / `TimeoutSeconds` / `CountriesShown` | "" / 30 / 3 | GeoNN's model folder (empty: its newest), one round's deadline, countries shown per round |
+| `AI:RoundReview:StreetViewGuesser:Model` / `TimeoutSeconds` / `CountriesShown` | "" / 30 / 3 | GeoNN's model folder (name `v2_mixed`; empty: the last by name, which need not be the best), one round's deadline, countries shown per round |
+| `AI:RoundReview:StreetViewGuesser:Areas` | 0 | Areas (0–5) GeoNN's country guess rests on, looked at as close-ups; about 4 s more a round (not measured yet, #696) |
 | `AI:KnowledgeGapsSchedule` | `0 0 8 ? * MON` | When old weak retrievals are forgotten and, with `PostReport`, the knowledge-gap report is posted |
 | `AI:KnowledgeGaps:RecordWeakRetrievals` | true | Record questions with a weak retrieval as they are asked |
 | `AI:KnowledgeGaps:RetentionDays` / `ReportDays` | 90 / 30 | How long a weak retrieval is kept; the period the report covers |
@@ -1357,7 +1359,9 @@ Then, per round:
   the country's clues, most of which "weren't even in the round"; and GeoNN, the only thing that saw the
   panorama, was not running in production. So the round's views are read free from the endpoint Google
   Maps draws its Street View thumbnails from (`GoogleStreetViewImagery`: no key, a browser's User-Agent or
-  it answers 403, at most 1024 × 576, a panorama it does not know comes back as a 2.4 KB black picture):
+  it answers 403, at most 1024 × 576, the field of view a whole number or it answers 400 — until #696 a
+  no-rotate round at zoom 0 asked for 126.87 and got no picture — and a panorama it does not know comes
+  back as a 2.4 KB black picture):
   the one view the player had for a no-rotating game, at the round's heading, pitch and zoom (zoom 0 is
   126.87° across, GeoNN's measurement), else four quarter-turns from where the round started
   (`StreetViewAngles`). One request to a free vision model (`ClueSightPrompt`) lists the round's clues one
@@ -1376,6 +1380,26 @@ Then, per round:
   and right: the clues were there; unsure or wrong: a hard round — never as a source. A notice under the
   review says GeoNN looked. On 2026-11-13 (RTX A5000, model `v2`) a no-move challenge read 5 of 5
   countries right at 76–99 %, a pan-and-zoom NMPZ map 2 of 5 at under 40 %. About 0.7 s a round.
+  Name the model: with `Model` empty, GeoNN takes the last folder name in alphabetical order, which can be
+  a weaker one. **`v2_mixed`** is the one to use: about 2.1 GB of GPU memory instead of `v2`'s 3.2 GB, with
+  no measurable loss (−5 ± 7 points NMPZ, −6 ± 9 NM).
+- **Close-ups** (optional, both kinds off, #696): a distant bollard, sign or pole is a few pixels in a
+  quarter-turn, so the vision model can be given 30° views besides, in the same one request, marked as
+  close-ups with their direction. `StreetViewAngles.CloseUps` (pure) makes them:
+  - `SightCheck:RoadCloseUps`: down the road and along its two edges, from the round's start heading, which
+    follows the road (ten of ten rounds of two games within 10° of the car's axis). Needs no GeoNN, and
+    applies to Street View links too.
+  - `StreetViewGuesser:Areas`: up to that many areas GeoNN's likeliest country rests on (`"explain": n`,
+    `PanoramaGuess.Areas`); played rounds only, as GeoNN is asked about no others. The check then waits for
+    GeoNN, and the rounds are asked one after another: asked together they share the GPU and all finish last
+    (`v2_mixed`, RTX A5000, 2026-12-25: one 4 s, five 19.5 s, ten 40 s, past the 30 s deadline). After a
+    round GeoNN did not answer, the rest are asked together without areas. An older GeoNN answers without.
+
+  For a no-rotate round every close-up is moved to lie wholly inside the view the player had, or left out.
+  An area says where GeoNN looked, not that a clue is there, so neither the vision model nor the model that
+  writes the review is told of them: only what the check sees against the guides is a clue. **Whether
+  close-ups find more correct clues without more false ones is open**; compare the three ways as described in
+  the [probe's README](../Tools/GeoClubBot.RetrievalProbe/README.md) before switching either on.
 
 The excerpts offered (`ReviewExcerpts`, pure) are what each round was seen to show — the country's clues
 before the region's, six at most — and only then what to look for next time: for a round with the wrong

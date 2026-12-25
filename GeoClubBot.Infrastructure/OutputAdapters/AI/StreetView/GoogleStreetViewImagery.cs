@@ -11,6 +11,8 @@ namespace Infrastructure.OutputAdapters.AI.StreetView;
 /// User-Agent. Its pitch is positive looking down, the opposite of the game's and the Maps link's. A
 /// panorama it does not know comes back as a small black picture with a success status, so a picture
 /// that small is taken for none (read 2026-11-21). The widest it serves is 1024 pixels.
+/// Its field of view must be a whole number: <c>thumbfov=126.87</c> is a 400, <c>127</c> is served; yaw and
+/// pitch may have decimals (read 2026-12-25, #696).
 /// </summary>
 public sealed partial class GoogleStreetViewImagery(
     IHttpClientFactory httpClientFactory,
@@ -56,7 +58,7 @@ public sealed partial class GoogleStreetViewImagery(
 
         return new Uri(string.Create(CultureInfo.InvariantCulture,
             $"https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid={Uri.EscapeDataString(panoId)}&cb_client=maps_sv.tactile.gps"
-            + $"&w={Width}&h={Height}&yaw={Math.Round(angle.Heading, 2)}&pitch={Math.Round(0 - angle.Pitch, 2)}&thumbfov={Math.Round(angle.FieldOfView, 2)}"));
+            + $"&w={Width}&h={Height}&yaw={Math.Round(angle.Heading, 2)}&pitch={Math.Round(0 - angle.Pitch, 2)}&thumbfov={Math.Round(angle.FieldOfView, MidpointRounding.AwayFromZero)}"));
     }
 
     private async Task<StreetViewPicture?> ReadAsync(HttpClient client, string panoId, StreetViewAngle angle, CancellationToken cancellationToken)

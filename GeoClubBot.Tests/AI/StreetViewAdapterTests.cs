@@ -42,7 +42,23 @@ public sealed class StreetViewAdapterTests
         views.Should().OnlyContain(view => view.ContentType == "image/jpeg" && view.Content.Length == real.Length);
         handler.Requests.Should().Contain(
             "https://streetviewpixels-pa.googleapis.com/v1/thumbnail?panoid=3kZJIREjaW8A1P039qpRvA&cb_client=maps_sv.tactile.gps&w=1024&h=576&yaw=0&pitch=-2.16&thumbfov=90");
-        handler.Requests.Should().Contain(url => url.Contains("yaw=270&pitch=10&thumbfov=126.87", StringComparison.Ordinal));
+        handler.Requests.Should().Contain(url => url.Contains("yaw=270&pitch=10&thumbfov=127", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Imagery_AsksForAWholeFieldOfView_TheOnlyKindGoogleServes()
+    {
+        // thumbfov=126.87 and 45.5 were a 400, 127 and 45 a picture (2026-12-25): a no-rotate round lost its only view.
+        string FieldOfView(StreetViewAngle angle) => GoogleStreetViewImagery.ThumbnailUri("p", angle).Query.Split("thumbfov=")[1];
+
+        FieldOfView(StreetViewAngles.ForRound(PanoramaViewMode.FixedView, 225.37, -33.51, 0).Single()).Should().Be("127");
+        FieldOfView(StreetViewAngles.ForRound(PanoramaViewMode.FixedView, 225.37, -33.51, 1.9).Single()).Should().MatchRegex("^[0-9]+$");
+
+        var link = StreetViewLink.Read("https://www.google.com/maps/@34.05,-99.96,3a,45.5y,51.57h,92.16t/data=!3m7!1e1!3m5!1s3kZJIREjaW8A1P039qpRvA!2e0")!;
+        link.FieldOfView.Should().Be(45.5);
+        FieldOfView(StreetViewAngles.ForSpot(link)[0]).Should().Be("46");
+        GoogleStreetViewImagery.ThumbnailUri("p", new StreetViewAngle(51.57, 2.16, 45.5)).Query.Should().Contain("yaw=51.57&pitch=-2.16", "directions may have decimals");
+        ((double)GoogleStreetViewImagery.Width / GoogleStreetViewImagery.Height).Should().Be(StreetViewAngles.AspectRatio);
     }
 
     [Fact]

@@ -34,7 +34,36 @@ public sealed class GeoNnStreetViewGuesserTests
         handler.Body.Should().Be("""{"pano_id":"tph3y","mode":"nmpz","heading":225,"pitch":-33.5,"zoom":1.9,"model":"v2"}""");
 
         await Create(handler).GuessAsync(new PanoramaView("tph3y", PanoramaViewMode.FullPanorama, 225, -33.5, 1.9));
-        handler.Body.Should().Be("""{"pano_id":"tph3y","mode":"nm","pitch":0,"zoom":0}""", "the whole panorama has no view to name, and the newest model is GeoNN's to pick");
+        handler.Body.Should().Be("""{"pano_id":"tph3y","mode":"nm","pitch":0,"zoom":0}""", "the whole panorama has no view to name, and without a name GeoNN picks the model");
+    }
+
+    [Fact]
+    public async Task ReadsTheAreasTheGuessRestsOn_WhenAskedForThem()
+    {
+        // As v2_mixed answered "explain": 3 on 2026-12-25, with an entry that names no direction.
+        const string explained = """
+            {"model":"v2_mixed","lat":-1.1,"lng":36.9,"countries":[{"code":"KE","prob":0.94}],
+             "explanation":{"country":"KE","prob":0.94,"radius":12.0,"map":[[105.0,-24.0,0.7]],
+              "areas":[{"heading":105.0,"pitch":-24.0,"fov":30,"prob_hidden":0.69},{"pitch":3},{"heading":285.5,"pitch":12.0,"prob_hidden":0.72}]}}
+            """;
+        var handler = new StubHandler(HttpStatusCode.OK, explained);
+
+        var guess = await Create(handler).GuessAsync(new PanoramaView("tph3y", PanoramaViewMode.FullPanorama, Areas: 3));
+
+        handler.Body.Should().Be("""{"pano_id":"tph3y","mode":"nm","pitch":0,"zoom":0,"explain":3}""");
+        guess!.Areas.Should().Equal(new StreetViewAngle(105, -24, 30), new StreetViewAngle(285.5, 12, 30));
+    }
+
+    [Theory]
+    [InlineData("""{"model":"v2","lat":1,"lng":2,"countries":[]}""")]
+    [InlineData("""{"model":"v2","lat":1,"lng":2,"countries":[],"explanation":{"country":"DK","areas":[]}}""")]
+    [InlineData("""{"model":"v2","lat":1,"lng":2,"countries":[],"explanation":{"country":"DK"}}""")]
+    public async Task KeepsTheGuess_WhenGeoNNNamesNoAreas(string body)
+    {
+        var guess = await Create(new StubHandler(HttpStatusCode.OK, body)).GuessAsync(new PanoramaView("x", PanoramaViewMode.FullPanorama, Areas: 3));
+
+        guess.Should().NotBeNull("an older GeoNN ignores the option");
+        guess!.Areas.Should().BeEmpty();
     }
 
     [Theory]
