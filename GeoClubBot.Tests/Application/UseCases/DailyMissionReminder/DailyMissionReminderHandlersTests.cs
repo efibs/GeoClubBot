@@ -2,6 +2,7 @@ using Configuration;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using UseCases.OutputPorts.Discord;
 using UseCases.OutputPorts.Repositories;
@@ -38,6 +39,7 @@ public sealed class DailyMissionReminderHandlersTests
             DefaultMessage = DefaultMessage,
             MaxRemindersPerUser = MaxReminders
         }),
+        new FakeTimeProvider(new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero)),
         _logger);
 
     // ---- Add ----
@@ -77,6 +79,39 @@ public sealed class DailyMissionReminderHandlersTests
         result.Value.ReminderId.Should().Be(existing.Id);
         existing.CustomMessage.Should().Be("new");
         _reminders.DidNotReceive().AddReminder(Arg.Any<DailyMissionReminderEntity>());
+    }
+
+    [Fact]
+    public async Task Add_StoresTheLocalTimeAndTimeZone_NotAUtcTime()
+    {
+        _dm.SendDirectMessageAsync(DiscordUserId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+
+        await CreateHandler().Handle(
+            new AddDailyMissionReminderCommand(DiscordUserId, new TimeOnly(9, 0), "Europe/Berlin", null),
+            CancellationToken.None);
+
+        _reminders.Received(1).AddReminder(Arg.Is<DailyMissionReminderEntity>(r =>
+            r!.LocalTime == new TimeOnly(9, 0) && r.TimeZoneId == "Europe/Berlin"));
+    }
+
+    [Fact]
+    public async Task Add_UpdatesExistingReminder_AtTheSameMomentInAnotherTimeZone()
+    {
+        // Added as UTC before the member gave a time zone; 07:00 UTC is 09:00 in Berlin in summer.
+        var existing = DailyMissionReminderEntity.Create(DiscordUserId, new TimeOnly(7, 0), null, null);
+        _reminders.ReadRemindersForUpdateAsync(DiscordUserId, Arg.Any<CancellationToken>())
+            .Returns(new List<DailyMissionReminderEntity> { existing });
+        _dm.SendDirectMessageAsync(DiscordUserId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+
+        var result = await CreateHandler().Handle(
+            new AddDailyMissionReminderCommand(DiscordUserId, new TimeOnly(9, 0), "Europe/Berlin", null),
+            CancellationToken.None);
+
+        result.Value.Outcome.Should().Be(AddReminderOutcome.Updated);
+        existing.LocalTime.Should().Be(new TimeOnly(9, 0));
+        existing.TimeZoneId.Should().Be("Europe/Berlin");
     }
 
     [Fact]

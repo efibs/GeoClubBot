@@ -5,6 +5,7 @@ using GeoClubBot.Tests.TestBuilders;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using UseCases.OutputPorts.Discord;
 using UseCases.OutputPorts.GeoGuessr;
@@ -23,6 +24,12 @@ public sealed class SendDueRemindersHandlerTests
     private static readonly Guid ClubId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private const string UserId = "user-1";
 
+    // Every reminder below is set for 08:00 UTC.
+    private static readonly DateTimeOffset DueAt = new(2026, 3, 10, 8, 0, 0, TimeSpan.Zero);
+
+    // The job fires a moment into the minute.
+    private readonly FakeTimeProvider _time = new(DueAt.AddSeconds(3));
+
     private readonly IDailyMissionReminderRepository _reminders = Substitute.For<IDailyMissionReminderRepository>();
     private readonly IClubMemberRepository _members = Substitute.For<IClubMemberRepository>();
     private readonly IDiscordDirectMessageAccess _dm = Substitute.For<IDiscordDirectMessageAccess>();
@@ -32,7 +39,7 @@ public sealed class SendDueRemindersHandlerTests
     private readonly ILogger<SendDueRemindersHandler> _logger = Substitute.For<ILogger<SendDueRemindersHandler>>();
 
     // The claim cycle started 22 hours ago and resets in two.
-    private readonly DateTimeOffset _nextReset = DateTimeOffset.UtcNow.AddHours(2);
+    private readonly DateTimeOffset _nextReset = DueAt.AddHours(2);
 
     private bool _remindMissions = true;
 
@@ -47,13 +54,13 @@ public sealed class SendDueRemindersHandlerTests
         new GeoGuessrConfigurationBuilder()
             .WithClubEntry(new GeoGuessrClubEntry { ClubId = ClubId, NcfaToken = "x", IsMain = true, RemindMissions = _remindMissions })
             .BuildOptions(),
+        _time,
         _logger);
 
     [Fact]
     public async Task Handle_DoesNothing_WhenNoRemindersDue()
     {
-        _reminders.ReadDueRemindersForUpdateAsync(
-                Arg.Any<TimeOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+        _reminders.ReadAllRemindersForUpdateAsync(Arg.Any<CancellationToken>())
             .Returns(new List<DailyMissionReminderEntity>());
 
         await CreateHandler().Handle(new SendDueRemindersCommand(), CancellationToken.None);
@@ -63,17 +70,44 @@ public sealed class SendDueRemindersHandlerTests
     }
 
     [Fact]
+    public async Task Handle_FollowsTheMembersClock_AcrossAClockChange()
+    {
+        // 09:00 in Berlin is 08:00 UTC in winter and 07:00 UTC from 2026-03-29 on.
+        var reminder = DailyMissionReminderEntity.Create(123UL, new TimeOnly(9, 0), "Europe/Berlin", null);
+        ArrangeUnlinkedReminder(reminder);
+        var sentAt = new List<DateTimeOffset>();
+        _dm.SendDirectMessageAsync(123UL, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                sentAt.Add(_time.GetUtcNow());
+                return Result.Success();
+            });
+
+        _time.SetUtcNow(new DateTimeOffset(2026, 3, 28, 6, 0, 0, TimeSpan.Zero));
+        for (var minute = 0; minute < 2 * 24 * 60; minute++)
+        {
+            await CreateHandler().Handle(new SendDueRemindersCommand(), CancellationToken.None);
+            _time.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        sentAt.Should().Equal(
+            new DateTimeOffset(2026, 3, 28, 8, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 3, 29, 7, 0, 0, TimeSpan.Zero));
+        reminder.LastSentLocalDate.Should().Be(new DateOnly(2026, 3, 29));
+    }
+
+    [Fact]
     public async Task Handle_SkipsReminder_WhenTheStreakIsKeptAndAMissionWasClaimedThisCycle()
     {
         var reminder = ArrangeLinkedReminder(null);
         ArrangeToday(ClubActivities.Challenge(UserId));
-        ArrangeBoard(Tile(claimedBy: UserId, claimedAt: DateTimeOffset.UtcNow.AddHours(-1), completed: true));
+        ArrangeBoard(Tile(claimedBy: UserId, claimedAt: _time.GetUtcNow().AddHours(-1), completed: true));
 
         await CreateHandler().Handle(new SendDueRemindersCommand(), CancellationToken.None);
 
         await _dm.DidNotReceive().SendDirectMessageAsync(
             Arg.Any<ulong>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
-        reminder.LastSentDateUtc.Should().NotBeNull();
+        reminder.LastSentLocalDate.Should().NotBeNull();
     }
 
     [Fact]
@@ -87,7 +121,7 @@ public sealed class SendDueRemindersHandlerTests
 
         await _dm.DidNotReceive().SendDirectMessageAsync(
             Arg.Any<ulong>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
-        reminder.LastSentDateUtc.Should().NotBeNull();
+        reminder.LastSentLocalDate.Should().NotBeNull();
     }
 
     [Fact]
@@ -97,7 +131,7 @@ public sealed class SendDueRemindersHandlerTests
         ArrangeToday(ClubActivities.Challenge(UserId));
         // Claimed in the previous cycle, so today's claim is still unused.
         var tiles = FreeTiles(9);
-        tiles[0] = Tile(claimedBy: UserId, claimedAt: DateTimeOffset.UtcNow.AddHours(-30), completed: true);
+        tiles[0] = Tile(claimedBy: UserId, claimedAt: _time.GetUtcNow().AddHours(-30), completed: true);
         ArrangeBoard(tiles);
 
         var message = await CaptureSentMessageAsync();
@@ -124,7 +158,7 @@ public sealed class SendDueRemindersHandlerTests
         ArrangeLinkedReminder(null);
         ArrangeToday();
         var tiles = FreeTiles(9);
-        tiles[0] = Tile(claimedBy: UserId, claimedAt: DateTimeOffset.UtcNow.AddHours(-1), completed: true);
+        tiles[0] = Tile(claimedBy: UserId, claimedAt: _time.GetUtcNow().AddHours(-1), completed: true);
         ArrangeBoard(tiles);
 
         var message = await CaptureSentMessageAsync();
@@ -138,7 +172,7 @@ public sealed class SendDueRemindersHandlerTests
         ArrangeLinkedReminder(null);
         ArrangeToday(ClubActivities.Challenge(UserId));
         var tiles = FreeTiles(9);
-        tiles[0] = Tile(claimedBy: UserId, claimedAt: DateTimeOffset.UtcNow.AddDays(-2), title: "Win 2 Ranked Duels", currentProgress: 1);
+        tiles[0] = Tile(claimedBy: UserId, claimedAt: _time.GetUtcNow().AddDays(-2), title: "Win 2 Ranked Duels", currentProgress: 1);
         ArrangeBoard(tiles);
 
         var message = await CaptureSentMessageAsync();
@@ -157,7 +191,7 @@ public sealed class SendDueRemindersHandlerTests
 
         await _dm.DidNotReceive().SendDirectMessageAsync(
             Arg.Any<ulong>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
-        reminder.LastSentDateUtc.Should().NotBeNull();
+        reminder.LastSentLocalDate.Should().NotBeNull();
     }
 
     [Fact]
@@ -218,7 +252,7 @@ public sealed class SendDueRemindersHandlerTests
 
         await CreateHandler().Handle(new SendDueRemindersCommand(), CancellationToken.None);
 
-        reminder.LastSentDateUtc.Should().BeNull();
+        reminder.LastSentLocalDate.Should().BeNull();
     }
 
     [Fact]
@@ -233,7 +267,7 @@ public sealed class SendDueRemindersHandlerTests
         await CreateHandler().Handle(new SendDueRemindersCommand(), CancellationToken.None);
 
         // DMs-disabled is permanent for the day, so it is marked sent to avoid re-attempting.
-        reminder.LastSentDateUtc.Should().NotBeNull();
+        reminder.LastSentLocalDate.Should().NotBeNull();
     }
 
     [Fact]
@@ -249,14 +283,13 @@ public sealed class SendDueRemindersHandlerTests
         await CreateHandler().Handle(new SendDueRemindersCommand(), CancellationToken.None);
 
         _reminders.Received(1).DeleteReminder(reminder);
-        reminder.LastSentDateUtc.Should().BeNull("a reminder for a departed user is removed, not marked sent");
+        reminder.LastSentLocalDate.Should().BeNull("a reminder for a departed user is removed, not marked sent");
     }
 
     private DailyMissionReminderEntity ArrangeLinkedReminder(string? customMessage)
     {
         var reminder = DailyMissionReminderEntity.Create(123UL, new TimeOnly(8, 0), null, customMessage);
-        _reminders.ReadDueRemindersForUpdateAsync(
-                Arg.Any<TimeOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+        _reminders.ReadAllRemindersForUpdateAsync(Arg.Any<CancellationToken>())
             .Returns([reminder]);
 
         _mediator.Send(Arg.Is<GetLinkedGeoGuessrUserQuery>(q => q!.DiscordUserId == 123UL),
@@ -272,8 +305,7 @@ public sealed class SendDueRemindersHandlerTests
     // The account lookup fails, so the handler can't see the member's activity and reminds of everything.
     private void ArrangeUnlinkedReminder(DailyMissionReminderEntity reminder)
     {
-        _reminders.ReadDueRemindersForUpdateAsync(
-                Arg.Any<TimeOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+        _reminders.ReadAllRemindersForUpdateAsync(Arg.Any<CancellationToken>())
             .Returns([reminder]);
 
         _mediator.Send(Arg.Is<GetLinkedGeoGuessrUserQuery>(q => q!.DiscordUserId == 123UL),

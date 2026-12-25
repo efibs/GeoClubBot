@@ -169,13 +169,12 @@ public class DailyMissionReminderModule(
 
                 foreach (var reminder in reminders)
                 {
-                    var displayTime = ConvertToLocal(reminder.ReminderTimeUtc, reminder.TimeZoneId);
                     var tzDisplay = reminder.TimeZoneId ?? "UTC";
                     var messageDisplay = string.IsNullOrWhiteSpace(reminder.CustomMessage) ? "Default" : reminder.CustomMessage;
-                    var lastSentDisplay = reminder.LastSentDateUtc?.ToString("yyyy-MM-dd") ?? "Never";
+                    var lastSentDisplay = reminder.LastSentLocalDate?.ToString("yyyy-MM-dd") ?? "Never";
 
                     builder.AppendLine();
-                    builder.AppendLine($"• **{displayTime:HH\\:mm}** ({tzDisplay})");
+                    builder.AppendLine($"• **{reminder.LocalTime:HH\\:mm}** ({tzDisplay})");
                     builder.AppendLine($"  Message: {messageDisplay}");
                     builder.AppendLine($"  Last sent: {lastSentDisplay}");
                 }
@@ -184,25 +183,4 @@ public class DailyMissionReminderModule(
             },
             ephemeral: true,
             failureMessage: "Failed to list your daily reminders. Please try again later.");
-
-    private static TimeOnly ConvertToLocal(TimeOnly utcTime, string? timeZoneId)
-    {
-        if (string.IsNullOrWhiteSpace(timeZoneId))
-        {
-            return utcTime;
-        }
-
-        try
-        {
-            var tz = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
-            var utcDateTime = today.ToDateTime(utcTime, DateTimeKind.Utc);
-            var localDateTime = TimeZoneInfo.ConvertTimeFromUtc(utcDateTime, tz);
-            return TimeOnly.FromDateTime(localDateTime);
-        }
-        catch
-        {
-            return utcTime;
-        }
-    }
 }

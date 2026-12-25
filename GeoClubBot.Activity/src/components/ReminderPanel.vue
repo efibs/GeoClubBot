@@ -18,7 +18,7 @@ const adding = add.isPending;
 
 const time = ref('');
 const message = ref('');
-// The browser knows the viewer's time zone; the backend validates it and converts to UTC.
+// The browser knows the viewer's time zone; the backend validates it and keeps the time in it.
 const timeZoneId = Intl.DateTimeFormat().resolvedOptions().timeZone ?? null;
 
 const list = computed(() => reminders.value ?? []);

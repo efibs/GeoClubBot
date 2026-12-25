@@ -20,7 +20,7 @@ public class DailyMissionReminderEntityConfiguration : IEntityTypeConfiguration<
         // A user can have several reminders; index the owner so the per-user reads stay fast.
         builder.HasIndex(x => x.DiscordUserId);
 
-        builder.Property(x => x.ReminderTimeUtc).IsRequired();
+        builder.Property(x => x.LocalTime).IsRequired();
 
         builder.Property(x => x.TimeZoneId)
             .HasMaxLength(StringLengthConstants.TimeZoneIdMaxLength)
@@ -30,11 +30,9 @@ public class DailyMissionReminderEntityConfiguration : IEntityTypeConfiguration<
             .HasMaxLength(StringLengthConstants.DailyMissionReminderCustomMessageMaxLength)
             .IsRequired(false);
 
-        builder.Property(x => x.LastSentDateUtc).IsRequired(false);
+        builder.Property(x => x.LastSentLocalDate).IsRequired(false);
 
         builder.UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Ignore(x => x.DomainEvents);
-
-        builder.HasIndex(x => new { x.ReminderTimeUtc, x.LastSentDateUtc });
     }
 }

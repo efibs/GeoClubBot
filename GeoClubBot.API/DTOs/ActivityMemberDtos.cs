@@ -130,8 +130,8 @@ public record TodaysXpDto(
 
 /// <summary>
 /// One of the viewer's daily reminders. <see cref="Id"/> identifies it for removal;
-/// <see cref="TimeUtc"/> is the stored UTC "HH:mm"; <see cref="LocalTime"/> is that time rendered in
-/// <see cref="TimeZoneId"/> (or UTC when it's null), matching the <c>/daily-reminder list</c> command.
+/// <see cref="LocalTime"/> is the stored "HH:mm" in <see cref="TimeZoneId"/> (or UTC when it's null),
+/// matching the <c>/daily-reminder list</c> command; <see cref="TimeUtc"/> is the UTC time it falls on today.
 /// </summary>
 public record ReminderDto(string Id, string TimeUtc, string LocalTime, string? TimeZoneId, string? CustomMessage);
 

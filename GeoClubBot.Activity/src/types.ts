@@ -201,7 +201,7 @@ export interface TodaysXpDto {
 
 export interface ReminderDto {
   id: string; // GUID, identifies the reminder for removal
-  timeUtc: string; // "HH:mm", UTC
+  timeUtc: string; // "HH:mm", the UTC time localTime falls on today
   localTime: string; // "HH:mm", in timeZoneId (or UTC when it's null)
   timeZoneId: string | null;
   customMessage: string | null;
