@@ -180,6 +180,7 @@ public sealed class ClubSocketSupervisorTests : IAsyncLifetime
     public async Task ARejectedToken_WaitsBeforeTheNextAttempt()
     {
         _connector.Throw(new SocketHandshakeException(401, null));
+        _connector.Session();
         Start();
         await _clock.EventuallyAsync(() => _connector.Attempts == 1, TimeSpan.FromSeconds(5));
 

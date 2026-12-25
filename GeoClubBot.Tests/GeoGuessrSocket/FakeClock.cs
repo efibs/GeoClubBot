@@ -75,7 +75,10 @@ internal sealed class FakeClock(DateTimeOffset startDateTime) : FakeTimeProvider
             }
 
             await Task.Delay(2);
-            between();
+            if (!condition())
+            {
+                between();
+            }
         }
     }
 
@@ -83,10 +86,11 @@ internal sealed class FakeClock(DateTimeOffset startDateTime) : FakeTimeProvider
     {
         lock (_moving)
         {
-            var next = _dueTimes.Values.Where(due => due <= limit).Order().FirstOrDefault();
-            if (next > GetUtcNow())
+            var now = GetUtcNow();
+            var next = _dueTimes.Values.Where(due => due > now && due <= limit).Order().FirstOrDefault(now);
+            if (next > now)
             {
-                Advance(next - GetUtcNow());
+                Advance(next - now);
             }
         }
     }
@@ -95,6 +99,7 @@ internal sealed class FakeClock(DateTimeOffset startDateTime) : FakeTimeProvider
     {
         private ITimer _timer = null!;
         private TimeSpan _period;
+        private volatile bool _disposed;
 
         public void Start(ITimer timer, TimeSpan dueTime, TimeSpan period)
         {
@@ -120,6 +125,7 @@ internal sealed class FakeClock(DateTimeOffset startDateTime) : FakeTimeProvider
 
         public void Dispose()
         {
+            _disposed = true;
             clock._dueTimes.TryRemove(this, out _);
             _timer.Dispose();
         }
@@ -139,6 +145,12 @@ internal sealed class FakeClock(DateTimeOffset startDateTime) : FakeTimeProvider
             else
             {
                 clock._dueTimes[this] = clock.GetUtcNow() + dueTime;
+
+                // Disposed on another thread while firing: the removal may have come before the line above.
+                if (_disposed)
+                {
+                    clock._dueTimes.TryRemove(this, out _);
+                }
             }
         }
     }
