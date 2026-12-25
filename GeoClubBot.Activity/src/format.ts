@@ -147,6 +147,16 @@ export function formatExcuseDay(iso: string): string {
   });
 }
 
+/** The day {@link formatExcuseDay} shows, as "yyyy-MM-dd" for an `<input type="date">`. */
+export function toExcuseDayInputValue(iso: string): string {
+  return new Date(iso).toISOString().slice(0, 10);
+}
+
+/** The last moment of an excuse whose last day was picked as "yyyy-MM-dd": that whole UTC day counts. */
+export function endOfExcuseDay(value: string): string {
+  return `${value}T23:59:59.999Z`;
+}
+
 /** E.g. `1 of 2 strikes`, or `3 strikes, only 2 allowed` once over the limit (as the bot says it). */
 export function formatStrikeCount(count: number, max: number): string {
   const strikes = (n: number) => `${n} ${n === 1 ? 'strike' : 'strikes'}`;
@@ -155,9 +165,8 @@ export function formatStrikeCount(count: number, max: number): string {
 
 /**
  * The local calendar date ("yyyy-MM-dd") of an ISO timestamp, for `<input type="date">`. Uses the
- * same local time zone as {@link formatDate}, so a value edited in a form matches the one displayed
- * in the list — unlike `iso.slice(0, 10)`, which reads the UTC date and is a day off for instants
- * stored at local midnight.
+ * same local time zone as {@link formatDate}. The days of an excuse are UTC days instead:
+ * {@link toExcuseDayInputValue}.
  */
 export function toDateInputValue(iso: string): string {
   const date = new Date(iso);

@@ -170,7 +170,7 @@ export async function mockAdminArea(page: Page): Promise<void> {
           nickname: 'Ada',
           from: '2026-07-01T00:00:00Z',
           // Never past: the list hides past excuses by default.
-          to: '2099-07-10T00:00:00Z',
+          to: '2099-07-10T23:59:59.999999Z',
         },
       ],
     }),

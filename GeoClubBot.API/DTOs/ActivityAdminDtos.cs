@@ -72,11 +72,13 @@ public record AddStrikeRequest(string MemberUserId, DateTimeOffset StrikeDate);
 
 public record StrikeCreatedDto(Guid StrikeId);
 
-public record AddExcuseRequest(string MemberUserId, DateTimeOffset From, DateTimeOffset To);
+/// <summary>The first and the last excused day, both whole UTC days (<c>ExcuseDays</c>).</summary>
+public record AddExcuseRequest(string MemberUserId, DateOnly From, DateOnly To);
 
 public record ExcuseCreatedDto(Guid ExcuseId);
 
-public record UpdateExcuseRequest(DateTimeOffset From, DateTimeOffset To);
+/// <inheritdoc cref="AddExcuseRequest"/>
+public record UpdateExcuseRequest(DateOnly From, DateOnly To);
 
 /// <summary>The admin types the OTP the member sent them via GeoGuessr DM — same as the Discord flow.</summary>
 public record CompleteLinkRequestRequest(string DiscordUserId, string GeoGuessrUserId, string OneTimePassword);

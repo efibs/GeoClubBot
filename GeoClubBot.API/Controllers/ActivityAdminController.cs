@@ -282,8 +282,14 @@ public partial class ActivityAdminController(
         ISender mediator,
         CancellationToken cancellationToken)
     {
+        var period = ExcuseDays.ToTimeRange(request.From, request.To);
+        if (!period.IsSuccess)
+        {
+            return this.ToProblemDetails(period.Error);
+        }
+
         var result = await mediator
-            .Send(new AddExcuseCommand(request.MemberUserId, request.From, request.To), cancellationToken)
+            .Send(new AddExcuseCommand(request.MemberUserId, period.Value.From, period.Value.To), cancellationToken)
             .ConfigureAwait(false);
         if (!result.IsSuccess)
         {
@@ -301,8 +307,14 @@ public partial class ActivityAdminController(
         ISender mediator,
         CancellationToken cancellationToken)
     {
+        var period = ExcuseDays.ToTimeRange(request.From, request.To);
+        if (!period.IsSuccess)
+        {
+            return this.ToProblemDetails(period.Error);
+        }
+
         var result = await mediator
-            .Send(new UpdateExcuseCommand(excuseId, request.From, request.To), cancellationToken)
+            .Send(new UpdateExcuseCommand(excuseId, period.Value.From, period.Value.To), cancellationToken)
             .ConfigureAwait(false);
         if (!result.IsSuccess)
         {
@@ -425,11 +437,11 @@ public partial class ActivityAdminController(
 
     [LoggerMessage(LogLevel.Information,
         "Dashboard admin {AdminDiscordUserId} added an excuse for member {MemberUserId} from {From} to {To}.")]
-    partial void LogExcuseAdded(ulong adminDiscordUserId, string memberUserId, DateTimeOffset from, DateTimeOffset to);
+    partial void LogExcuseAdded(ulong adminDiscordUserId, string memberUserId, DateOnly from, DateOnly to);
 
     [LoggerMessage(LogLevel.Information,
         "Dashboard admin {AdminDiscordUserId} updated excuse {ExcuseId} to {From} – {To}.")]
-    partial void LogExcuseUpdated(ulong adminDiscordUserId, Guid excuseId, DateTimeOffset from, DateTimeOffset to);
+    partial void LogExcuseUpdated(ulong adminDiscordUserId, Guid excuseId, DateOnly from, DateOnly to);
 
     [LoggerMessage(LogLevel.Information,
         "Dashboard admin {AdminDiscordUserId} removed excuse {ExcuseId}.")]

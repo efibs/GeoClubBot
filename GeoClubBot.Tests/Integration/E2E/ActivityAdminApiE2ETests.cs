@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -294,7 +295,7 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
     public async Task Excuse_write_lifecycle_works()
     {
         await SeedMemberAsync();
-        var from = DateTimeOffset.UtcNow.AddDays(1);
+        var from = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1);
         var to = from.AddDays(7);
 
         // Add
@@ -323,7 +324,7 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
     public async Task Adding_an_excuse_too_far_back_says_why_in_the_problem_detail()
     {
         await SeedMemberAsync();
-        var from = DateTimeOffset.UtcNow.AddYears(-6);
+        var from = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(-6);
 
         var response = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/admin/excuses",
             new AddExcuseRequest(_memberUserId, from, from.AddDays(7)));
@@ -331,6 +332,57 @@ public sealed class ActivityAdminApiE2ETests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var problem = await response.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>();
         problem!.Detail.Should().Be("Excuse start must be within the last 5 years.");
+    }
+
+    [Theory]
+    [InlineData("2098-12-31", "2098-12-31")] // A single day.
+    [InlineData("2098-12-24", "2098-12-31")]
+    [InlineData("2098-12-31", "9999-12-31")] // The last day a date can name.
+    public async Task Excuses_cover_their_whole_last_day(string from, string to)
+    {
+        // The dates go over the wire as the dashboard sends them: plain days (#687).
+        await SeedMemberAsync();
+        var firstMoment = DateTimeOffset.Parse($"{from}T00:00:00Z", CultureInfo.InvariantCulture);
+        var lastSecond = DateTimeOffset.Parse($"{to}T23:59:59Z", CultureInfo.InvariantCulture);
+
+        var added = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/admin/excuses",
+            new { memberUserId = _memberUserId, from, to });
+        added.StatusCode.Should().Be(HttpStatusCode.Created);
+        var addedId = (await added.Content.ReadFromJsonAsync<ExcuseCreatedDto>())!.ExcuseId;
+
+        var updatedId = await SeedExcuseAsync(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1));
+        var updated = await SendJsonAsync(HttpMethod.Put, $"/api/v1/activity/admin/excuses/{updatedId}", new { from, to });
+        updated.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Read back from the database, which keeps microseconds: the end must not be rounded into the next day.
+        var response = await _client.SendAsync(
+            AuthorizedGet($"/api/v1/activity/admin/excuses?userId={_memberUserId}", AdminToken));
+        var excuses = await response.Content.ReadFromJsonAsync<List<AdminExcuseDto>>();
+        excuses!.Select(e => e.ExcuseId).Should().BeEquivalentTo([addedId, updatedId]);
+        excuses.Should().OnlyContain(e =>
+            e.From == firstMoment && e.To > lastSecond && e.To.UtcDateTime.Date == lastSecond.UtcDateTime.Date);
+    }
+
+    [Fact]
+    public async Task Excuses_whose_first_day_lies_after_their_last_are_refused()
+    {
+        await SeedMemberAsync();
+        var excuseId = await SeedExcuseAsync(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1));
+
+        var responses = new[]
+        {
+            await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/admin/excuses",
+                new { memberUserId = _memberUserId, from = "2098-12-31", to = "2098-12-30" }),
+            await SendJsonAsync(HttpMethod.Put, $"/api/v1/activity/admin/excuses/{excuseId}",
+                new { from = "2098-12-31", to = "2098-12-30" })
+        };
+
+        foreach (var response in responses)
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            var problem = await response.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>();
+            problem!.Detail.Should().Be("The excuse's first day lies after its last day.");
+        }
     }
 
     [Fact]
