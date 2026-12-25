@@ -140,6 +140,36 @@ public class EfAiQuizItemRepository(GeoClubBotDbContext dbContext) : IAiQuizItem
             .ConfigureAwait(false);
     }
 
+    public async Task WithholdAsync(
+        IReadOnlyCollection<Guid> chunkIds,
+        IReadOnlyCollection<AiQuizQuestionKind> kinds,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        if (chunkIds.Count == 0 || kinds.Count == 0)
+        {
+            return;
+        }
+
+        var ids = chunkIds.ToList();
+        var withheld = kinds.ToList();
+        await dbContext.AiQuizItemQuestions
+            .Where(question => ids.Contains(question.ChunkId) && withheld.Contains(question.Kind))
+            .ExecuteDeleteAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        // In SQL: EF does not translate adding to an array column in an update.
+        var chunks = ids.ToArray();
+        await dbContext.Database
+            .ExecuteSqlAsync(
+                $"""
+                 UPDATE "AiQuizItems" SET "Withheld" = array_append("Withheld", {reason}::text)
+                 WHERE "ChunkId" = ANY({chunks}) AND NOT ({reason}::text = ANY("Withheld"))
+                 """,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     public async Task<QuizReviewEntry?> ReadReviewAsync(QuizReviewQueue queue, int version, int skip, CancellationToken cancellationToken = default)
     {
         var questions = queue switch

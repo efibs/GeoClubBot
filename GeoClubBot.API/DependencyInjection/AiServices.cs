@@ -242,6 +242,8 @@ public static class AiServices
         // The quiz's vision rating, shared by the nightly run and a quiz that rates on the spot (#491);
         // scoped, like the budget and quiz repositories it writes through.
         services.AddScoped<QuizPictureRater>();
+        // Maps set over a photo's edge, found by the margin they leave, without a model (#625).
+        services.AddSingleton<IInsetMapDetector, SkiaInsetMapDetector>();
         services.AddScoped<QuizPictureDraw>();
         // Whether a quiz series may be running (#576), so its five-second job reads the database only then.
         services.AddSingleton<QuizSeriesActivity>();

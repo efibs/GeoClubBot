@@ -29,6 +29,7 @@ public sealed class QuizPracticeTests
     private readonly IKnowledgeIndex _index = Substitute.For<IKnowledgeIndex>();
     private readonly IRequestHandler<StartQuizRoundCommand, Result<AiQuizRound>> _draw =
         Substitute.For<IRequestHandler<StartQuizRoundCommand, Result<AiQuizRound>>>();
+    private readonly IInsetMapDetector _insetMaps = Substitute.For<IInsetMapDetector>();
     private readonly FakeTimeProvider _time = new(Now);
 
     public QuizPracticeTests()
@@ -182,6 +183,7 @@ public sealed class QuizPracticeTests
                 _items,
                 _reports,
                 _index,
+                _insetMaps,
                 new KnowledgeCountryDirectory(_index, Options.Create(new AiRetrievalConfiguration()), _time, NullLogger<KnowledgeCountryDirectory>.Instance),
                 Options.Create(new AiQuizConfiguration()),
                 Options.Create(new AiConfiguration { Active = true }),

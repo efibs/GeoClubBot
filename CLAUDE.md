@@ -404,7 +404,10 @@ other pictures of the same words come along, `ClueCompanions`, #606), as an `AiA
   `AiQuizRatingJob` (own budget share) or on the spot when nothing rated fits. The model also flags maps
   (never asked), copies the picture's writing and names the guide's lesson (country/region/neither, #538) and writes a "how to tell" line per question, shown above the guide's words (#583), and a line per wrong answer on what would have pointed to it, shown in a wrong verdict and the reveal (#584), and tags its topic from a fixed list (`AiQuizTopic`, `/ai quiz topic:`, #581);
   the bot checks the writing itself (`QuizPictureText`, pure: any country, the domain, the country's own
-  towns and regions via `KnownPlaceDirectory`, million-cities) and asks only what the lesson is about. No
+  towns and regions via `KnownPlaceDirectory`, million-cities) and asks only what the lesson is about.
+  A small map set over the photo's edge (most PlonkIt regional pictures, #625) is found by its transparent margin without
+  a model (`IInsetMapDetector` → `SkiaInsetMapDetector`; one inside the photo by the model's *Inset map* line): only the
+  clue question is asked, such pictures are rated last, and rated ones lose the other questions when drawn (`WithholdAsync`). No
   country chosen draws "which country" and "where in X" together; a country chosen asks "where in X"
   (regional clue) else "what here is typical of X". Difficulty follows the share of right guesses once
   `AI:Quiz:Learning:MinGuesses` were made (`AiQuizDifficultyLearning`, counted from the stored guesses).

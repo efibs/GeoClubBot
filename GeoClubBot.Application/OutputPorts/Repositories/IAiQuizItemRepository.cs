@@ -44,6 +44,16 @@ public interface IAiQuizItemRepository
     /// <summary>Stores a rating in place of any earlier one of the same picture.</summary>
     Task ReplaceAsync(AiQuizItem item, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Takes the questions of these kinds from the pictures at once and for good, noting why; the rating and
+    /// its other questions stay, so no picture is rated again for it.
+    /// </summary>
+    Task WithholdAsync(
+        IReadOnlyCollection<Guid> chunkIds,
+        IReadOnlyCollection<AiQuizQuestionKind> kinds,
+        string reason,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Forgets the ratings of pictures no longer in the index, or changed since.</summary>
     Task RemoveAsync(IReadOnlyCollection<Guid> chunkIds, CancellationToken cancellationToken = default);
 

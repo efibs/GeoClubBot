@@ -72,6 +72,9 @@ public sealed partial class StartQuizRoundHandler(
     /// <summary>Rated pictures read per kind asked; a few may be gone from the index or changed since.</summary>
     private const int CandidatesPerDraw = 8;
 
+    /// <summary>Draws per kind while those before held only photos with a map set over their edge (#625), which leave the pool.</summary>
+    private const int MaxDrawsPerKind = 5;
+
     /// <summary>The longest explanation stored; the reveal cuts it shorter.</summary>
     private const int MaxExplanationLength = 1_000;
 
@@ -148,46 +151,94 @@ public sealed partial class StartQuizRoundHandler(
     {
         foreach (var kinds in wanted.KindGroups)
         {
-            var drawn = await items.DrawAsync(
-                    new QuizItemDraw(kinds, wanted.Difficulties, rater.Version, spellings?.ToList(), excluded, wanted.Topic,
-                        wanted.ExcludedChunkIds.Count > 0 ? [.. wanted.ExcludedChunkIds] : null),
-                    CandidatesPerDraw,
-                    cancellationToken)
-                .ConfigureAwait(false);
-            if (drawn.Count == 0)
+            for (var draws = 0; draws < MaxDrawsPerKind; draws++)
             {
-                continue;
-            }
-
-            var hits = await knowledgeIndex.ReadChunksAsync([.. drawn.Select(item => item.ChunkId)], cancellationToken).ConfigureAwait(false);
-            var byId = hits.ToDictionary(hit => hit.Id);
-
-            // A picture gone from the index, or re-indexed with other words, is forgotten: the nightly run rates it anew.
-            var stale = drawn
-                .Where(item => !byId.TryGetValue(item.ChunkId, out var hit) || QuizPictureRater.ContentHashOf(hit) != item.ContentHash)
-                .Select(item => item.ChunkId)
-                .ToList();
-            if (stale.Count > 0)
-            {
-                await items.RemoveAsync(stale, cancellationToken).ConfigureAwait(false);
-            }
-
-            var fresh = drawn.Where(item => !stale.Contains(item.ChunkId)).Select(item => byId[item.ChunkId]).ToList();
-            fresh = await KeepLesserKnownAsync(fresh, lesserKnownOnly, cancellationToken).ConfigureAwait(false);
-
-            // The draw leaves out pictures whose every question is retired; one of a picture's questions may still be (#582).
-            var retired = await reports.ReadRetiredAsync([.. drawn.Select(item => item.ChunkId)], cancellationToken).ConfigureAwait(false);
-            foreach (var item in drawn)
-            {
-                var hit = fresh.FirstOrDefault(candidate => candidate.Id == item.ChunkId);
-                if (hit is not null && wanted.QuestionOf(item, kinds, retired) is { } question)
+                var (picked, foundInsetMaps) = await DrawRatedAsync(wanted, kinds, spellings, excluded, lesserKnownOnly, cancellationToken).ConfigureAwait(false);
+                if (picked is not null)
                 {
-                    return (hit, question);
+                    return picked;
+                }
+
+                if (!foundInsetMaps)
+                {
+                    break;
                 }
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// One draw of rated pictures for one group of kinds. A photo with a map set over its edge loses its
+    /// country and regional questions for good (#625): it was rated before the bot looked for such maps.
+    /// </summary>
+    private async Task<((KnowledgeHit Hit, AiQuizItemQuestion Question)? Picked, bool FoundInsetMaps)> DrawRatedAsync(
+        QuizWanted wanted,
+        IReadOnlyList<AiQuizQuestionKind> kinds,
+        IReadOnlyList<string>? spellings,
+        string? excluded,
+        bool lesserKnownOnly,
+        CancellationToken cancellationToken)
+    {
+        var drawn = await items.DrawAsync(
+                new QuizItemDraw(kinds, wanted.Difficulties, rater.Version, spellings?.ToList(), excluded, wanted.Topic,
+                    wanted.ExcludedChunkIds.Count > 0 ? [.. wanted.ExcludedChunkIds] : null),
+                CandidatesPerDraw,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (drawn.Count == 0)
+        {
+            return (null, false);
+        }
+
+        var hits = await knowledgeIndex.ReadChunksAsync([.. drawn.Select(item => item.ChunkId)], cancellationToken).ConfigureAwait(false);
+        var byId = hits.ToDictionary(hit => hit.Id);
+
+        // A picture gone from the index, or re-indexed with other words, is forgotten: the nightly run rates it anew.
+        var stale = drawn
+            .Where(item => !byId.TryGetValue(item.ChunkId, out var hit) || QuizPictureRater.ContentHashOf(hit) != item.ContentHash)
+            .Select(item => item.ChunkId)
+            .ToList();
+        if (stale.Count > 0)
+        {
+            await items.RemoveAsync(stale, cancellationToken).ConfigureAwait(false);
+        }
+
+        var fresh = drawn.Where(item => !stale.Contains(item.ChunkId)).Select(item => byId[item.ChunkId]).ToList();
+        fresh = await KeepLesserKnownAsync(fresh, lesserKnownOnly, cancellationToken).ConfigureAwait(false);
+
+        // The draw leaves out pictures whose every question is retired; one of a picture's questions may still be (#582).
+        var retired = await reports.ReadRetiredAsync([.. drawn.Select(item => item.ChunkId)], cancellationToken).ConfigureAwait(false);
+        (KnowledgeHit, AiQuizItemQuestion)? picked = null;
+        var withInsetMap = new List<Guid>();
+        foreach (var item in drawn)
+        {
+            var hit = fresh.FirstOrDefault(candidate => candidate.Id == item.ChunkId);
+            if (hit is null || wanted.QuestionOf(item, kinds, retired) is not { } question)
+            {
+                continue;
+            }
+
+            if (QuizRatingPrompt.ToldByAnInsetMap.Contains(question.Kind)
+                && await rater.HasInsetMapAsync(hit, cancellationToken).ConfigureAwait(false))
+            {
+                withInsetMap.Add(item.ChunkId);
+                continue;
+            }
+
+            picked = (hit, question);
+            break;
+        }
+
+        if (withInsetMap.Count > 0)
+        {
+            LogInsetMaps(logger, withInsetMap.Count);
+            await items.WithholdAsync(withInsetMap, QuizRatingPrompt.ToldByAnInsetMap, QuizRatingPrompt.InsetMapReason, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return (picked, withInsetMap.Count > 0);
     }
 
     /// <summary>
@@ -212,6 +263,19 @@ public sealed partial class StartQuizRoundHandler(
         candidates = await KeepLesserKnownAsync(
                 [.. candidates.Where(candidate => !wanted.ExcludedChunkIds.Contains(candidate.Id))], lesserKnownOnly, cancellationToken)
             .ConfigureAwait(false);
+
+        // A photo with a map set over its edge makes a clue question at most (#625): no request for one when none is wanted.
+        if (!wanted.KindGroups.Any(kinds => kinds.Contains(AiQuizQuestionKind.Clue)))
+        {
+            foreach (var candidate in candidates.ToList())
+            {
+                if (await rater.HasInsetMapAsync(candidate, cancellationToken).ConfigureAwait(false))
+                {
+                    candidates.Remove(candidate);
+                }
+            }
+        }
+
         if (candidates.Count == 0)
         {
             return null;
@@ -382,6 +446,9 @@ public sealed partial class StartQuizRoundHandler(
 
     [LoggerMessage(LogLevel.Information, "Quiz: asking {SourceUrl} as a {Kind} question ({Difficulty}) for {Country}.")]
     static partial void LogStarted(ILogger logger, string sourceUrl, AiQuizQuestionKind kind, AiQuizDifficulty difficulty, string country);
+
+    [LoggerMessage(LogLevel.Information, "Quiz: {Count} rated picture(s) have a map set over the photo's edge; their country and regional questions are dropped.")]
+    static partial void LogInsetMaps(ILogger logger, int count);
 
     [LoggerMessage(LogLevel.Information, "Quiz: nothing ready for {Country}, {Difficulty}, {Topic} (lesser-known only: {LesserKnown}).")]
     static partial void LogNotReady(ILogger logger, string country, string difficulty, string topic, bool lesserKnown);

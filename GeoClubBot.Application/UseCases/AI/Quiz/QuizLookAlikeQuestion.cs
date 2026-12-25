@@ -75,11 +75,22 @@ public sealed partial class QuizLookAlikeQuestion(
         var hits = await knowledgeIndex.ReadChunksAsync([.. drawn.Select(item => item.ChunkId)], cancellationToken).ConfigureAwait(false);
         var targets = hits
             .Where(hit => hit.ImageUrl is not null && QuizPictureRater.CountryCodeOf(hit) is not null)
-            .Where(hit => !retired.Contains((hit.Id, AiQuizQuestionKind.WhichOne)))
-            .Take(MaxTargets);
+            .Where(hit => !retired.Contains((hit.Id, AiQuizQuestionKind.WhichOne)));
 
+        var tried = 0;
         foreach (var target in targets)
         {
+            // A map set over the photo's edge shows the country (#625).
+            if (await rater.HasInsetMapAsync(target, cancellationToken).ConfigureAwait(false))
+            {
+                continue;
+            }
+
+            if (tried++ == MaxTargets)
+            {
+                break;
+            }
+
             var pictures = await FindLookAlikesAsync(target, cancellationToken).ConfigureAwait(false);
             if (pictures is null)
             {
@@ -189,7 +200,8 @@ public sealed partial class QuizLookAlikeQuestion(
                 continue;
             }
 
-            if (await ReadBytesAsync(candidate, cancellationToken).ConfigureAwait(false) is { } bytes)
+            if (!await rater.HasInsetMapAsync(candidate, cancellationToken).ConfigureAwait(false)
+                && await ReadBytesAsync(candidate, cancellationToken).ConfigureAwait(false) is { } bytes)
             {
                 pictures.Add(new LookAlike(candidate, other, bytes));
             }
