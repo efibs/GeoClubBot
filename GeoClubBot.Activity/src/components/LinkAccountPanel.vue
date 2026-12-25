@@ -6,39 +6,30 @@ import ActionButton from './ActionButton.vue';
 import ErrorBanner from './ErrorBanner.vue';
 import { useSession } from '../queries/session';
 import { useCancelLinkMutation, useStartLinkMutation } from '../queries/linking';
+import { confirm } from '../composables/useConfirm';
 import { copyText } from '../clipboard';
-import { parseGeoGuessrUserId } from '../parse';
+import { openExternalLink } from '../discord';
 import { toErrorMessage } from '../api';
 
-const { openLinkRequest } = useSession();
+const { openLinkRequest, linkingAdmins } = useSession();
 const start = useStartLinkMutation();
 const cancel = useCancelLinkMutation();
 const starting = start.isPending;
 const cancelling = cancel.isPending;
 
 const profileLink = ref('');
-const validationError = ref<string | null>(null);
 const copied = ref(false);
 const copyFailed = ref(false);
 
 const errorMessage = computed(() => {
-  if (validationError.value) {
-    return validationError.value;
-  }
   const err = start.error.value ?? cancel.error.value;
   return err ? toErrorMessage(err, 'Something went wrong. Try again.') : null;
 });
 
 async function onStart(): Promise<void> {
-  const userId = parseGeoGuessrUserId(profileLink.value);
-  if (!userId) {
-    validationError.value =
-      'That doesn’t look like a GeoGuessr profile link. It should end in /user/<24 characters>.';
-    return;
-  }
-  validationError.value = null;
+  cancel.reset();
   try {
-    await start.mutateAsync(userId);
+    await start.mutateAsync(profileLink.value.trim());
     profileLink.value = '';
   } catch {
     // Surfaced via errorMessage.
@@ -46,12 +37,28 @@ async function onStart(): Promise<void> {
 }
 
 async function onCancel(): Promise<void> {
-  validationError.value = null;
+  if (
+    !(await confirm({
+      // "End", because the dialog's other button is called Cancel.
+      message:
+        `End your request to link the GeoGuessr account ${openLinkRequest.value?.geoGuessrUserId}? ` +
+        "This can't be undone: its password stops working, and you would have to start again.",
+      danger: true,
+    }))
+  ) {
+    return;
+  }
+  start.reset();
   try {
     await cancel.mutateAsync();
   } catch {
     // Surfaced via errorMessage.
   }
+}
+
+function openAdminProfile(url: string): void {
+  // Nothing to tell when it fails: Discord's client asks the member itself whether to open the page.
+  openExternalLink(url).catch(() => {});
 }
 
 async function copyOtp(): Promise<void> {
@@ -75,10 +82,34 @@ async function copyOtp(): Promise<void> {
   <PanelSection title="🔗 Link your GeoGuessr account" data-testid="link-account-panel">
     <template v-if="openLinkRequest">
       <p data-testid="link-otp-intro">
-        Your linking request for GeoGuessr account
-        <strong>{{ openLinkRequest.geoGuessrUserId }}</strong> is waiting for an admin. Send this
-        one-time password to a club admin as a <strong>direct message inside GeoGuessr</strong> —
-        never in Discord — and they'll complete the link:
+        Almost done! Two steps are left to link the GeoGuessr account
+        <strong>{{ openLinkRequest.geoGuessrUserId }}</strong
+        >:
+      </p>
+      <ol class="link-steps">
+        <li>Copy your one-time password below.</li>
+        <li data-testid="link-whom">
+          <strong>In GeoGuessr</strong>, send it as a direct message to
+          <template v-if="linkingAdmins.length > 0">
+            <template v-for="(admin, index) in linkingAdmins" :key="admin.profileUrl">
+              <template v-if="index > 0">{{
+                index === linkingAdmins.length - 1 ? ' or ' : ', '
+              }}</template>
+              <a
+                :href="admin.profileUrl"
+                target="_blank"
+                rel="noopener"
+                data-testid="link-admin"
+                @click.prevent="openAdminProfile(admin.profileUrl)"
+                >{{ admin.name }}</a
+              > </template
+            >.
+          </template>
+          <template v-else>a club admin.</template>
+        </li>
+      </ol>
+      <p class="stat-caption">
+        An admin then completes the link. Never post the password on Discord.
       </p>
       <p class="otp-display" data-testid="link-otp">
         <code>{{ openLinkRequest.oneTimePassword }}</code>
@@ -105,7 +136,7 @@ async function copyOtp(): Promise<void> {
     <template v-else>
       <p class="stat-caption">
         Open your GeoGuessr profile, hit the share button and paste the link here (it looks like
-        https://www.geoguessr.com/user/62c353a29d0d57e7b9a3383f).
+        https://www.geoguessr.com/user/62c353a29d0d57e7b9a3383f). Your user id alone works, too.
       </p>
       <form class="form-stack" @submit.prevent="onStart">
         <FormField
@@ -135,6 +166,15 @@ async function copyOtp(): Promise<void> {
 </template>
 
 <style scoped>
+.link-steps {
+  margin: 0;
+  padding-left: 1.4em;
+}
+
+.link-steps a {
+  color: var(--accent);
+}
+
 .otp-display {
   display: flex;
   align-items: center;

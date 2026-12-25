@@ -73,7 +73,8 @@ public static partial class StreetViewLink
             foreach (Capture capture in at.Groups["part"].Captures)
             {
                 var part = capture.Value;
-                if (part.Length < 2 || Number(part[..^1]) is not { } value)
+                var value = part.Length < 2 ? null : Number(part[..^1]);
+                if (value is null)
                 {
                     continue;
                 }
@@ -81,10 +82,10 @@ public static partial class StreetViewLink
                 switch (part[^1])
                 {
                     case 'h':
-                        heading = Normalise(value);
+                        heading = Normalise(value.Value);
                         break;
                     case 't':
-                        pitch = Math.Clamp(value - 90, -90, 90);
+                        pitch = Math.Clamp(value.Value - 90, -90, 90);
                         break;
                     case 'y':
                         fov = value;

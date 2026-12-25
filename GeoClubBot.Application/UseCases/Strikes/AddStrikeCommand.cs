@@ -11,7 +11,9 @@ public sealed record AddStrikeCommand(string MemberUserId, DateTimeOffset Strike
 
 public sealed class AddStrikeHandler(
     ISender mediator,
-    IStrikesRepository strikes) : IRequestHandler<AddStrikeCommand, Result<Guid>>
+    IStrikesRepository strikes,
+    IUnitOfWork unitOfWork,
+    NewStrikeNotifier notifier) : IRequestHandler<AddStrikeCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(AddStrikeCommand request, CancellationToken cancellationToken)
     {
@@ -26,6 +28,10 @@ public sealed class AddStrikeHandler(
 
         var strike = ClubMemberStrike.Create(memberResult.Value.UserId, request.StrikeDate);
         strikes.CreateStrike(strike);
+
+        // Save before messaging the member, who must never hear of a strike that was not stored.
+        await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await notifier.NotifyAddedByAdminAsync(strike, cancellationToken).ConfigureAwait(false);
 
         return strike.StrikeId;
     }

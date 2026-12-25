@@ -19,7 +19,13 @@ public sealed class DailyMissionReminderUseCaseIntegrationTests(PostgresFixture 
 {
     private static ulong NewDiscordId() => (ulong)Random.Shared.NextInt64(1_000_000_000_000_000L, long.MaxValue);
 
-    private MediatorTestHost CreateHost() => new(fixture.ConnectionString);
+    private MediatorTestHost CreateHost() => new(fixture.ConnectionString, configurationValues: Configured());
+
+    private static Dictionary<string, string?> Configured() => new()
+    {
+        ["DailyMissionReminder:Schedule"] = "0 * * ? * * *",
+        ["DailyMissionReminder:DefaultMessage"] = "Don't forget to complete {{outstanding_text}}"
+    };
 
     /// <summary>
     /// A host that can run the send-due sweep. The sweep reads every due reminder in the shared
@@ -30,11 +36,7 @@ public sealed class DailyMissionReminderUseCaseIntegrationTests(PostgresFixture 
     {
         var host = new MediatorTestHost(
             fixture.ConnectionString,
-            configurationValues: new Dictionary<string, string?>
-            {
-                ["DailyMissionReminder:Schedule"] = "0 * * ? * * *",
-                ["DailyMissionReminder:DefaultMessage"] = "Don't forget to complete {{outstanding_text}}"
-            });
+            configurationValues: Configured());
         host.Mock<IDiscordDirectMessageAccess>()
             .SendDirectMessageAsync(Arg.Any<ulong>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
@@ -48,12 +50,25 @@ public sealed class DailyMissionReminderUseCaseIntegrationTests(PostgresFixture 
         var time = new TimeOnly(8, 30);
 
         using var host = CreateHost();
-        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, time, null, "wake up"));
+        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, time, "UTC", "wake up"));
 
         var reminders = await host.SendAsync(new ListDailyMissionRemindersQuery(discordId));
         reminders.Should().ContainSingle();
-        reminders[0].ReminderTimeUtc.Should().Be(time);
+        reminders[0].LocalTime.Should().Be(time);
         reminders[0].CustomMessage.Should().Be("wake up");
+    }
+
+    [Fact]
+    public async Task AddReminder_KeepsTheLocalTimeAndItsTimeZone()
+    {
+        var discordId = NewDiscordId();
+
+        using var host = CreateHost();
+        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(9, 0), "Europe/Berlin", null));
+
+        var reminder = (await host.SendAsync(new ListDailyMissionRemindersQuery(discordId))).Should().ContainSingle().Which;
+        reminder.LocalTime.Should().Be(new TimeOnly(9, 0));
+        reminder.TimeZoneId.Should().Be("Europe/Berlin");
     }
 
     [Fact]
@@ -62,12 +77,12 @@ public sealed class DailyMissionReminderUseCaseIntegrationTests(PostgresFixture 
         var discordId = NewDiscordId();
 
         using var host = CreateHost();
-        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(8, 0), null, "first"));
-        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(9, 15), null, "second"));
+        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(8, 0), "UTC", "first"));
+        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(9, 15), "UTC", "second"));
 
         var reminders = await host.SendAsync(new ListDailyMissionRemindersQuery(discordId));
         reminders.Should().HaveCount(2);
-        reminders.Select(r => r.ReminderTimeUtc).Should().Equal(new TimeOnly(8, 0), new TimeOnly(9, 15));
+        reminders.Select(r => r.LocalTime).Should().Equal(new TimeOnly(8, 0), new TimeOnly(9, 15));
     }
 
     [Fact]
@@ -76,8 +91,8 @@ public sealed class DailyMissionReminderUseCaseIntegrationTests(PostgresFixture 
         var discordId = NewDiscordId();
 
         using var host = CreateHost();
-        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(8, 0), null, "first"));
-        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(8, 0), null, "second"));
+        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(8, 0), "UTC", "first"));
+        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(8, 0), "UTC", "second"));
 
         var reminders = await host.SendAsync(new ListDailyMissionRemindersQuery(discordId));
         reminders.Should().ContainSingle();
@@ -92,15 +107,15 @@ public sealed class DailyMissionReminderUseCaseIntegrationTests(PostgresFixture 
         // The default configured limit is 5.
         using var host = new MediatorTestHost(
             fixture.ConnectionString,
-            configurationValues: new Dictionary<string, string?>
+            configurationValues: new Dictionary<string, string?>(Configured())
             {
                 ["DailyMissionReminder:MaxRemindersPerUser"] = "2"
             });
 
-        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(8, 0), null, null));
-        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(9, 0), null, null));
+        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(8, 0), "UTC", null));
+        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(9, 0), "UTC", null));
 
-        var result = await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(10, 0), null, null));
+        var result = await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(10, 0), "UTC", null));
 
         result.IsFailure.Should().BeTrue();
         result.Error.Type.Should().Be(ErrorType.Conflict);
@@ -111,9 +126,42 @@ public sealed class DailyMissionReminderUseCaseIntegrationTests(PostgresFixture 
     {
         using var host = CreateHost();
 
-        var act = () => host.SendAsync(new AddDailyMissionReminderCommand(0, new TimeOnly(8, 0), null, null));
+        var act = () => host.SendAsync(new AddDailyMissionReminderCommand(0, new TimeOnly(8, 0), "UTC", null));
 
         await act.Should().ThrowAsync<ValidationException>();
+    }
+
+    [Fact]
+    public async Task AddReminder_ReusesTheTimeZoneOfTheLastReminder_ButAsksOnTheFirst()
+    {
+        var discordId = NewDiscordId();
+
+        using var host = CreateHost();
+        var first = await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(8, 0), null, null));
+        first.Error.Type.Should().Be(ErrorType.Validation);
+
+        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(8, 0), "Asia/Tokyo", null));
+        await Task.Delay(20); // ids are ordered by the millisecond
+        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(7, 0), "Europe/Berlin", null));
+        var added = await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(9, 0), null, null));
+
+        added.Value.TimeZoneId.Should().Be("Europe/Berlin");
+    }
+
+    [Fact]
+    public async Task EditReminder_SavesTheChange()
+    {
+        var discordId = NewDiscordId();
+
+        using var host = CreateHost();
+        var added = await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(8, 0), "UTC", "mine"));
+        var result = await host.SendAsync(new EditDailyMissionReminderCommand(
+            discordId, added.Value.ReminderId, new TimeOnly(21, 0), "Europe/Berlin", UseDefaultMessage: true));
+
+        result.IsSuccess.Should().BeTrue();
+        var reminder = (await host.SendAsync(new ListDailyMissionRemindersQuery(discordId))).Should().ContainSingle().Which;
+        (reminder.LocalTime, reminder.TimeZoneId, reminder.CustomMessage)
+            .Should().Be((new TimeOnly(21, 0), "Europe/Berlin", (string?)null));
     }
 
     [Fact]
@@ -122,17 +170,17 @@ public sealed class DailyMissionReminderUseCaseIntegrationTests(PostgresFixture 
         var discordId = NewDiscordId();
 
         using var host = CreateHost();
-        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(8, 0), null, null));
-        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(20, 0), null, null));
+        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(8, 0), "UTC", null));
+        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(20, 0), "UTC", null));
 
         var reminders = await host.SendAsync(new ListDailyMissionRemindersQuery(discordId));
-        var toRemove = reminders.First(r => r.ReminderTimeUtc == new TimeOnly(8, 0));
+        var toRemove = reminders.First(r => r.LocalTime == new TimeOnly(8, 0));
 
         var result = await host.SendAsync(new RemoveDailyMissionReminderCommand(discordId, toRemove.Id));
 
         result.IsSuccess.Should().BeTrue();
         var remaining = await host.SendAsync(new ListDailyMissionRemindersQuery(discordId));
-        remaining.Should().ContainSingle().Which.ReminderTimeUtc.Should().Be(new TimeOnly(20, 0));
+        remaining.Should().ContainSingle().Which.LocalTime.Should().Be(new TimeOnly(20, 0));
     }
 
     [Fact]
@@ -153,7 +201,7 @@ public sealed class DailyMissionReminderUseCaseIntegrationTests(PostgresFixture 
         var stranger = NewDiscordId();
 
         using var host = CreateHost();
-        await host.SendAsync(new AddDailyMissionReminderCommand(owner, new TimeOnly(8, 0), null, null));
+        await host.SendAsync(new AddDailyMissionReminderCommand(owner, new TimeOnly(8, 0), "UTC", null));
         var ownerReminders = await host.SendAsync(new ListDailyMissionRemindersQuery(owner));
         var ownerReminderId = ownerReminders.Single().Id;
 
@@ -171,8 +219,8 @@ public sealed class DailyMissionReminderUseCaseIntegrationTests(PostgresFixture 
         var discordId = NewDiscordId();
 
         using var host = CreateHost();
-        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(8, 0), null, null));
-        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(20, 0), null, null));
+        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(8, 0), "UTC", null));
+        await host.SendAsync(new AddDailyMissionReminderCommand(discordId, new TimeOnly(20, 0), "UTC", null));
 
         var result = await host.SendAsync(new ClearDailyMissionRemindersCommand(discordId));
 

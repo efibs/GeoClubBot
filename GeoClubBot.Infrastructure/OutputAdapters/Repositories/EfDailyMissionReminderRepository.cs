@@ -17,7 +17,7 @@ public class EfDailyMissionReminderRepository(GeoClubBotDbContext dbContext) : I
         return await dbContext.DailyMissionReminders
             .AsNoTracking()
             .Where(r => r.DiscordUserId == discordUserId)
-            .OrderBy(r => r.ReminderTimeUtc)
+            .OrderBy(r => r.LocalTime)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
     }
@@ -26,7 +26,7 @@ public class EfDailyMissionReminderRepository(GeoClubBotDbContext dbContext) : I
     {
         return await dbContext.DailyMissionReminders
             .Where(r => r.DiscordUserId == discordUserId)
-            .OrderBy(r => r.ReminderTimeUtc)
+            .OrderBy(r => r.LocalTime)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
     }
@@ -38,20 +38,9 @@ public class EfDailyMissionReminderRepository(GeoClubBotDbContext dbContext) : I
             .ConfigureAwait(false);
     }
 
-    public async Task<List<DailyMissionReminder>> ReadDueRemindersForUpdateAsync(TimeOnly currentTimeUtc, DateOnly todayUtc, CancellationToken cancellationToken = default)
+    public async Task<List<DailyMissionReminder>> ReadAllRemindersForUpdateAsync(CancellationToken cancellationToken = default)
     {
         return await dbContext.DailyMissionReminders
-            .Where(r => r.ReminderTimeUtc == currentTimeUtc
-                        && (r.LastSentDateUtc == null || r.LastSentDateUtc < todayUtc))
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-    }
-
-    public async Task<List<DailyMissionReminder>> ReadMissedRemindersForUpdateAsync(TimeOnly currentTimeUtc, DateOnly todayUtc, CancellationToken cancellationToken = default)
-    {
-        return await dbContext.DailyMissionReminders
-            .Where(r => r.ReminderTimeUtc <= currentTimeUtc
-                        && (r.LastSentDateUtc == null || r.LastSentDateUtc < todayUtc))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
     }

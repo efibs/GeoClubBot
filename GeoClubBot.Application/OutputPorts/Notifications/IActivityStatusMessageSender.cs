@@ -4,8 +4,9 @@ namespace UseCases.OutputPorts.Notifications;
 
 public interface IActivityStatusMessageSender
 {
-    /// <param name="requirements">The club's requirements for the header, e.g. "streak 6 · missions 2".</param>
-    Task SendActivityStatusUpdateMessageAsync(List<ClubMemberActivityStatus> statuses, string clubName, string requirements, CancellationToken cancellationToken = default);
+    /// <param name="requirements">The club's requirements for the header, e.g. "streak 6 · club missions 2".</param>
+    /// <param name="maxNumStrikes">How many strikes a member of the club may have before they are out.</param>
+    Task SendActivityStatusUpdateMessageAsync(List<ClubMemberActivityStatus> statuses, string clubName, string requirements, int maxNumStrikes, CancellationToken cancellationToken = default);
 
     Task SendAverageXpMessageAsync(
         List<ClubMemberAverageXp> topMembers,

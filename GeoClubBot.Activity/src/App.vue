@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue';
 import TabNav from './components/TabNav.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
+import SuccessNotice from './components/SuccessNotice.vue';
 import LoadingScreen from './components/LoadingScreen.vue';
 import ErrorScreen from './components/ErrorScreen.vue';
 import { fetchMe, toErrorMessage } from './api';
@@ -43,5 +44,6 @@ onMounted(async () => {
     </template>
 
     <ConfirmDialog />
+    <SuccessNotice />
   </div>
 </template>

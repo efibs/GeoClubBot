@@ -22,9 +22,9 @@ Use `T?` only when `null` (or an empty list) represents a **legitimately optiona
   `ClubMissionBoardWeek?`; every caller simply does without the board
 - "This club's average XP rollup is empty" — `List<T>` with zero items already
   communicates that without needing a wrapper
-- Static-shape queries that just project storage (`ClubStatistics?` where `null`
-  means "main club row absent"). Borderline; lean toward `Result<T>` if a caller
-  would ever need to distinguish "doesn't exist" from "exists but empty"
+
+Return `Result<T>` as soon as a caller needs to distinguish "doesn't exist" from "exists but
+empty", as `ClubStatisticsQuery` does.
 
 If you find yourself writing `if (result is null) return GenericError;` at the call
 site, you've probably picked the wrong shape — that's the case `Result<T>` is for.
@@ -47,9 +47,12 @@ Examples in use:
 | `account_linking.in_progress` | `StartAccountLinkingCommand` | `Conflict` |
 | `account_linking.not_linked` | `UnlinkAccountsCommand`, `AccountLinkingQueries` | `NotFound` |
 | `excuse.not_found` | `RemoveExcuseCommand`, `UpdateExcuseCommand` | `NotFound` |
+| `excuse.days_reversed` | `ExcuseDays` | `Validation` |
 | `strike.not_found` | `RevokeStrikeCommand`, `UnrevokeStrikeCommand` | `NotFound` |
 | `club_member.not_found` | `CheckGeoGuessrPlayerActivityHandler`, `ReadOrSyncClubMember` | `NotFound` |
-| `daily_mission_reminder.not_found` | `RemoveDailyMissionReminderCommand`, `ClearDailyMissionRemindersCommand` | `NotFound` |
+| `daily_mission_reminder.not_found` | `EditDailyMissionReminderCommand`, `RemoveDailyMissionReminderCommand`, `ClearDailyMissionRemindersCommand` | `NotFound` |
+| `daily_mission_reminder.time_zone_needed` | `AddDailyMissionReminderCommand` | `Validation` |
+| `daily_mission_reminder.time_taken` | `EditDailyMissionReminderCommand` | `Conflict` |
 | `mission_board.unavailable` | `GetClubMissionBoardQuery` | `NotFound` |
 | `member_private_channel.not_found` | `DeleteMemberPrivateChannelCommand`, `ArchiveMemberPrivateChannelCommand`, `RestoreMemberPrivateChannelCommand` | `NotFound` |
 | `member_private_channel.delete_failed` | `DeleteMemberPrivateChannelCommand` | `Unexpected` |
@@ -75,11 +78,14 @@ Rules:
 
 ## Surfacing failures to the user
 
-Two helpers in the Discord layer already exist for this — use them instead of writing
+Three helpers in the Discord layer already exist for this — use them instead of writing
 new mapping code:
 
-- `ClubBotInteractionModule.FollowupFailureAsync(Error error, bool ephemeral = true)`
-  follows up with the friendly text derived from the error's `Type`
+- `ClubBotInteractionModule.FollowupFailureAsync(Error error)`
+  follows up with the error's own `Message` (a general text for `Unexpected` errors or an empty message), seen by
+  the member only. So write messages, refusals (`Forbidden`) included, for members: no ids, codes or internals
+- `ClubBotInteractionModule.FollowupErrorAsync(string message)` does the same with your own text. In a command
+  that answers publicly, `FollowupAsync(..., ephemeral: true)` would show the error to the whole channel
 - `ClubBotInteractionModule.FriendlyMessageFor(Error error)` is the same mapper as a
   pure function — use it when you need to inline the text into a larger message
 

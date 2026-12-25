@@ -19,7 +19,7 @@ public sealed partial class RevokeStrikeHandler(
 
         if (strike is null)
         {
-            return Error.NotFound("strike.not_found", $"Strike with id {request.StrikeId} not found.");
+            return Error.NotFound("strike.not_found", "That strike no longer exists.");
         }
 
         strike.Revoke();

@@ -1,0 +1,42 @@
+﻿⚠️ You got a strike in the weekly check of **My\_Club**.
+**Reason:** you missed the daily streak (4 of 6 days).
+
+You now have **1 of 2 strikes**. This one expires on <t:1801310400:D> (<t:1801310400:R>).
+
+Type `/my-activity strikes` in the server to see your strikes and excuses. If you think this is a mistake, please contact an admin.
+
+----------
+
+⚠️ You got a strike in the weekly check of **Club**.
+**Reason:** you missed both the daily streak (4 of 6 days) and the club missions (1 of 2).
+
+You now have **2 of 2 strikes**. This one expires on <t:1801310400:D> (<t:1801310400:R>).
+
+Type `/my-activity strikes` in the server to see your strikes and excuses. If you think this is a mistake, please contact an admin.
+
+----------
+
+⚠️ You got a strike in the weekly check of **Club**.
+**Reason:** you missed the daily streak (4 of 6 days), the club missions (1 of 2) and the rule XP (160 of 200).
+
+You now have **2 of 2 strikes**. This one expires on <t:1801310400:D> (<t:1801310400:R>).
+
+Type `/my-activity strikes` in the server to see your strikes and excuses. If you think this is a mistake, please contact an admin.
+
+----------
+
+⚠️ You got a strike in the weekly check of **Club**.
+**Reason:** you missed the club missions (0 of 1). Your targets were lower this time: Excused.
+
+You now have **3 strikes, only 2 allowed**. This one expires on <t:1801310400:D> (<t:1801310400:R>).
+You are out of strikes, which can cost you your place in the club. An admin decides that, so please talk to one if something kept you from playing.
+
+Type `/my-activity strikes` in the server to see your strikes and excuses. If you think this is a mistake, please contact an admin.
+
+----------
+
+⚠️ An admin gave you a strike, dated <t:1796126400:D>.
+
+You now have **2 of 2 strikes**. This one expires on <t:1801310400:D> (<t:1801310400:R>).
+
+Type `/my-activity strikes` in the server to see your strikes and excuses. If you think this is a mistake, please contact an admin.

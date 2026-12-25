@@ -1,0 +1,8 @@
+﻿## ⚠️ Your strikes
+You have **2 strikes, only 1 allowed**.
+- from <t:1794398400:D>, expires on <t:1799582400:D> (<t:1799582400:R>)
+- from <t:1795262400:D>, expires on <t:1800446400:D> (<t:1800446400:R>)
+You are out of strikes, which can cost you your place in the club. An admin decides that, so please talk to one if something kept you from playing.
+
+## 🏖️ Your excuses
+You have no current or upcoming excuses.

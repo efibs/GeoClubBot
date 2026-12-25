@@ -1,0 +1,16 @@
+﻿# 📊 Weekly activity report – Test\_Club
+Requirements: **streak 6 · club missions 2**
+
+## 🚫 Out of strikes
+- **Bob** (<@2>) missed streak 5/6 · club missions 1/2 · **3 strikes**, only 2 allowed · **needs to be kicked**
+
+## ⚠️ New strike
+- **Unlinked\_Ursula** missed streak 5/6 · club missions 1/2 · **2 of 2 strikes**
+- **Alice** (<@1>) missed streak 5/6 · club missions 1/2 · **1 of 2 strikes**
+- **Carol** (<@3>) missed streak 5/6 · club missions 1/2 (individual target: Excused) · **1 of 2 strikes**
+
+## 🎯 Individual targets
+- **Carol** — streak 6 · club missions 2 (Excused)
+- **Dave** — streak 4 · club missions 1 (New member)
+
+[notifies: 2, 1, 3]

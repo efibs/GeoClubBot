@@ -16,6 +16,14 @@ describe('LeaderboardPanel', () => {
     expect(wrapper.text()).toContain('1,200 XP');
   });
 
+  it('says what the figure is', () => {
+    const wrapper = mount(LeaderboardPanel, { props: { entries, viewerNickname: null } });
+
+    expect(wrapper.find('[data-testid="leaderboard-caption"]').text()).toBe(
+      'average rule XP per weekly check',
+    );
+  });
+
   it('highlights the viewer row', () => {
     const wrapper = mount(LeaderboardPanel, { props: { entries, viewerNickname: 'Bob' } });
 

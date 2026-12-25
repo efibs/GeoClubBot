@@ -11,7 +11,11 @@ public record MeDto(
     bool IsAdmin,
     LinkedAccountDto? Linked,
     ClubDto? Club,
-    LinkRequestDto? OpenLinkRequest);
+    LinkRequestDto? OpenLinkRequest,
+    IReadOnlyList<LinkingAdminDto> LinkingAdmins);
+
+/// <summary>An admin the viewer may send their one-time password to; none configured means "an admin".</summary>
+public record LinkingAdminDto(string Name, string ProfileUrl);
 
 /// <summary>The viewer's linked GeoGuessr account (null in <see cref="MeDto"/> when unlinked).</summary>
 public record LinkedAccountDto(string GeoGuessrUserId, string Nickname);
@@ -62,6 +66,18 @@ public record DayActivityDto(DateOnly Date, bool ChallengeDone, int BoardMission
 
 /// <summary>One weekly requirement, e.g. <c>streak 4/6</c>. <see cref="Label"/> is lower-case and short.</summary>
 public record RequirementDto(string Label, int Actual, int Target, bool Met);
+
+/// <summary>
+/// The viewer's own active strikes, with how many their club allows, and their current and upcoming excuses.
+/// </summary>
+public record MyStrikesDto(
+    int MaxNumStrikes,
+    IReadOnlyList<MyStrikeDto> Strikes,
+    IReadOnlyList<MyExcuseDto> Excuses);
+
+public record MyStrikeDto(DateTimeOffset GivenAt, DateTimeOffset ExpiresAt);
+
+public record MyExcuseDto(DateTimeOffset From, DateTimeOffset To);
 
 /// <summary>The viewer's GeoGuessr profile, with ranked stats when the player has any.</summary>
 public record ProfileDto(
@@ -126,8 +142,8 @@ public record TodaysXpDto(
 
 /// <summary>
 /// One of the viewer's daily reminders. <see cref="Id"/> identifies it for removal;
-/// <see cref="TimeUtc"/> is the stored UTC "HH:mm"; <see cref="LocalTime"/> is that time rendered in
-/// <see cref="TimeZoneId"/> (or UTC when it's null), matching the <c>/daily-reminder list</c> command.
+/// <see cref="LocalTime"/> is the stored "HH:mm" in <see cref="TimeZoneId"/> (or UTC when it's null),
+/// matching the <c>/daily-reminder list</c> command; <see cref="TimeUtc"/> is the UTC time it falls on today.
 /// </summary>
 public record ReminderDto(string Id, string TimeUtc, string LocalTime, string? TimeZoneId, string? CustomMessage);
 
@@ -139,4 +155,8 @@ public record AddReminderRequest(string LocalTime, string? TimeZoneId, string? C
 /// </summary>
 public record AddReminderResultDto(ReminderDto Reminder, bool DmDelivered, string? DmErrorCode);
 
+/// <summary>
+/// Starts a linking request. <see cref="GeoGuessrUserId"/> is what the member typed: their profile link in
+/// any form, or just the user id.
+/// </summary>
 public record StartLinkRequest(string GeoGuessrUserId);

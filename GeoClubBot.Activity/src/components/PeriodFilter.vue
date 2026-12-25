@@ -10,13 +10,15 @@ defineEmits<{ 'update:modelValue': [value: number] }>();
 </script>
 
 <template>
-  <div class="period-filter" role="group" aria-label="Leaderboard period">
+  <div class="period-filter" role="group" aria-label="Weekly checks averaged">
     <button
       v-for="option in options"
       :key="option.value"
       type="button"
       class="period-button"
       :class="{ active: option.value === modelValue }"
+      :aria-label="option.accessibleLabel"
+      :aria-pressed="option.value === modelValue"
       :data-testid="`period-${option.value}`"
       @click="$emit('update:modelValue', option.value)"
     >

@@ -94,6 +94,43 @@ public sealed class BotManualTests
     }
 
     [Fact]
+    public async Task The_manual_uses_one_set_of_terms()
+    {
+        // #647: the terms are explained on the "Your activity" page; these are the words they replaced.
+        var features = (await RealManualAsync()).For(_ => true, _ => true);
+
+        foreach (var feature in features)
+        {
+            string.Join('\n', HelpFormatter.Pages(feature, NoIds)).ToLowerInvariant()
+                .Should().NotContainAny("claim cycle", "board mission", "activity check", "club xp");
+        }
+
+        features.Should().Contain(f => f.Key == "activity" && f.Sections.Any(s => s.Text.Contains("**Daily claim:**")));
+    }
+
+    /// <summary>A command that starts or stops asking first (#657) changes this list and its [HelpDetail] together.</summary>
+    [Fact]
+    public async Task Exactly_the_commands_that_ask_first_say_so()
+    {
+        var commands = (await RealManualAsync()).Features.SelectMany(f => f.Commands);
+
+        commands.Where(c => c.Detail?.Contains("confirm first", StringComparison.Ordinal) == true
+                            || c.Detail?.Contains("asking you to confirm", StringComparison.Ordinal) == true)
+            .Select(c => c.Name)
+            .Should().BeEquivalentTo(
+                "member-activity strike revoke-all",
+                "member-activity excuse remove",
+                "gg-account cancel",
+                "gg-account-link-admin cancel",
+                "gg-account-link-admin unlink",
+                "gg-account-link-admin unlink-departed",
+                "daily-reminder remove",
+                "daily-reminder clear",
+                "country-challenges-admin results-now",
+                "country-challenges-admin import-standings");
+    }
+
+    [Fact]
     public Task The_manual_as_an_admin_with_everything_on_sees_it() => Verify(Render(_ => true));
 
     [Fact]
@@ -142,7 +179,7 @@ public sealed class BotManualTests
     public void A_failed_command_points_to_its_feature_page_even_from_a_nested_module()
     {
         HelpHint.For(typeof(ActivityModule.ActivityStrikeModule))
-            .Should().Be("-# `/help` → 🛡️ Activity checks explains these commands.");
+            .Should().Be("-# `/help` → 🛡️ Weekly checks explains these commands.");
     }
 
     private static async Task<BotManual> RealManualAsync()

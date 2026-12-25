@@ -1,0 +1,3 @@
+﻿Title: 📊 Alpha's statistics
+Description: Nothing to show yet. Statistics start with the second weekly check after joining the club, because the week of joining does not count.
+Footer: 

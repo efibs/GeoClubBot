@@ -5,6 +5,7 @@ using Discord;
 using Discord.Interactions;
 using Entities;
 using GeoClubBot.Discord.InputAdapters.Interactions.Base;
+using GeoClubBot.Discord.InputAdapters.Interactions.Confirmations;
 using GeoClubBot.Discord.InputAdapters.Interactions.Help;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -27,10 +28,13 @@ namespace GeoClubBot.Discord.InputAdapters.Interactions.ReleaseNotes;
 [HelpFeature("release-notes", Emoji = "🆕", Title = "Release notes", Order = 120, ShownWhen = HelpToggle.ReleaseNotes,
     Summary = "What's new in each version of the bot, drafted by the AI and approved by an admin.")]
 [HelpSection(0, "How it works", """
-    When a new version of the bot starts for the first time, I draft release notes for members from what changed since the last notes, and post the draft in the admins' channel. Nothing reaches members until an admin presses **Publish**. **Edit** changes the text, **Regenerate** has the AI write it again, **Discard** skips these notes for good.
+    When a new version of the bot starts for the first time, I draft release notes for members from what changed since the last notes, and post the draft in the admins' channel. Nothing reaches members until an admin presses **Publish**. **Edit** changes the text, **Regenerate** has the AI write it again, **Discard** skips these notes for good. I ask you to confirm before I discard notes or replace a text an admin edited.
     """)]
 [Group("release-notes-admin", "Draft the release notes for members")]
-public partial class ReleaseNotesAdminModule(ISender mediator, ILogger<ReleaseNotesAdminModule> logger)
+public partial class ReleaseNotesAdminModule(
+    ISender mediator,
+    ILogger<ReleaseNotesAdminModule> logger,
+    IConfirmationPrompts confirmations)
     : ClubBotInteractionModule(mediator, logger)
 {
     [SlashCommand("draft", "Draft release notes now, for the running version or the versions you name")]
@@ -43,7 +47,7 @@ public partial class ReleaseNotesAdminModule(ISender mediator, ILogger<ReleaseNo
         ExecuteAsync(async ct =>
         {
             var result = await Mediator.Send(new DraftReleaseNotesCommand(Context.User.Id, from, to), ct).ConfigureAwait(false);
-            await FollowupAsync(result.IsFailure ? FailureText(result.Error) : DraftReply(result.Value), ephemeral: true,
+            await FollowupAsync(result.IsFailure ? FriendlyMessageFor(result.Error) : DraftReply(result.Value), ephemeral: true,
                     allowedMentions: AllowedMentions.None)
                 .ConfigureAwait(false);
         }, ephemeral: true, failureMessage: "The release notes could not be drafted. Please check the logs.");
@@ -61,7 +65,7 @@ public partial class ReleaseNotesAdminModule(ISender mediator, ILogger<ReleaseNo
             var result = await Mediator.Send(new PublishReleaseNotesCommand(notesId, Context.User.Id), ct).ConfigureAwait(false);
             await FollowupAsync(
                     result.IsFailure
-                        ? FailureText(result.Error)
+                        ? FriendlyMessageFor(result.Error)
                         : string.Create(CultureInfo.InvariantCulture, $"📣 Published in <#{result.Value.ChannelId}>."),
                     ephemeral: true,
                     allowedMentions: AllowedMentions.None)
@@ -78,14 +82,27 @@ public partial class ReleaseNotesAdminModule(ISender mediator, ILogger<ReleaseNo
                 return;
             }
 
-            var result = await Mediator.Send(new DiscardReleaseNotesCommand(notesId, Context.User.Id), ct).ConfigureAwait(false);
-            await FollowupAsync(
-                    result.IsFailure
-                        ? FailureText(result.Error)
-                        : "🗑️ Discarded. The next notes start after this version; `/release-notes-admin draft` can still redo them.",
-                    ephemeral: true)
-                .ConfigureAwait(false);
-        }, ephemeral: true, failureMessage: "The release notes could not be discarded. Please check the logs.");
+            var draft = await Mediator.Send(new ReadReleaseNotesDraftQuery(notesId, Context.User.Id), ct).ConfigureAwait(false);
+            if (draft.IsFailure)
+            {
+                await FollowupFailureAsync(draft.Error).ConfigureAwait(false);
+                return;
+            }
+
+            var discordUserId = Context.User.Id;
+            await confirmations.AskAsync(Context.Interaction, new ConfirmationQuestion(
+                ReleaseNotesFormatter.DiscardQuestion(draft.Value),
+                async (sender, token) =>
+                {
+                    var result = await sender.Send(new DiscardReleaseNotesCommand(notesId, discordUserId), token).ConfigureAwait(false);
+                    return ConfirmationOutcome.Private(result.IsFailure
+                        ? FriendlyMessageFor(result.Error)
+                        : "🗑️ Discarded. The next notes start after this version; `/release-notes-admin draft` can still redo them.");
+                },
+                DiscardFailed)).ConfigureAwait(false);
+        }, ephemeral: true, failureMessage: DiscardFailed);
+
+    private const string DiscardFailed = "The release notes could not be discarded. Please check the logs.";
 
     [ComponentInteraction($"{ComponentIds.ReleaseNotesRegenerateButtonId}:*", ignoreGroupNames: true)]
     public Task RegenerateAsync(string id) =>
@@ -97,14 +114,37 @@ public partial class ReleaseNotesAdminModule(ISender mediator, ILogger<ReleaseNo
                 return;
             }
 
-            var result = await Mediator.Send(new RegenerateReleaseNotesCommand(notesId, Context.User.Id), ct).ConfigureAwait(false);
-            await FollowupAsync(
-                    result.IsFailure ? FailureText(result.Error)
-                    : result.Value.Problem is { } problem ? $"The notes stay as they were: {problem}."
-                    : "🔄 The AI wrote the notes again.",
-                    ephemeral: true)
-                .ConfigureAwait(false);
-        }, ephemeral: true, failureMessage: "The release notes could not be written again. Please check the logs.");
+            var draft = await Mediator.Send(new ReadReleaseNotesDraftQuery(notesId, Context.User.Id), ct).ConfigureAwait(false);
+            if (draft.IsFailure)
+            {
+                await FollowupFailureAsync(draft.Error).ConfigureAwait(false);
+                return;
+            }
+
+            var discordUserId = Context.User.Id;
+            if (!draft.Value.WrittenByAdmin)
+            {
+                await FollowupAsync(await RegenerateAsync(Mediator, notesId, discordUserId, ct).ConfigureAwait(false), ephemeral: true)
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            await confirmations.AskAsync(Context.Interaction, new ConfirmationQuestion(
+                ReleaseNotesFormatter.RegenerateQuestion(draft.Value),
+                async (sender, token) =>
+                    ConfirmationOutcome.Private(await RegenerateAsync(sender, notesId, discordUserId, token).ConfigureAwait(false)),
+                RegenerateFailed)).ConfigureAwait(false);
+        }, ephemeral: true, failureMessage: RegenerateFailed);
+
+    private const string RegenerateFailed = "The release notes could not be written again. Please check the logs.";
+
+    private static async Task<string> RegenerateAsync(ISender sender, int notesId, ulong discordUserId, CancellationToken ct)
+    {
+        var result = await sender.Send(new RegenerateReleaseNotesCommand(notesId, discordUserId), ct).ConfigureAwait(false);
+        return result.IsFailure ? FriendlyMessageFor(result.Error)
+            : result.Value.Problem is { } problem ? $"The notes stay as they were: {problem}."
+            : "🔄 The AI wrote the notes again.";
+    }
 
     // A form must be the interaction's first response, so the button is not deferred.
     [ComponentInteraction($"{ComponentIds.ReleaseNotesEditButtonId}:*", ignoreGroupNames: true)]
@@ -121,7 +161,7 @@ public partial class ReleaseNotesAdminModule(ISender mediator, ILogger<ReleaseNo
             var text = await Mediator.Send(new ReadReleaseNotesTextQuery(notesId, Context.User.Id)).ConfigureAwait(false);
             if (text.IsFailure)
             {
-                await RespondAsync(FailureText(text.Error), ephemeral: true).ConfigureAwait(false);
+                await RespondAsync(FriendlyMessageFor(text.Error), ephemeral: true).ConfigureAwait(false);
                 return;
             }
 
@@ -145,7 +185,7 @@ public partial class ReleaseNotesAdminModule(ISender mediator, ILogger<ReleaseNo
             }
 
             var result = await Mediator.Send(new EditReleaseNotesCommand(notesId, Context.User.Id, form.Text), ct).ConfigureAwait(false);
-            await FollowupAsync(result.IsFailure ? FailureText(result.Error) : "✏️ The draft shows your text now.", ephemeral: true)
+            await FollowupAsync(result.IsFailure ? FriendlyMessageFor(result.Error) : "✏️ The draft shows your text now.", ephemeral: true)
                 .ConfigureAwait(false);
         }, ephemeral: true, failureMessage: "Your text could not be saved. Please check the logs.");
 
@@ -187,10 +227,6 @@ public partial class ReleaseNotesAdminModule(ISender mediator, ILogger<ReleaseNo
 
     private static int? ParseId(string id) =>
         int.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
-
-    /// <summary>Unlike the general wording, says why: switched off, or not an admin.</summary>
-    private static string FailureText(Error error) =>
-        error.Type == ErrorType.Forbidden ? error.Message : FriendlyMessageFor(error);
 
     [LoggerMessage(LogLevel.Error, "Failed to open the release notes form for {Id}.")]
     static partial void LogEditFormFailed(ILogger logger, Exception ex, string id);

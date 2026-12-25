@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using Configuration;
 using Constants;
@@ -15,6 +14,7 @@ using Microsoft.Extensions.Options;
 using UseCases.OutputPorts.AI;
 using UseCases.OutputPorts.Discord;
 using UseCases.UseCases.AI.ClueOfTheDay;
+using UseCases.UseCases.AI.Conversations;
 using UseCases.UseCases.AI.Feedback;
 using UseCases.UseCases.AI.Ingestion;
 using UseCases.UseCases.AI.KnowledgeGaps;
@@ -46,62 +46,65 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
     /// <summary>Hits shown by /ai search; enough to judge retrieval without flooding the reply.</summary>
     private const int SearchResultLimit = 5;
 
-    [SlashCommand("status", "Which AI models are available, how much is indexed, and today's allowance")]
-    [HelpDetail("The AI runs on a free daily allowance that resets at 00:00 UTC, with an hourly cap per person, so \"out of requests\" is expected rather than broken. **Picture links** says whether my linked pictures load.")]
+    [SlashCommand("status", "Whether the AI assistant works, what is left of today's allowance and when it resets")]
+    [HelpDetail("The AI runs on a free daily allowance that everyone shares and that resets at 00:00 UTC, with an hourly limit per person, so \"out of requests\" is expected rather than broken. Administrators also see the technical details: models, indexed guides and whether my linked pictures load.")]
     public Task StatusAsync() =>
         ExecuteAsync(async ct =>
         {
-            if (_catalog is null || _knowledgeIndex is null)
+            var isAdmin = Context.User is IGuildUser { GuildPermissions.Administrator: true };
+
+            // The services are registered even when the feature is off, so only the setting tells.
+            if (_catalog is null || _knowledgeIndex is null
+                || !serviceProvider.GetRequiredService<IOptions<AiConfiguration>>().Value.Active)
             {
-                await FollowupAsync("AI features are not active.", ephemeral: true).ConfigureAwait(false);
+                await FollowupAsync(embed: AiStatusFormatter.BuildSwitchedOffEmbed(isAdmin), ephemeral: true).ConfigureAwait(false);
                 return;
             }
 
             // Started first, because it may wait out its timeout and nothing else here depends on it.
-            var pictureLinks = _imageRelay?.CheckPublicReachabilityAsync(ct);
+            var pictureLinks = isAdmin && _imageRelay is not null
+                ? TryReadStatusAsync(async () => await _imageRelay.CheckPublicReachabilityAsync(ct).ConfigureAwait(false))
+                : Task.FromResult<ImageRelayReachability?>(null);
 
-            var status = _catalog.ReadStatus();
-            var chain = await _catalog.ReadChainAsync(new ChatModelRequirements(), ct).ConfigureAwait(false);
-            var sources = await Mediator.Send(new ReadKnowledgeSourceStatusQuery(), ct).ConfigureAwait(false);
+            var allowance = await Mediator.Send(new ReadAiAllowanceQuery(Context.User.Id), ct).ConfigureAwait(false);
+            var indexedChunks = await TryReadStatusAsync(
+                async () => (long?)await _knowledgeIndex.CountAsync(ct).ConfigureAwait(false)).ConfigureAwait(false);
 
-            var builder = new EmbedBuilder()
-                .WithTitle("🤖 AI status")
-                .AddField("Free models known", $"{status.ModelCount} ({status.VisionModelCount} accept images)", inline: true)
-                .AddField("Catalog", status.Source.ToString(), inline: true)
-                .AddField("Refreshed", status.LastRefreshedAtUtc is { } at
-                    ? TimestampTag.FromDateTimeOffset(at, TimestampTagStyles.Relative).ToString()
-                    : "never", inline: true)
-                .AddField("Model chain", $"`{string.Join("` → `", chain)}`");
+            List<Embed> embeds = [AiStatusFormatter.BuildMemberEmbed(allowance, guidesReadable: indexedChunks is not null)];
 
-            // Shown so a runtime exclusion is noticed without reading logs: it is forgotten on restart,
-            // and each one is a candidate for the configured block list. Capped well inside Discord's
-            // 1024-character field limit; a longer list is in the logs.
-            if (status.LearnedUnfitModelIds.Count > 0)
+            if (isAdmin)
             {
-                const int maxListed = 8;
-                var listed = string.Join("`, `", status.LearnedUnfitModelIds.Take(maxListed));
-                var more = status.LearnedUnfitModelIds.Count > maxListed
-                    ? $" and {status.LearnedUnfitModelIds.Count - maxListed} more"
-                    : string.Empty;
+                var chain = await TryReadStatusAsync(
+                    async () => await _catalog.ReadChainAsync(new ChatModelRequirements(), ct).ConfigureAwait(false)).ConfigureAwait(false);
+                var sources = await TryReadStatusAsync(
+                    async () => (await Mediator.Send(new ReadKnowledgeSourceStatusQuery(), ct).ConfigureAwait(false)).ValueOrNull).ConfigureAwait(false);
 
-                builder.AddField("Excluded until restart",
-                    $"`{listed}`{more} — add to `AI:OpenRouter:BlockedModelIds` to keep them out");
+                embeds.Add(AiStatusFormatter.BuildTechnicalEmbed(
+                    _catalog.ReadStatus(), chain, indexedChunks, sources, await pictureLinks.ConfigureAwait(false)));
             }
 
-            var embed = builder
-                .AddField("Indexed chunks", await ReadIndexSizeAsync(ct).ConfigureAwait(false), inline: true)
-                .AddField("Sources", sources switch
-                {
-                    { IsFailure: true } => "unavailable",
-                    { Value.Total: 0 } => "none catalogued — run `/ai sync-sources`",
-                    var ok => AiSourcesFormatter.DescribeCounts(ok.Value)
-                })
-                .AddField(AiImageRelayStatusFormatter.FieldName, AiImageRelayStatusFormatter.Describe(
-                    pictureLinks is null ? null : await pictureLinks.ConfigureAwait(false)))
-                .Build();
-
-            await FollowupAsync(embed: embed, ephemeral: true).ConfigureAwait(false);
+            await FollowupAsync(embeds: [.. embeds], ephemeral: true).ConfigureAwait(false);
         }, ephemeral: true, failureMessage: "Failed to read the AI status.");
+
+    /// <summary>
+    /// One part of the status, or null when it cannot be read: something being unreachable is itself
+    /// useful status, not a reason to fail the whole command.
+    /// </summary>
+    private async Task<T?> TryReadStatusAsync<T>(Func<Task<T?>> read)
+    {
+        try
+        {
+            return await read().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogStatusPartUnreadable(logger, exception);
+            return default;
+        }
+    }
+
+    [LoggerMessage(LogLevel.Warning, "Could not read part of the AI status.")]
+    static partial void LogStatusPartUnreadable(ILogger logger, Exception exception);
 
     [SlashCommand("search", "What the guide library holds on a topic, without asking a model")]
     [HelpDetail("Handy for finding the guide itself, or checking whether I know anything about a topic.")]
@@ -130,7 +133,25 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
 
     [SlashCommand("quiz", "A guide picture with four answers to pick from; everyone guesses once and scores points")]
     [HelpShownWhen(HelpToggle.AiQuiz)]
-    [HelpDetail("Without a country it asks which country, or where in the country when the picture's clue is regional. A right answer to an easy, medium or hard question scores 10, 20 or 30 points, and a wrong one loses a third of that (3, 7 or 10), so guessing blindly does not pay. A right answer scores in full for the first 30 seconds, then less, down to half by the reveal. Right answers in a row build a streak, and the answer that makes it 5, 10 or 20 scores half again. Once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it. 🚩 *Report* flags a bad question: an admin's report retires it at once, otherwise two members' reports do. With `count` it runs a series, a quiz night: the questions follow one another, each open for a minute, never the same picture twice, and a scoreboard of the series ends it. One series runs per channel; whoever started it, or an admin, may stop it. `kind: which one` shows four look-alike pictures from four countries instead, lettered A–D, and asks which is from the country; the answer tells what gives each of the others away.")]
+    [HelpDetail("""
+        **How to play**
+        - Without a `country`, it asks which country the picture shows, or where in a country when the clue is regional.
+        - `kind: which one` shows four look-alike pictures from four countries, A–D, and asks which is from the country it names.
+        - The answer shows after a while, or sooner when whoever started the question, or an admin, presses 🔓 *Reveal*.
+        **Scoring**
+        - A right answer scores 10 points when easy, 20 when medium, 30 when hard. A wrong one costs 3, 7 or 10.
+        - When speed counts, the question says how long a right answer scores in full. After that it scores less and less until the reveal.
+        - Once enough members have guessed a question, how many got it right decides whether it counts as easy, medium or hard.
+        **Streaks**
+        - Right answers in a row build a streak; a wrong one ends it.
+        - Reaching certain streaks earns bonus points. From two in a row, the reply to your answer says when the next bonus comes, if there is one.
+        **Series (quiz night)**
+        - `count` asks that many questions one after another, never the same picture twice, and ends with a scoreboard.
+        - Each question is open only briefly; it shows how long.
+        - One series runs per channel. Whoever started it, or an admin, can stop it.
+        **Reporting**
+        - 🚩 *Report* flags a bad question. An admin's report retires it at once, otherwise it takes enough members' reports.
+        """)]
     public Task QuizAsync(
         [Summary(description: "Only pictures of one country, e.g. Vietnam: then it asks where in it, or what is typical")] string? country = null,
         [Summary(description: "How hard; easy or medium if left out")]
@@ -382,7 +403,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         var ai = serviceProvider.GetRequiredService<IOptions<AiConfiguration>>().Value;
         if (quiz.OnlyInAllowedChannels && ai.AllowedChannelIds.Count > 0 && !ai.AllowedChannelIds.Contains(Context.Channel.Id))
         {
-            await FollowupAsync("The quiz is only played in the channels the assistant answers in.", ephemeral: true).ConfigureAwait(false);
+            await FollowupErrorAsync("The quiz is only played in the channels the assistant answers in.").ConfigureAwait(false);
             return false;
         }
 
@@ -503,16 +524,17 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         return posted;
     }
 
-    [SlashCommand("review", "Review a game or a Street View place: the clues each round showed, and what to study")]
+    [SlashCommand("review", "Publicly review a game or Street View place: the clues each round showed, and what to study")]
     [HelpShownWhen(HelpToggle.AiRoundReview)]
     [HelpDetail("""
-        Round by round: the clues that could be seen and point to the country and region, and for a missed round the easiest clue that tells the right country from your guess. It ends with what to practise first, and each round's view links to Google Maps. A vision model checks what a round showed and can be wrong; the review says so.
+        Round by round: the clues that could be seen and point to the country and region, and for a missed round the easiest clue that tells the right country from your guess. It ends with what to practise first, and each round's view links to Google Maps. A vision model checks what a round showed and can be wrong; the review says so. Everyone in the channel sees the review unless you set `private`.
         - a **challenge** link: your game in it (needs your account linked); empty for the club's latest daily challenge you played
         - a **game** link (`/game/…` or `/results/…`): anyone's finished game
         - a **Street View** link: what gives that place away
         """)]
     public Task ReviewAsync(
-        [Summary(description: "A challenge, game or Google Maps Street View link; empty for the latest daily challenge")] string? link = null) =>
+        [Summary(description: "A challenge, game or Google Maps Street View link; empty for the latest daily challenge")] string? link = null,
+        [Summary("private", "Show the result only to you")] bool hidden = false) =>
         ExecuteAsync(async ct =>
         {
             // A review reads a game, the guides and every panorama before the model starts, so its steps
@@ -535,6 +557,22 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
             }
 
             var review = result.Value;
+            if (hidden)
+            {
+                // The steps go first: without them on screen yet, Discord turns the first follow-up into the
+                // very reply they are written to, and they would replace the review and then delete it.
+                await StopReportingAsync(reporter).ConfigureAwait(false);
+
+                var shown = await serviceProvider.GetRequiredService<IAiPrivateAnswerPublisher>()
+                    .PostAsync(Context.Interaction, review.Answer).ConfigureAwait(false);
+                if (!shown)
+                {
+                    await FollowupAsync("The review could not be shown.", ephemeral: true).ConfigureAwait(false);
+                }
+
+                return;
+            }
+
             ulong? posted;
             using (AiProgress.Step(AiProgressKind.Posting))
             {
@@ -557,7 +595,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         reporter?.DisposeAsync() ?? ValueTask.CompletedTask;
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("gaps", "Which questions the guides answer badly, by country and topic")]
+    [SlashCommand("gaps", "Admin: Which questions the guides answer badly, by country and topic")]
     public Task GapsAsync(
         [Summary(description: "Days to cover; the configured period if left out")] int? days = null) =>
         ExecuteAsync(async ct =>
@@ -593,7 +631,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to read the feedback summary.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("feedback-export", "Download the rated conversations as a JSONL file, to work out what to improve")]
+    [SlashCommand("feedback-export", "Admin: Download the rated conversations as a JSONL file, to work out what to improve")]
     [HelpShownWhen(HelpToggle.AiFeedback)]
     public Task FeedbackExportAsync(
         [Summary(description: "Only good or only bad answers")]
@@ -638,7 +676,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to export the feedback archive.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("sync-sources", "Refresh the catalogue of known guide sources")]
+    [SlashCommand("sync-sources", "Admin: Refresh the catalogue of known guide sources")]
     [HelpDetail("Indexing runs by itself overnight; this and `/ai ingest` only kick it along.")]
     public Task SyncSourcesAsync() =>
         ExecuteAsync(async ct =>
@@ -660,7 +698,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to sync the source catalogue.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("ingest", "Index a batch of due guide sources now")]
+    [SlashCommand("ingest", "Admin: Index a batch of due guide sources now")]
     public Task IngestAsync(
         [Summary(description: "How many sources to process")] int count = 5,
         [Summary(description: "Only one source type, e.g. plonkit")] string? sourceType = null,
@@ -692,7 +730,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to index guide sources.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("backfill-images", "Queue indexed guides whose images were never embedded")]
+    [SlashCommand("backfill-images", "Admin: Queue indexed guides whose images were never embedded")]
     public Task BackfillImagesAsync() =>
         ExecuteAsync(async ct =>
         {
@@ -714,7 +752,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to queue the image backfill.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("describe-pictures", "Have a vision model describe indexed guide pictures that have no words of their own")]
+    [SlashCommand("describe-pictures", "Admin: Have a vision model describe indexed guide pictures that have no words of their own")]
     public Task DescribePicturesAsync(
         [Summary(description: "How many pictures to describe")] int count = 10) =>
         ExecuteAsync(async ct =>
@@ -731,7 +769,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to describe guide pictures.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("clue-now", "Post a clue of the day now, here or in the configured channel")]
+    [SlashCommand("clue-now", "Admin: Post a clue of the day now, here or in the configured channel")]
     public Task ClueNowAsync(
         [Summary(description: "Post it in this channel instead of the configured one")] bool here = false) =>
         ExecuteAsync(async ct =>
@@ -748,7 +786,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to post a clue of the day.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("sources", "Guide sources that failed, were skipped or are unavailable, and why")]
+    [SlashCommand("sources", "Admin: Guide sources that failed, were skipped or are unavailable, and why")]
     [HelpDetail("With how many times in a row it happened and when each is tried next.")]
     public Task SourcesAsync(
         [Summary(description: "Which sources to list")]
@@ -779,7 +817,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to list the guide sources.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("source-retry", "Queue failed, skipped or unavailable guide sources to be tried again")]
+    [SlashCommand("source-retry", "Admin: Queue failed, skipped or unavailable guide sources to be tried again")]
     [HelpDetail("E.g. after a site's extractor was fixed or a document was shared again. Give `key` or `source-type`.")]
     public Task SourceRetryAsync(
         [Summary(description: "One source, by the key or link /ai sources shows")] string? key = null,
@@ -844,21 +882,6 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }
 
         return builder.ToString();
-    }
-
-    private async Task<string> ReadIndexSizeAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            var count = await _knowledgeIndex!.CountAsync(cancellationToken).ConfigureAwait(false);
-            return count.ToString(CultureInfo.InvariantCulture);
-        }
-        catch (Exception)
-        {
-            // The vector store being unreachable is itself useful status, not a reason to fail the
-            // whole command.
-            return "unavailable";
-        }
     }
 
     // Resolved optionally so the module still loads when the AI feature is switched off.

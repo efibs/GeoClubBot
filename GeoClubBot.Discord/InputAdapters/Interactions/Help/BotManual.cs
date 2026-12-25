@@ -12,6 +12,12 @@ namespace GeoClubBot.Discord.InputAdapters.Interactions.Help;
 public sealed record BotManual(IReadOnlyList<ManualFeature> Features, IReadOnlyList<string> Problems)
 {
     /// <summary>
+    /// How the description of a command starts that Discord lists for every member but only some may run
+    /// (<see cref="RequireUserPermissionAttribute"/> in a group open to all, #645).
+    /// </summary>
+    public const string AdminPrefix = "Admin: ";
+
+    /// <summary>
     /// The features one member sees: only switched-on features and commands, and only commands the member
     /// may run. A feature left without a command is left out.
     /// </summary>
@@ -108,13 +114,17 @@ public sealed record BotManual(IReadOnlyList<ManualFeature> Features, IReadOnlyL
             }
 
             var parameters = command.Parameters.Select(parameter => Parameter(path, parameter, problems)).ToList();
+            var permission = RequiredPermission(command, command.DefaultMemberPermissions);
             commands.Add((key, new ManualCommand(
                 ManualCommandKind.Slash,
                 path,
-                command.Description,
+                // The manual lists these under "Admins" already.
+                permission is not null && command.Description.StartsWith(AdminPrefix, StringComparison.Ordinal)
+                    ? command.Description[AdminPrefix.Length..]
+                    : command.Description,
                 DetailOf(command),
                 parameters,
-                RequiredPermission(command, command.DefaultMemberPermissions),
+                permission,
                 ToggleOf(command),
                 shortcuts.TryGetValue((command.Module, command.MethodName), out var found) ? found : [])));
         }
@@ -208,15 +218,17 @@ public sealed record BotManual(IReadOnlyList<ManualFeature> Features, IReadOnlyL
             ? (own ?? 0) | (command.Module.DefaultMemberPermissions ?? 0)
             : chain.Last(m => m.IsSlashGroup).DefaultMemberPermissions ?? 0;
 
-        var checkedAtRun = command.Preconditions
-            .Concat(chain.SelectMany(m => m.Preconditions))
+        var required = registered | PermissionCheckedAtRun(command);
+        return required == 0 ? null : required;
+    }
+
+    /// <summary>What the <see cref="RequireUserPermissionAttribute"/>s of the command and its modules ask for; 0 when nothing.</summary>
+    internal static GuildPermission PermissionCheckedAtRun(ICommandInfo command) =>
+        command.Preconditions
+            .Concat(ModuleChain(command.Module).SelectMany(m => m.Preconditions))
             .OfType<RequireUserPermissionAttribute>()
             .Select(p => p.GuildPermission ?? 0)
             .Aggregate((GuildPermission)0, (all, p) => all | p);
-
-        var required = registered | checkedAtRun;
-        return required == 0 ? null : required;
-    }
 
     private static ManualParameter Parameter(string path, SlashCommandParameterInfo parameter, List<string> problems)
     {

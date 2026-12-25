@@ -17,6 +17,7 @@ const baseMe: MeDto = {
   linked: null,
   club: null,
   openLinkRequest: null,
+  linkingAdmins: [],
 };
 
 function mountTabNav(me: MeDto | null | undefined) {

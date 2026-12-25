@@ -25,7 +25,7 @@ public partial class AiModule
             Retired
         }
 
-        [SlashCommand("review", "Look through quiz questions one at a time: keep or retire them")]
+        [SlashCommand("review", "Admin: Look through quiz questions one at a time: keep or retire them")]
         [RequireUserPermission(GuildPermission.ManageMessages)]
         [HelpDetail("Shows each question privately with its picture, answers, what the rating left out and why, members' guesses and reports. **Keep** takes it off the list until it is reported again; **Retire** stops it being asked; `list: retired` walks the retired ones to **Reinstate**.")]
         public Task ReviewAsync([Summary(description: "Which questions: to review (default) or retired")] ReviewList list = ReviewList.ToReview) =>
@@ -35,7 +35,7 @@ public partial class AiModule
                 await ShowAsync(queue, 0, edit: false, ct).ConfigureAwait(false);
             }, ephemeral: true, failureMessage: "The review could not be read just now.");
 
-        [SlashCommand("daily-now", "Post today's daily quiz question now, if it is not out yet")]
+        [SlashCommand("daily-now", "Admin: Post today's daily quiz question now, if it is not out yet")]
         [RequireUserPermission(GuildPermission.ManageMessages)]
         [HelpDetail("The daily question is posted on its schedule in its own channel, once a day, and stays open until the next. This posts today's ahead of time, for instance after the bot was down; a day whose question is out is left alone.")]
         public Task DailyNowAsync() =>

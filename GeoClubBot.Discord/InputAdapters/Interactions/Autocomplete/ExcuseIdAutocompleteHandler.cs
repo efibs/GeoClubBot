@@ -1,5 +1,6 @@
 using Discord;
 using Discord.Interactions;
+using GeoClubBot.Discord.InputAdapters.Interactions.Activity;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using UseCases.UseCases.Excuses;
@@ -7,8 +8,9 @@ using UseCases.UseCases.Excuses;
 namespace GeoClubBot.Discord.InputAdapters.Interactions.Autocomplete;
 
 /// <summary>
-/// Suggests existing excuses so admins pick one instead of pasting a raw GUID. The label is
-/// <c>"Nickname — from→to"</c>; the option value is the excuse id.
+/// Suggests existing excuses so admins pick one instead of pasting a raw GUID: current and upcoming ones
+/// first, then past ones, newest first in both. The label is <c>"Nickname — from→to (state)"</c>; the option
+/// value is the excuse id.
 /// </summary>
 public class ExcuseIdAutocompleteHandler : AutocompleteHandler
 {
@@ -28,16 +30,17 @@ public class ExcuseIdAutocompleteHandler : AutocompleteHandler
 
         var input = autocompleteInteraction.Data.Current.Value?.ToString() ?? string.Empty;
 
-        return AutocompletionResult.FromSuccess(BuildSuggestions(options, input));
+        return AutocompletionResult.FromSuccess(BuildSuggestions(options, DateTimeOffset.UtcNow, input));
     }
 
-    internal static IEnumerable<AutocompleteResult> BuildSuggestions(IEnumerable<ExcuseOption> excuses, string input) =>
-        excuses
-            .OrderBy(e => e.Nickname, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(e => e.From)
-            .Select(e => new AutocompleteResult(
-                $"{e.Nickname} — {e.From:yyyy-MM-dd}→{e.To:yyyy-MM-dd}",
-                e.ExcuseId.ToString()))
-            .Where(r => r.Name.Contains(input, StringComparison.OrdinalIgnoreCase))
-            .Take(25);
+    internal static IEnumerable<AutocompleteResult> BuildSuggestions(
+        IEnumerable<ExcuseOption> excuses, DateTimeOffset now, string input) =>
+        DatedEntrySuggestions.Build(
+            excuses
+                .OrderBy(e => e.To < now)
+                .ThenByDescending(e => e.From)
+                .ThenBy(e => e.Nickname, StringComparer.OrdinalIgnoreCase)
+                .Select(e => new DatedEntrySuggestions.Entry(
+                    e.ExcuseId, e.Nickname, $"{e.From:yyyy-MM-dd}→{e.To:yyyy-MM-dd}", StrikeAndExcuseMessages.ExcuseState(e.From, e.To, now))),
+            input);
 }

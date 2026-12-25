@@ -86,6 +86,52 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GET_my_strikes_requires_authentication()
+    {
+        var response = await _client.GetAsync("/api/v1/activity/me/strikes");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task GET_my_strikes_returns_404_for_an_unlinked_viewer()
+    {
+        var response = await _client.SendAsync(AuthorizedGet("/api/v1/activity/me/strikes", ValidToken));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task GET_my_strikes_returns_the_viewers_own_only()
+    {
+        await SeedClubAsync(_mainClubId, "Main Club");
+        await SeedMemberAsync(_viewerUserId, "ViewerNick", _viewerDiscordId, _mainClubId);
+        var otherUserId = Guid.NewGuid().ToString("N")[..24];
+        await SeedMemberAsync(otherUserId, "Other", (ulong)Random.Shared.NextInt64(1, long.MaxValue), _mainClubId);
+        var now = DateTimeOffset.UtcNow;
+        await using (var db = _fixture.CreateDbContext())
+        {
+            db.AddRange(
+                ClubMemberStrike.Create(_viewerUserId, now.AddDays(-1)),
+                ClubMemberStrike.Create(otherUserId, now.AddDays(-2)),
+                ClubMemberExcuse.Create(_viewerUserId, now, now.AddDays(3)),
+                ClubMemberExcuse.Create(otherUserId, now, now.AddDays(4)));
+            await db.SaveChangesAsync();
+        }
+
+        // Asking for someone else changes nothing.
+        var response = await _client.SendAsync(
+            AuthorizedGet($"/api/v1/activity/me/strikes?userId={otherUserId}", ValidToken));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var dto = await response.Content.ReadFromJsonAsync<MyStrikesDto>();
+        dto!.Strikes.Should().ContainSingle().Which.GivenAt.Should().BeCloseTo(now.AddDays(-1), TimeSpan.FromSeconds(1));
+        dto.Strikes[0].ExpiresAt.Should().BeAfter(dto.Strikes[0].GivenAt);
+        dto.Excuses.Should().ContainSingle().Which.To.Should().BeCloseTo(now.AddDays(3), TimeSpan.FromSeconds(1));
+        dto.MaxNumStrikes.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
     public async Task GET_config_returns_the_public_discord_client_id()
     {
         // Anonymous: the frontend fetches the (public) client id at runtime before the OAuth handshake,
@@ -197,6 +243,7 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
         dto.Linked.Should().BeNull();
         dto.Club.Should().BeNull();
         dto.OpenLinkRequest.Should().BeNull();
+        dto.LinkingAdmins.Should().BeEmpty();
     }
 
     [Fact]
@@ -341,9 +388,9 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
         var reminders = await GetJsonAsync<List<ReminderDto>>("/api/v1/activity/me/reminders");
         reminders.Should().BeEmpty();
 
-        // Add one (UTC, no time zone) — the confirmation DM is delivered by the stub.
+        // Add one (UTC) — the confirmation DM is delivered by the stub.
         var postResponse = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/reminders",
-            new AddReminderRequest("18:30", null, "Go play!"));
+            new AddReminderRequest("18:30", "UTC", "Go play!"));
         postResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var added = await postResponse.Content.ReadFromJsonAsync<AddReminderResultDto>();
         added!.DmDelivered.Should().BeTrue();
@@ -372,9 +419,9 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
     public async Task Adding_multiple_reminders_keeps_them_all()
     {
         await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/reminders",
-            new AddReminderRequest("07:00", null, null));
+            new AddReminderRequest("07:00", "UTC", null));
         await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/reminders",
-            new AddReminderRequest("19:30", null, "evening"));
+            new AddReminderRequest("19:30", "UTC", "evening"));
 
         var reminders = await GetJsonAsync<List<ReminderDto>>("/api/v1/activity/me/reminders");
 
@@ -388,7 +435,7 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
         _directMessages.DmsDisabled = true;
 
         var postResponse = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/reminders",
-            new AddReminderRequest("07:00", null, null));
+            new AddReminderRequest("07:00", "UTC", null));
 
         postResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var added = await postResponse.Content.ReadFromJsonAsync<AddReminderResultDto>();
@@ -406,6 +453,24 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
             new AddReminderRequest("half past six", null, null));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task POST_reminder_needs_a_time_zone_only_for_the_first_reminder()
+    {
+        var response = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/reminders",
+            new AddReminderRequest("18:30", null, null));
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/reminders",
+            new AddReminderRequest("18:30", "Europe/Berlin", null));
+        response = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/reminders",
+            new AddReminderRequest("9pm", null, null));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var added = await response.Content.ReadFromJsonAsync<AddReminderResultDto>();
+        added!.Reminder.LocalTime.Should().Be("21:00");
+        added.Reminder.TimeZoneId.Should().Be("Europe/Berlin");
     }
 
     [Fact]
@@ -449,6 +514,27 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
 
         cancelResponse = await _client.SendAsync(Authorized(HttpMethod.Delete, "/api/v1/activity/me/link-request"));
         cancelResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task POST_link_request_reads_any_form_of_the_profile_link()
+    {
+        var response = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/link-request",
+            new StartLinkRequest($" geoguessr.com/de/user/{_viewerUserId.ToUpperInvariant()}/?x=1 "));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var started = await response.Content.ReadFromJsonAsync<LinkRequestDto>();
+        started!.GeoGuessrUserId.Should().Be(_viewerUserId);
+    }
+
+    [Fact]
+    public async Task POST_link_request_says_what_is_wrong_with_a_link_to_another_page()
+    {
+        var response = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/link-request",
+            new StartLinkRequest($"https://www.geoguessr.com/maps/{_viewerUserId}"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("not a link to a GeoGuessr profile");
     }
 
     [Fact]

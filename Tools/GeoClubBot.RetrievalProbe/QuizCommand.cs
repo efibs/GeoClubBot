@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Entities;
+using Infrastructure.OutputAdapters.AI;
 using Infrastructure.OutputAdapters.AI.Regions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -84,7 +85,7 @@ public static class QuizCommand
             Console.Error.WriteLine("  The towns and regions could not be read: pictures with writing will come back unusable.");
         }
 
-        var rater = new QuizPictureRater(chat, stack.Catalog, images, budget, items, new NoQuizRounds(), places, Options.Create(settings.Ai),
+        var rater = new QuizPictureRater(chat, stack.Catalog, images, images, budget, items, new NoQuizRounds(), places, Options.Create(settings.Ai),
             Options.Create(settings.Quiz), TimeProvider.System, NullLogger<QuizPictureRater>.Instance);
 
         // As the nightly run draws: a random country at a time, so one large guide does not fill the report.
@@ -134,9 +135,11 @@ public static class QuizCommand
             report.Line();
             if (chat.LastReply is { } reply && QuizPictureRater.CountryCodeOf(picture) is { } pictureCode)
             {
+                var insetMapFound = await images.HasInsetMapAsync(picture.ImageUrl!, ct).ConfigureAwait(false);
+
                 // Read again as the rater read it, for what it does not keep: the map, the writing, the lesson.
-                var read = QuizRatingPrompt.Parse(reply, pictureCode, placeIndex);
-                report.Line($"- Map: {(read.IsMap ? "yes" : "no")} · lesson: {read.Lesson?.ToString() ?? "not said"} · writing: {read.PictureText ?? "none"}");
+                var read = QuizRatingPrompt.Parse(reply, pictureCode, placeIndex, insetMapFound);
+                report.Line($"- Map: {(read.IsMap ? "yes" : "no")} · inset map: {(insetMapFound ? "yes, by its margin" : read.HasInsetMap ? "yes, by the model" : "no")} · lesson: {read.Lesson?.ToString() ?? "not said"} · writing: {read.PictureText ?? "none"}");
                 if (read.Withheld.Count > 0)
                 {
                     report.Line($"- Withheld: {string.Join("; ", read.Withheld)}");
@@ -245,6 +248,12 @@ public static class QuizCommand
         public Task<IReadOnlyDictionary<Guid, string>> ReadContentHashesAsync(IReadOnlyCollection<Guid> chunkIds, int version, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyDictionary<Guid, string>>(new Dictionary<Guid, string>());
 
+        public Task WithholdAsync(
+            IReadOnlyCollection<Guid> chunkIds,
+            IReadOnlyCollection<AiQuizQuestionKind> kinds,
+            string reason,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
         public Task RemoveAsync(IReadOnlyCollection<Guid> chunkIds, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task<IReadOnlySet<Guid>> ReadAskableAsync(IReadOnlyCollection<Guid> chunkIds, int version, CancellationToken cancellationToken = default) =>
@@ -303,10 +312,11 @@ public static class QuizCommand
     /// The relay the rater reads pictures from, standing in for the bot's: each picture is downloaded
     /// from its link (GET only), saved here to look at, and handed to the model inline, as the bot hands it.
     /// </summary>
-    private sealed class PictureFolder : IImageRelay, IDisposable
+    private sealed class PictureFolder : IImageRelay, IInsetMapDetector, IDisposable
     {
         private readonly HttpClient _http = new(new ReadOnlyHttpHandler(new HttpClientHandler())) { Timeout = TimeSpan.FromSeconds(30) };
         private readonly Dictionary<string, string> _paths = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, bool> _insetMaps = new(StringComparer.Ordinal);
         private readonly string? _publicBaseUrl;
 
         public PictureFolder(string directory, string? publicBaseUrl)
@@ -322,6 +332,26 @@ public static class QuizCommand
         public bool IsEnabled => true;
 
         public string? PathOf(string imageUrl) => _paths.GetValueOrDefault(imageUrl);
+
+        /// <summary>The bot's own check for a map over the photo's edge (#625), on the picture's bytes as served.</summary>
+        public async Task<bool> HasInsetMapAsync(string imageUrl, CancellationToken cancellationToken = default)
+        {
+            if (_insetMaps.TryGetValue(imageUrl, out var known))
+            {
+                return known;
+            }
+
+            try
+            {
+                var bytes = await _http.GetByteArrayAsync(RelayedImageUrl.Rebase(imageUrl, _publicBaseUrl), cancellationToken).ConfigureAwait(false);
+                return _insetMaps[imageUrl] = SkiaInsetMapDetector.HasInsetMap(bytes);
+            }
+            catch (HttpRequestException exception)
+            {
+                Console.Error.WriteLine($"  {imageUrl} could not be checked for an inset map ({exception.Message}).");
+                return false;
+            }
+        }
 
         public async Task<string?> ReadAsDataUrlAsync(string imageUrl, CancellationToken cancellationToken = default)
         {

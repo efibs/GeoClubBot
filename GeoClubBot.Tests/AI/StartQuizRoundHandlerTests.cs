@@ -40,6 +40,7 @@ public sealed class StartQuizRoundHandlerTests
     private readonly IChatModelClient _chat = Substitute.For<IChatModelClient>();
     private readonly IChatModelCatalog _catalog = Substitute.For<IChatModelCatalog>();
     private readonly IImageRelay _relay = Substitute.For<IImageRelay>();
+    private readonly IInsetMapDetector _insetMaps = Substitute.For<IInsetMapDetector>();
     private readonly IAiBudgetRepository _budget = Substitute.For<IAiBudgetRepository>();
     private readonly IPlaceDirectory _places = Substitute.For<IPlaceDirectory>();
     private readonly IQuizPictureComposer _composer = Substitute.For<IQuizPictureComposer>();
@@ -151,6 +152,62 @@ public sealed class StartQuizRoundHandlerTests
         _chat.CompleteAsync(Arg.Any<AiChatRequest>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<AiChatResponse>.Success(new AiChatResponse("Same kind: yes\nGiven away: no", Model, new AiTokenUsage(100, 10)))));
         return (estonia, latvia, finland, lithuania);
+    }
+
+    [Fact]
+    public async Task ARatedPhotoWithAMapOverItsEdge_LosesItsCountryAndRegionQuestions_AndAnotherIsDrawn()
+    {
+        var withMap = QuizRounds.Picture("Volcanoes can be seen in the northwest of the country.");
+        var plain = QuizRounds.Picture("Estonian bollards carry a red reflector on a black band.");
+        _chunks.AddRange([withMap, plain]);
+        _items.DrawAsync(Arg.Any<QuizItemDraw>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(
+                Task.FromResult<IReadOnlyList<AiQuizItem>>([Item(withMap, AiQuizQuestionKind.Region, "Saaremaa")]),
+                Task.FromResult<IReadOnlyList<AiQuizItem>>([Item(plain, AiQuizQuestionKind.Country, "Estonia")]));
+        _insetMaps.HasInsetMapAsync(withMap.ImageUrl!, Arg.Any<CancellationToken>()).Returns(Task.FromResult(true));
+
+        var result = await Handler().Handle(Command(), CancellationToken.None);
+
+        result.Value.ChunkId.Should().Be(plain.Id);
+        await _items.Received(1).WithholdAsync(
+            Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Single() == withMap.Id),
+            Arg.Is<IReadOnlyCollection<AiQuizQuestionKind>>(kinds => kinds.SequenceEqual(new[] { AiQuizQuestionKind.Country, AiQuizQuestionKind.Region })),
+            Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _chat.DidNotReceiveWithAnyArgs().CompleteAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task AClueQuestion_IsStillAsked_OfAPhotoWithAMapOverItsEdge()
+    {
+        Rated(AiQuizQuestionKind.Clue, "The red reflector", AiQuizDifficulty.Easy);
+        _insetMaps.HasInsetMapAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(true));
+
+        var result = await Handler().Handle(Command("Estonia"), CancellationToken.None);
+
+        result.Value.Kind.Should().Be(AiQuizQuestionKind.Clue);
+    }
+
+    [Fact]
+    public async Task NothingIsRatedOnTheSpot_OfAPhotoWithAMapOverItsEdge_WhenNoClueQuestionIsWanted()
+    {
+        _index.SampleAsync(Arg.Any<KnowledgeSample>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<KnowledgeHit>>([QuizRounds.Picture("Estonian bollards carry a red reflector on a black band, unlike Latvian ones.")]));
+        _insetMaps.HasInsetMapAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(true));
+
+        (await Handler().Handle(Command(), CancellationToken.None)).Error.Code.Should().Be(QuizErrorCodes.NotReady);
+
+        await _chat.DidNotReceiveWithAnyArgs().CompleteAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task WhichOne_NeverShowsAPhotoWithAMapOverItsEdge()
+    {
+        var (_, _, finland, _) = WhichOneScene();
+        _insetMaps.HasInsetMapAsync(finland.ImageUrl!, Arg.Any<CancellationToken>()).Returns(Task.FromResult(true));
+
+        (await Handler().Handle(Command() with { WhichOne = true }, CancellationToken.None)).Error.Code.Should().Be(QuizErrorCodes.NotReady);
+
+        await _chat.DidNotReceiveWithAnyArgs().CompleteAsync(default!, default);
     }
 
     [Fact]
@@ -451,7 +508,7 @@ public sealed class StartQuizRoundHandlerTests
         var retrieval = Options.Create(new AiRetrievalConfiguration());
         var countries = new KnowledgeCountryDirectory(_index, retrieval, TimeProvider.System, NullLogger<KnowledgeCountryDirectory>.Instance);
         var overlap = new MainGuideOverlap(_index, countries, retrieval, NullLogger<MainGuideOverlap>.Instance);
-        var rater = new QuizPictureRater(_chat, _catalog, _relay, _budget, _items, _rounds, new KnownPlaceDirectory(_places), Options.Create(_ai),
+        var rater = new QuizPictureRater(_chat, _catalog, _relay, _insetMaps, _budget, _items, _rounds, new KnownPlaceDirectory(_places), Options.Create(_ai),
             Options.Create(_settings), TimeProvider.System, NullLogger<QuizPictureRater>.Instance);
 
         var lookAlikes = new QuizLookAlikeQuestion(_index, _items, _reports, _relay, _composer, rater, _chat, _catalog, _budget, TimeProvider.System,

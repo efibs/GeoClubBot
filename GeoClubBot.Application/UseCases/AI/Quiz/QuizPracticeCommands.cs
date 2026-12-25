@@ -47,6 +47,7 @@ public sealed partial class StartQuizPracticeHandler(
     IAiQuizItemRepository items,
     IAiQuizReportRepository reports,
     IKnowledgeIndex knowledgeIndex,
+    IInsetMapDetector insetMaps,
     KnowledgeCountryDirectory countryDirectory,
     IOptions<AiQuizConfiguration> configuration,
     IOptions<AiConfiguration> aiConfiguration,
@@ -92,7 +93,7 @@ public sealed partial class StartQuizPracticeHandler(
                 return new QuizPracticeQuestion(review, IsReview: true, progress);
             }
 
-            // Its picture is gone from the index, or its question was retired: it cannot come back.
+            // Its picture is gone from the index or shows the answer on an inset map, or its question was retired: it cannot come back.
             practice.Remove(card);
             LogDropped(logger, card.ChunkId, card.Kind, request.UserId);
         }
@@ -123,7 +124,9 @@ public sealed partial class StartQuizPracticeHandler(
         }
 
         var hits = await knowledgeIndex.ReadChunksAsync([card.ChunkId], cancellationToken).ConfigureAwait(false);
-        return hits.FirstOrDefault(hit => hit.Id == card.ChunkId) is { ImageUrl: not null } hit
+        return hits.FirstOrDefault(hit => hit.Id == card.ChunkId) is { ImageUrl: { } imageUrl } hit
+               && !(QuizRatingPrompt.ToldByAnInsetMap.Contains(card.Kind)
+                    && await insetMaps.HasInsetMapAsync(imageUrl, cancellationToken).ConfigureAwait(false))
             ? StartQuizRoundHandler.ToRound(hit, question, countryName, draw, settings, now)
             : null;
     }

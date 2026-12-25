@@ -28,6 +28,7 @@ using UseCases.UseCases.ClubMemberActivity.ActivityCheckPhases;
 using UseCases.UseCases.ClubMembers;
 using UseCases.UseCases.MemberPrivateChannels;
 using UseCases.UseCases.ReleaseNotes;
+using UseCases.UseCases.Strikes;
 
 namespace GeoClubBot.Tests.Integration.UseCases;
 
@@ -153,6 +154,7 @@ public sealed class MediatorTestHost : IDisposable
         services.AddTransient<ActivityStatusCalculator>();
         services.AddTransient<ActivityAverageXpRollupStep>();
         services.AddTransient<MissionCompletionReportStep>();
+        services.AddTransient<NewStrikeNotifier>();
 
         // Mirrors AiServices: the answer path matches questions against the index's country names,
         // read through this cache from the substituted index, and skips the query planner for a while

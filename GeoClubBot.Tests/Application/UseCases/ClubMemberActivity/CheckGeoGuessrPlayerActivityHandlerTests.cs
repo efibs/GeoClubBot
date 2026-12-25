@@ -6,12 +6,15 @@ using MediatR;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using UseCases.OutputPorts.Discord;
 using UseCases.OutputPorts.GeoGuessr;
 using UseCases.OutputPorts.Notifications;
 using UseCases.OutputPorts.Repositories;
 using UseCases.UseCases.ClubMemberActivity;
 using UseCases.UseCases.ClubMemberActivity.ActivityCheckPhases;
 using UseCases.UseCases.ClubMembers;
+using UseCases.UseCases.Strikes;
+using Utilities;
 using Xunit;
 
 namespace GeoClubBot.Tests.Application.UseCases.ClubMemberActivity;
@@ -26,6 +29,7 @@ public sealed class CheckGeoGuessrPlayerActivityHandlerTests
     private static readonly Guid ClubId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private const string UserId = "user-1";
     private const string Nickname = "Player1";
+    private const ulong DiscordUserId = 42;
 
     private readonly IGeoGuessrClientFactory _clientFactory = Substitute.For<IGeoGuessrClientFactory>();
     private readonly IGeoGuessrClient _client = Substitute.For<IGeoGuessrClient>();
@@ -39,6 +43,7 @@ public sealed class CheckGeoGuessrPlayerActivityHandlerTests
     private readonly IActivityStatusMessageSender _messageSender = Substitute.For<IActivityStatusMessageSender>();
     private readonly IActivityReportPublishGate _publishGate = Substitute.For<IActivityReportPublishGate>();
     private readonly IGeoGuessrActivityReader _activityReader = Substitute.For<IGeoGuessrActivityReader>();
+    private readonly IDiscordDirectMessageAccess _directMessages = Substitute.For<IDiscordDirectMessageAccess>();
     private readonly IMissionClaimRepository _missionClaims = Substitute.For<IMissionClaimRepository>();
 
     private readonly GeoGuessrClubEntry _clubEntry = new() { ClubId = ClubId, NcfaToken = "x", IsMain = true };
@@ -65,7 +70,7 @@ public sealed class CheckGeoGuessrPlayerActivityHandlerTests
     public CheckGeoGuessrPlayerActivityHandlerTests()
     {
         var joinedAt = DateTimeOffset.UtcNow.AddMonths(-6);
-        var user = GeoGuessrUser.Create(UserId, Nickname);
+        var user = GeoGuessrUser.Create(UserId, Nickname, DiscordUserId);
 
         _clientFactory.CreateClient(Arg.Any<Guid>()).Returns(_client);
         _client.ReadClubMembersAsync(ClubId, Arg.Any<CancellationToken>())
@@ -120,9 +125,9 @@ public sealed class CheckGeoGuessrPlayerActivityHandlerTests
 
         statuses.Should().ContainSingle();
         statuses[0].TargetAchieved.Should().BeFalse();
-        statuses[0].FailedRequirementsText.Should().Be("missions 1/2");
+        statuses[0].FailedRequirementsText.Should().Be("club missions 1/2");
         await _messageSender.Received(1).SendActivityStatusUpdateMessageAsync(
-            Arg.Any<List<ClubMemberActivityStatus>>(), "club", "streak 6 · missions 2", Arg.Any<CancellationToken>());
+            Arg.Any<List<ClubMemberActivityStatus>>(), "club", "streak 6 · club missions 2", 3, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -258,6 +263,53 @@ public sealed class CheckGeoGuessrPlayerActivityHandlerTests
         await _messageSender.DidNotReceiveWithAnyArgs().SendMissionCompletionMessageAsync(default!, default!, default);
     }
 
+    [Fact]
+    public async Task Handle_TellsTheStruckMember_OnlyOnceTheStrikeIsSaved()
+    {
+        await CreateHandler().Handle(new CheckGeoGuessrPlayerActivityCommand(ClubId), CancellationToken.None);
+
+        Received.InOrder(() =>
+        {
+            _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>());
+            _directMessages.SendDirectMessageAsync(
+                DiscordUserId, Arg.Is<string>(m => m!.Contains("1 of 3 strikes")), Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Fact]
+    public async Task Handle_TellsNobody_WhenTheStrikesCouldNotBeSaved()
+    {
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns<Task>(_ => throw new InvalidOperationException("db"));
+
+        var act = () => CreateHandler().Handle(new CheckGeoGuessrPlayerActivityCommand(ClubId), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        await _directMessages.DidNotReceiveWithAnyArgs().SendDirectMessageAsync(default, default!);
+    }
+
+    [Fact]
+    public async Task Handle_TellsTheStruckMember_EvenWhenTheReportFails()
+    {
+        _messageSender.SendActivityStatusUpdateMessageAsync(default!, default!, default!, default)
+            .ReturnsForAnyArgs(_ => throw new InvalidOperationException("Discord"));
+
+        var act = () => CreateHandler().Handle(new CheckGeoGuessrPlayerActivityCommand(ClubId), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        await _directMessages.ReceivedWithAnyArgs(1).SendDirectMessageAsync(default, default!);
+    }
+
+    [Fact]
+    public async Task Handle_Succeeds_WhenTheMemberCannotBeTold()
+    {
+        _directMessages.SendDirectMessageAsync(default, default!)
+            .ReturnsForAnyArgs<Result>(_ => throw new HttpRequestException("Discord"));
+
+        var statuses = await CreateHandler().Handle(new CheckGeoGuessrPlayerActivityCommand(ClubId), CancellationToken.None);
+
+        statuses.Should().ContainSingle();
+    }
+
     private CheckGeoGuessrPlayerActivityHandler CreateHandler()
     {
         var geoGuessrConfig = new GeoGuessrConfiguration
@@ -275,6 +327,9 @@ public sealed class CheckGeoGuessrPlayerActivityHandlerTests
             new MissionCompletionReportStep(
                 _missionClaims, _messageSender,
                 Options.Create(new MissionClaimTrackingConfiguration { Schedule = "0 0 * ? * * *" })),
+            new NewStrikeNotifier(
+                Substitute.For<IDiscordMessageAccess>(), _directMessages, _clubMembers, _mediator, Options.Create(_activityConfig), TimeProvider.System,
+                NullLogger<NewStrikeNotifier>.Instance),
             _excuses,
             _history,
             _clubs,

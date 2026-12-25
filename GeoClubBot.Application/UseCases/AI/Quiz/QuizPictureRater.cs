@@ -35,11 +35,13 @@ public readonly record struct QuizRatingOutcome(QuizRatingOutcomeKind Kind, AiQu
 /// nightly run and by a quiz that found no rated picture to ask; each claims the request from its own
 /// share of the day before asking. The writing the model copies off the picture is checked against the
 /// known towns and regions (#538); a picture with writing is left for a later run while they cannot be read.
+/// A photo with a map set over its edge (#625) is asked about for its clue question alone.
 /// </summary>
 public sealed partial class QuizPictureRater(
     IChatModelClient chatClient,
     IChatModelCatalog modelCatalog,
     IImageRelay imageRelay,
+    IInsetMapDetector insetMaps,
     IAiBudgetRepository budget,
     IAiQuizItemRepository items,
     IAiQuizRoundRepository rounds,
@@ -64,6 +66,13 @@ public sealed partial class QuizPictureRater(
     {
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{hit.ImageUrl}\n{hit.Text}"));
         return Convert.ToHexString(bytes, 0, 16);
+    }
+
+    /// <summary>Whether a map set over the photo's edge gives the place away (#625), by the pixels alone.</summary>
+    public async Task<bool> HasInsetMapAsync(KnowledgeHit picture, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(picture);
+        return picture.ImageUrl is { } imageUrl && await insetMaps.HasInsetMapAsync(imageUrl, cancellationToken).ConfigureAwait(false);
     }
 
     public int Version => VersionOf(quizConfiguration.Value);
@@ -111,7 +120,8 @@ public sealed partial class QuizPictureRater(
         // Inline when the relay holds a copy, so rating never depends on the provider reaching this host.
         var inline = await imageRelay.ReadAsDataUrlAsync(picture.ImageUrl, cancellationToken).ConfigureAwait(false);
         var image = string.IsNullOrEmpty(inline) ? picture.ImageUrl : inline;
-        var messages = QuizRatingPrompt.BuildMessages(picture, IsoCountries.NameOf(code), image);
+        var insetMap = await HasInsetMapAsync(picture, cancellationToken).ConfigureAwait(false);
+        var messages = QuizRatingPrompt.BuildMessages(picture, IsoCountries.NameOf(code), image, insetMap);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, quizConfiguration.Value.Rating.TimeoutSeconds)));
@@ -153,11 +163,11 @@ public sealed partial class QuizPictureRater(
         }
 
         // Countries and domains need no list; the towns and regions are read only for a picture with writing.
-        var rating = QuizRatingPrompt.Parse(response.Text, code, PlaceIndex.Empty);
+        var rating = QuizRatingPrompt.Parse(response.Text, code, PlaceIndex.Empty, insetMap);
         if (rating.PlacesUnchecked)
         {
             var places = await placeDirectory.ReadAsync(cancellationToken).ConfigureAwait(false);
-            rating = QuizRatingPrompt.Parse(response.Text, code, places);
+            rating = QuizRatingPrompt.Parse(response.Text, code, places, insetMap);
         }
 
         if (!rating.Understood)

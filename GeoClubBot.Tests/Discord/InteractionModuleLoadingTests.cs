@@ -1,10 +1,13 @@
 using System.Text.RegularExpressions;
+using Configuration;
 using Constants;
 using Discord;
 using Discord.Interactions;
 using Entities;
 using FluentAssertions;
 using GeoClubBot.Discord.InputAdapters.Interactions.AI;
+using GeoClubBot.Discord.InputAdapters.Interactions.Confirmations;
+using GeoClubBot.Discord.InputAdapters.Interactions.Help;
 using GeoClubBot.Tests.TestBuilders;
 using NSubstitute;
 using UseCases.OutputPorts.Repositories;
@@ -52,6 +55,36 @@ public sealed partial class InteractionModuleLoadingTests
         }
 
         problems.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Discord must refuse what <c>ActivityViews:MaxDaysBack</c> would reject (#646), and leaving the option out
+    /// must stay within the limit.
+    /// </summary>
+    [Theory]
+    [InlineData(null, 14, 7)]
+    [InlineData(30, 30, 7)]
+    [InlineData(5, 5, 5)]
+    public async Task Every_last_days_command_offers_only_the_configured_days(int? configured, int max, int defaultDays)
+    {
+        using var modules = configured is { } days
+            ? await LoadedInteractionModules.LoadAsync(new ActivityViewsConfiguration { MaxDaysBack = days })
+            : await LoadedInteractionModules.LoadAsync();
+
+        var options = modules.Service.SlashCommands
+            .Select(command => (Path: string.Join(' ', GroupNames(command.Module).Append(command.Name)), command.Parameters))
+            .Where(command => command.Path.Contains("last-days"))
+            .ToDictionary(command => command.Path, command => command.Parameters.Single(p => p.Name == "days"));
+
+        options.Keys.Should().BeEquivalentTo(
+            "my-activity last-days", "member-activity last-days by-nickname", "member-activity last-days by-user");
+        options.Values.Should().AllSatisfy(option =>
+        {
+            option.MinValue.Should().Be(1);
+            option.MaxValue.Should().Be(max);
+            option.DefaultValue.Should().Be(defaultDays);
+            option.Description.Should().Be($"How many days back to include, up to {max}");
+        });
     }
 
     /// <summary>
@@ -136,6 +169,46 @@ public sealed partial class InteractionModuleLoadingTests
         ignored.Should().BeEmpty("Discord ignores these subcommands' [DefaultMemberPermissions]; use [RequireUserPermission]");
     }
 
+    /// <summary>
+    /// A command refused on use, in a group Discord lists for everyone, must say so in the list (#645); one
+    /// that everyone may run, or that Discord hides from those who may not, must not claim it.
+    /// </summary>
+    [Fact]
+    public async Task Exactly_the_commands_members_see_but_may_not_run_are_marked_as_admin()
+    {
+        using var modules = await LoadedInteractionModules.LoadAsync();
+
+        var commands = modules.Service.SlashCommands
+            .Select(command => (
+                Path: $"/{string.Join(' ', GroupNames(command.Module).Append(command.Name))}",
+                Restricted: IsListedButRefused(command),
+                Marked: command.Description.StartsWith(BotManual.AdminPrefix, StringComparison.Ordinal)))
+            .ToList();
+
+        commands.Where(c => c.Restricted).Should().NotBeEmpty();
+        commands.Where(c => c.Restricted && !c.Marked).Select(c => c.Path)
+            .Should().BeEmpty($"members see these commands but may not run them: start their descriptions with '{BotManual.AdminPrefix}'");
+        commands.Where(c => c.Marked && !c.Restricted).Select(c => c.Path)
+            .Should().BeEmpty("everyone who sees these commands may run them");
+    }
+
+    /// <summary>Whether running the command takes a permission that Discord does not already ask for to list it.</summary>
+    private static bool IsListedButRefused(SlashCommandInfo command)
+    {
+        var registered = command.IsTopLevelCommand
+            ? (command.DefaultMemberPermissions ?? 0) | (command.Module.DefaultMemberPermissions ?? 0)
+            : TopLevelGroup(command.Module).DefaultMemberPermissions ?? 0;
+
+        var preconditions = command.Preconditions.AsEnumerable();
+        for (ModuleInfo? module = command.Module; module is not null; module = module.Parent)
+        {
+            preconditions = preconditions.Concat(module.Preconditions);
+        }
+
+        return preconditions.OfType<RequireUserPermissionAttribute>()
+            .Any(p => ((p.GuildPermission ?? 0) & ~registered) != 0);
+    }
+
     [Theory]
     [InlineData(ComponentIds.HelpFeatureMenuId)]
     [InlineData("help-page:ai:1")]
@@ -148,6 +221,22 @@ public sealed partial class InteractionModuleLoadingTests
         interaction.Data.CustomId.Returns(id);
 
         modules.Service.SearchComponentCommand(interaction).IsSuccess.Should().BeTrue($"the id '{id}' must reach a handler");
+    }
+
+    [Fact]
+    public async Task The_confirmation_buttons_reach_their_handlers()
+    {
+        using var modules = await LoadedInteractionModules.LoadAsync();
+
+        var ids = ButtonIdsOf(ConfirmationPrompts.Buttons(Guid.NewGuid().ToString("N"))).ToList();
+
+        ids.Should().HaveCount(2);
+        foreach (var id in ids)
+        {
+            var interaction = Substitute.For<IComponentInteraction>();
+            interaction.Data.CustomId.Returns(id);
+            modules.Service.SearchComponentCommand(interaction).IsSuccess.Should().BeTrue($"the id '{id}' must reach a handler");
+        }
     }
 
     private static ModuleInfo TopLevelGroup(ModuleInfo module)

@@ -37,7 +37,7 @@ public sealed class ActivityRulesTests
         });
         rules.ExcludedFromRuleXp.Should().BeEquivalentTo([ClubXpActivityKind.BoardClearBonus]);
         rules.MaxCountedPerWeek.Should().ContainKey(ClubXpActivityKind.BoardMission).WhoseValue.Should().Be(3);
-        rules.Describe().Should().Be("streak 6 · missions 2");
+        rules.Describe().Should().Be("streak 6 · club missions 2");
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public sealed class ActivityRulesTests
         });
         rules.MinRuleXp.Should().Be(100);
         rules.ExcludedFromRuleXp.Should().BeEmpty();
-        rules.Describe().Should().Be("streak 5 · 100XP");
+        rules.Describe().Should().Be("streak 5 · rule XP 100");
     }
 
     [Fact]

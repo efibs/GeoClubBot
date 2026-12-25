@@ -75,11 +75,22 @@ public sealed partial class QuizLookAlikeQuestion(
         var hits = await knowledgeIndex.ReadChunksAsync([.. drawn.Select(item => item.ChunkId)], cancellationToken).ConfigureAwait(false);
         var targets = hits
             .Where(hit => hit.ImageUrl is not null && QuizPictureRater.CountryCodeOf(hit) is not null)
-            .Where(hit => !retired.Contains((hit.Id, AiQuizQuestionKind.WhichOne)))
-            .Take(MaxTargets);
+            .Where(hit => !retired.Contains((hit.Id, AiQuizQuestionKind.WhichOne)));
 
+        var tried = 0;
         foreach (var target in targets)
         {
+            // A map set over the photo's edge shows the country (#625).
+            if (await rater.HasInsetMapAsync(target, cancellationToken).ConfigureAwait(false))
+            {
+                continue;
+            }
+
+            if (tried++ == MaxTargets)
+            {
+                break;
+            }
+
             var pictures = await FindLookAlikesAsync(target, cancellationToken).ConfigureAwait(false);
             if (pictures is null)
             {
@@ -89,7 +100,8 @@ public sealed partial class QuizLookAlikeQuestion(
             var order = Enumerable.Range(0, Letters.Count).ToArray();
             Random.Shared.Shuffle(order);
             var shown = order.Select(index => pictures[index]).ToList();
-            if (composer.Compose([.. shown.Select(picture => picture.Bytes)]) is not { } composed)
+            var composed = composer.Compose([.. shown.Select(picture => picture.Bytes)]);
+            if (composed is null)
             {
                 continue;
             }
@@ -179,15 +191,17 @@ public sealed partial class QuizLookAlikeQuestion(
                 break;
             }
 
+            var other = QuizPictureRater.CountryCodeOf(candidate);
             if (candidate.ImageUrl is null
                 || !askable.Contains(candidate.Id)
-                || QuizPictureRater.CountryCodeOf(candidate) is not { } other
+                || other is null
                 || !countries.Add(other))
             {
                 continue;
             }
 
-            if (await ReadBytesAsync(candidate, cancellationToken).ConfigureAwait(false) is { } bytes)
+            if (!await rater.HasInsetMapAsync(candidate, cancellationToken).ConfigureAwait(false)
+                && await ReadBytesAsync(candidate, cancellationToken).ConfigureAwait(false) is { } bytes)
             {
                 pictures.Add(new LookAlike(candidate, other, bytes));
             }

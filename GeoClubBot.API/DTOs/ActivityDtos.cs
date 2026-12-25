@@ -31,7 +31,8 @@ public record ViewerDto(string Nickname);
 
 public record LeaderboardEntryDto(int Rank, string Nickname, double AverageXp);
 
-public record ChallengeResultDto(string Difficulty, IReadOnlyList<ChallengePlayerDto> Players);
+/// <param name="PlayUrl">Where the challenge is played, or null when there is nothing to open.</param>
+public record ChallengeResultDto(string Difficulty, string? PlayUrl, IReadOnlyList<ChallengePlayerDto> Players);
 
 public record ChallengePlayerDto(int Rank, string Nickname, string TotalScore, string TotalDistance);
 

@@ -76,6 +76,9 @@ test('walks through the account-linking flow', async ({ page }) => {
   const withRequest = {
     ...unlinked,
     openLinkRequest: { geoGuessrUserId: userId, oneTimePassword: 'otp-9876' },
+    linkingAdmins: [
+      { name: 'Example Admin', profileUrl: `https://www.geoguessr.com/user/${'0'.repeat(24)}` },
+    ],
   };
 
   // /me flips to the open-request shape once the POST happened.
@@ -107,7 +110,13 @@ test('walks through the account-linking flow', async ({ page }) => {
   await page.getByTestId('link-start').click();
 
   await expect(page.getByTestId('link-otp')).toContainText('otp-9876');
+  await expect(page.getByTestId('link-whom')).toContainText('Example Admin');
 
   await page.getByTestId('link-cancel').click();
+  await page.getByTestId('confirm-cancel').click();
+  await expect(page.getByTestId('link-otp')).toBeVisible();
+
+  await page.getByTestId('link-cancel').click();
+  await page.getByTestId('confirm-accept').click();
   await expect(page.getByTestId('link-profile-input')).toBeVisible();
 });

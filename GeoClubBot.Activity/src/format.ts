@@ -1,16 +1,19 @@
 import type { MissionCompletionDto } from './types';
 
-/** Leaderboard depth presets. `historyDepth` is the number of recent XP intervals averaged. */
+/** Leaderboard depth presets. `historyDepth` is the number of un-excused weekly checks averaged. */
 export interface DepthOption {
   label: string;
+  /** Contains the visible label, so voice control finds the button by what it shows. */
+  accessibleLabel: string;
   value: number;
 }
 
-export const depthOptions: DepthOption[] = [
-  { label: 'Recent', value: 4 },
-  { label: 'Standard', value: 8 },
-  { label: 'Extended', value: 14 },
-];
+// The labels are built from the depth sent to the server, so they cannot drift apart.
+export const depthOptions: DepthOption[] = [4, 8, 14].map((value) => ({
+  label: `${value} weekly checks`,
+  accessibleLabel: `Average over the last ${value} weekly checks`,
+  value,
+}));
 
 export const defaultHistoryDepth = depthOptions[0].value;
 
@@ -132,10 +135,38 @@ export function formatDate(iso: string): string {
 }
 
 /**
+ * The calendar day an excuse starts or ends on. Admins enter those as UTC days, so in local time the
+ * end of the last day would read as the day after.
+ */
+export function formatExcuseDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** The day {@link formatExcuseDay} shows, as "yyyy-MM-dd" for an `<input type="date">`. */
+export function toExcuseDayInputValue(iso: string): string {
+  return new Date(iso).toISOString().slice(0, 10);
+}
+
+/** The last moment of an excuse whose last day was picked as "yyyy-MM-dd": that whole UTC day counts. */
+export function endOfExcuseDay(value: string): string {
+  return `${value}T23:59:59.999Z`;
+}
+
+/** E.g. `1 of 2 strikes`, or `3 strikes, only 2 allowed` once over the limit (as the bot says it). */
+export function formatStrikeCount(count: number, max: number): string {
+  const strikes = (n: number) => `${n} ${n === 1 ? 'strike' : 'strikes'}`;
+  return count > max ? `${strikes(count)}, only ${max} allowed` : `${count} of ${strikes(max)}`;
+}
+
+/**
  * The local calendar date ("yyyy-MM-dd") of an ISO timestamp, for `<input type="date">`. Uses the
- * same local time zone as {@link formatDate}, so a value edited in a form matches the one displayed
- * in the list — unlike `iso.slice(0, 10)`, which reads the UTC date and is a day off for instants
- * stored at local midnight.
+ * same local time zone as {@link formatDate}. The days of an excuse are UTC days instead:
+ * {@link toExcuseDayInputValue}.
  */
 export function toDateInputValue(iso: string): string {
   const date = new Date(iso);
@@ -143,6 +174,11 @@ export function toDateInputValue(iso: string): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+/** {@link formatDate} for a date input's value ("yyyy-MM-dd"), which names a day, not an instant. */
+export function formatDateInputValue(value: string): string {
+  return formatDate(`${value}T00:00:00`);
 }
 
 /** Today's local calendar date ("yyyy-MM-dd"), for seeding an `<input type="date">`. */

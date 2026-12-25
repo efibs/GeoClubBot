@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, useId, watch } from 'vue';
 import type { BoardDto, BoardTileDto, ClaimState, MissionBoardDto } from '../types';
+import FactRow from './FactRow.vue';
 import { formatRelative } from '../format';
 
 const props = defineProps<{ board: MissionBoardDto }>();
@@ -19,6 +20,26 @@ const openClaims = computed(() =>
     .sort((a, b) => (a.claimedAt ?? '').localeCompare(b.claimedAt ?? '')),
 );
 
+const freeMissions = computed(
+  () => currentBoard.value?.tiles.filter((t) => t.state === 'free') ?? [],
+);
+
+// The tapped tile, kept by mission id so its details follow the mission through a refresh.
+const detailsId = useId();
+const selectedId = ref<string | null>(null);
+const selectedTile = computed(() =>
+  currentBoard.value?.tiles.find((t) => t.missionId === selectedId.value),
+);
+
+// The next board or a new week took the mission away: forget it, so it can't reopen by itself.
+watch(selectedTile, (tile) => {
+  if (!tile) selectedId.value = null;
+});
+
+function toggleTile(tile: BoardTileDto): void {
+  selectedId.value = selectedId.value === tile.missionId ? null : tile.missionId;
+}
+
 const totals = computed(() => {
   const tiles = props.board.boards.flatMap((b) => b.tiles);
   return { done: tiles.filter((t) => t.state === 'completed').length, all: tiles.length };
@@ -27,7 +48,7 @@ const totals = computed(() => {
 const claimStateText: Record<ClaimState, string> = {
   ClaimAvailable: 'You can claim a mission now',
   HoldingOpenMission: 'Finish your open mission (or request help)',
-  ClaimedThisCycle: 'Claimed today — next claim after the reset',
+  ClaimedThisCycle: 'Daily claim used — next one after the reset',
   NoneFree: 'No mission is free right now',
 };
 
@@ -38,10 +59,20 @@ function boardStatus(board: BoardDto): string {
     : 'locked';
 }
 
+function holderText(tile: BoardTileDto): string {
+  if (tile.state === 'free') return 'Free to claim';
+  const who = tile.claimedByViewer ? 'you' : (tile.claimerNickname ?? '?');
+  return `${tile.state === 'completed' ? 'Finished' : 'Claimed'} by ${who}`;
+}
+
+// Only an open mission still needs help.
+function needsHelp(tile: BoardTileDto): boolean {
+  return tile.state === 'claimed' && tile.helpRequested;
+}
+
 function tileTitle(tile: BoardTileDto): string {
-  const who = tile.claimerNickname ? ` — ${tile.claimerNickname}` : '';
-  const help = tile.helpRequested ? ' · help requested' : '';
-  return `${tile.title} (${tile.currentProgress}/${tile.targetProgress})${who}${help}`;
+  const help = needsHelp(tile) ? ' · help requested' : '';
+  return `${tile.title} (${tile.currentProgress}/${tile.targetProgress}) — ${holderText(tile)}${help}`;
 }
 </script>
 
@@ -82,13 +113,25 @@ function tileTitle(tile: BoardTileDto): string {
       data-testid="tile-grid"
     >
       <!-- State is shown by the mark as well as the colour, never by colour alone. -->
-      <div
+      <button
         v-for="tile in currentBoard.tiles"
         :key="tile.missionId"
+        type="button"
         class="tile"
-        :class="[tile.state, { mine: tile.claimedByViewer, helped: tile.helpedByViewer }]"
+        :class="[
+          tile.state,
+          {
+            mine: tile.claimedByViewer,
+            helped: tile.helpedByViewer,
+            selected: tile.missionId === selectedTile?.missionId,
+          },
+        ]"
         :title="tileTitle(tile)"
+        :aria-label="tileTitle(tile)"
+        :aria-expanded="tile.missionId === selectedTile?.missionId"
+        :aria-controls="tile.missionId === selectedTile?.missionId ? detailsId : undefined"
         :data-testid="`tile-${tile.state}`"
+        @click="toggleTile(tile)"
       >
         <span class="tile-mark">
           {{
@@ -101,7 +144,19 @@ function tileTitle(tile: BoardTileDto): string {
                 : ''
           }}
         </span>
-      </div>
+      </button>
+    </div>
+
+    <div v-if="selectedTile" :id="detailsId" class="tile-details" data-testid="tile-details">
+      <p class="tile-details-title">{{ selectedTile.title }}</p>
+      <FactRow label="Progress">
+        {{ selectedTile.currentProgress }}/{{ selectedTile.targetProgress }}
+      </FactRow>
+      <FactRow label="Status">{{ holderText(selectedTile) }}</FactRow>
+      <FactRow v-if="selectedTile.state === 'claimed' && selectedTile.claimedAt" label="Claimed">
+        {{ formatRelative(selectedTile.claimedAt) }}
+      </FactRow>
+      <FactRow v-if="needsHelp(selectedTile)" label="Help">🆘 requested</FactRow>
     </div>
 
     <template v-if="board.viewer">
@@ -113,6 +168,16 @@ function tileTitle(tile: BoardTileDto): string {
         {{ board.viewer.completedThisWeek }} of your {{ board.viewer.claimsThisWeek }} claim(s)
         finished this week · helped out on {{ board.viewer.helpedThisWeek }} (unverified)
       </p>
+    </template>
+
+    <template v-if="freeMissions.length > 0">
+      <h3 class="subheading">Free missions</h3>
+      <ul class="rows" data-testid="free-missions">
+        <li v-for="tile in freeMissions" :key="tile.missionId" class="row row-no-rank">
+          <span class="name free-name">{{ tile.title }}</span>
+          <span class="value">{{ tile.currentProgress }}/{{ tile.targetProgress }}</span>
+        </li>
+      </ul>
     </template>
 
     <template v-if="openClaims.length > 0">
@@ -188,6 +253,11 @@ function tileTitle(tile: BoardTileDto): string {
   display: flex;
   align-items: center;
   justify-content: center;
+  min-width: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
 .tile.completed {
@@ -202,6 +272,34 @@ function tileTitle(tile: BoardTileDto): string {
 
 .tile.mine {
   outline: 2px solid var(--viewer-border);
+}
+
+/* Drawn inside the tile, so it shows next to the outline of the viewer's own mission. */
+.tile.selected {
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+
+.tile:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.tile-details {
+  max-width: 360px;
+  margin-top: 10px;
+  padding: 9px 12px 2px;
+  background: var(--bg-row);
+  border-radius: 10px;
+}
+
+.tile-details-title {
+  margin: 0;
+  font-weight: 700;
+}
+
+/* A free mission is picked by its name, so a long one wraps instead of being cut off. */
+.free-name {
+  white-space: normal;
 }
 
 .tile-mark {

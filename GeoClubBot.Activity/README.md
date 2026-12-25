@@ -36,11 +36,13 @@ src/
   state/        Client-only UI state (leaderboard depth, member-lookup nickname) as module refs
   components/   Reusable UI: ActionButton, PanelSection, FactRow, FormField, ErrorBanner,
                 LoadingSpinner/Screen, DashboardHeader, TabNav, ConfirmDialog, feature panels
-  composables/  useConfirm (in-iframe replacement for window.confirm)
+  composables/  useConfirm (in-iframe replacement for window.confirm), useNotice (success notice
+                after a change), useMemberList (name filter, entries hidden by default)
   views/        Route views (Overview / Missions / Me + admin/*), thin over queries + components
   styles/       Global CSS: tokens, base (reset/shell), layout utilities, the shared row primitive
                 — everything else lives in components' <style scoped> blocks
   discord.ts    Embedded App SDK handshake seam (bypassed in dev/E2E)
+  restart.ts    "Try again" on full-page errors: reloads to run the start-up again
   router.ts     vue-router (hash history); the admin guard reads the cached session
 ```
 

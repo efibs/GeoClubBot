@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { baseDashboard, mockDashboard, mockMe } from './fixtures';
+import { baseDashboard, memberMe, mockDashboard, mockMe } from './fixtures';
 
 // The shell always fetches /me after the handshake; keep it mocked so the overview scenarios below
 // stay focused on the dashboard payload.
@@ -25,6 +25,7 @@ const noClubDashboard = {
   challenges: [
     {
       difficulty: 'Hard',
+      playUrl: null,
       players: [{ rank: 1, nickname: 'Ada', totalScore: '24000 points', totalDistance: '12km' }],
     },
   ],
@@ -38,7 +39,14 @@ test('renders the three panels and highlights the viewer', async ({ page }) => {
   await expect(page.getByTestId('club-name')).toHaveText('Globetrotters');
   await expect(page.getByTestId('club-level')).toContainText('12');
   await expect(page.getByTestId('leaderboard-panel')).toContainText('Ada');
+  await expect(page.getByTestId('leaderboard-caption')).toHaveText(
+    'average rule XP per weekly check',
+  );
   await expect(page.getByTestId('challenge-panel')).toContainText('Hard');
+  await expect(page.getByRole('link', { name: 'Play the Hard challenge' })).toHaveAttribute(
+    'href',
+    'https://www.geoguessr.com/challenge/hard-token',
+  );
   await expect(page.getByTestId('streaks-panel')).toContainText('best 30 days');
   await expect(page.getByTestId('viewer-row')).toContainText('You');
 });
@@ -155,7 +163,7 @@ test('switching the period refetches with the new history depth', async ({ page 
   await page.goto('/');
   await expect(page.getByTestId('club-name')).toBeVisible();
 
-  await page.locator('.period-button').nth(1).click();
+  await page.getByRole('button', { name: '8 weekly checks' }).click();
 
   await expect.poll(() => lastDepth).toBe('8');
 });
@@ -174,4 +182,33 @@ test('manual refresh refetches the dashboard', async ({ page }) => {
   await page.getByTestId('refresh-button').click();
 
   await expect.poll(() => calls).toBeGreaterThan(before);
+});
+
+test('try again on a full-page error starts the dashboard over with the same URL parameters', async ({
+  page,
+}) => {
+  let failing = true;
+  let sessionReads = 0;
+  await page.route('**/api/v1/activity/me', (route) => {
+    sessionReads += 1;
+    return route.fulfill({ json: memberMe });
+  });
+  await page.route('**/api/v1/activity/dashboard**', (route) =>
+    failing
+      ? route.fulfill({ status: 500, json: { title: 'The server is down.' } })
+      : route.fulfill({ json: baseDashboard }),
+  );
+
+  await page.goto('/?frame_id=frame&instance_id=instance&platform=desktop');
+  await expect(page.getByTestId('load-error')).toContainText('The server is down.');
+  expect(sessionReads).toBe(1);
+
+  failing = false;
+  await page.getByTestId('try-again').click();
+
+  await expect(page.getByTestId('club-name')).toHaveText('Globetrotters');
+  // The session is read again, so the start-up itself ran a second time.
+  expect(sessionReads).toBe(2);
+  // Discord's SDK cannot start without these.
+  expect(new URL(page.url()).search).toBe('?frame_id=frame&instance_id=instance&platform=desktop');
 });

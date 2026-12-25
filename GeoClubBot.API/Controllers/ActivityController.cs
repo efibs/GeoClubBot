@@ -1,4 +1,3 @@
-using System.Globalization;
 using Configuration;
 using GeoClubBot.Authentication;
 using GeoClubBot.DTOs;
@@ -20,6 +19,7 @@ using UseCases.UseCases.DailyMissionReminder;
 using UseCases.UseCases.GeoGuessrAccountLinking;
 using UseCases.UseCases.MissionBoard;
 using UseCases.UseCases.RankedSystem;
+using UseCases.UseCases.Strikes;
 using Utilities;
 
 namespace GeoClubBot.Controllers;
@@ -149,6 +149,7 @@ public class ActivityController(
         ActivityViewerResolver viewerResolver,
         IClubRepository clubRepository,
         IAuthorizationService authorizationService,
+        IOptions<GeoGuessrAccountLinkingConfiguration> linkingConfig,
         ISender mediator,
         CancellationToken cancellationToken)
     {
@@ -183,7 +184,9 @@ public class ActivityController(
             club is null ? null : ClubDtoAssembler.AssembleDto(club),
             openRequest.IsSuccess
                 ? new LinkRequestDto(openRequest.Value.GeoGuessrUserId, openRequest.Value.OneTimePassword)
-                : null);
+                : null,
+            [.. linkingConfig.Value.Admins
+                .Select(admin => new LinkingAdminDto(admin.Name, GeoGuessrProfileLink.For(admin.GeoGuessrUserId)))]);
 
         return Ok(dto);
     }
@@ -231,6 +234,29 @@ public class ActivityController(
             .ConfigureAwait(false);
 
         return Ok(ActivityMemberDtoAssembler.AssembleWeekActivity(activity));
+    }
+
+    /// <summary>
+    /// The viewer's own active strikes and their current and upcoming excuses. Whose they are comes from the
+    /// token alone, so nobody can ask for someone else's.
+    /// </summary>
+    [HttpGet("me/strikes")]
+    public async Task<ActionResult<MyStrikesDto>> GetMyStrikes(
+        ActivityViewerResolver viewerResolver,
+        ISender mediator,
+        CancellationToken cancellationToken)
+    {
+        var viewer = await viewerResolver.ResolveAsync(User, cancellationToken).ConfigureAwait(false);
+        if (viewer is null)
+        {
+            return this.ToProblemDetails(NotLinkedError);
+        }
+
+        var own = await mediator
+            .Send(new GetMemberStrikesAndExcusesQuery(viewer.UserId), cancellationToken)
+            .ConfigureAwait(false);
+
+        return Ok(ActivityMemberDtoAssembler.AssembleMyStrikes(own));
     }
 
     /// <summary>The viewer's GeoGuessr profile plus ranked stats (fetched live from GeoGuessr).</summary>
@@ -348,22 +374,19 @@ public class ActivityController(
             return Unauthorized();
         }
 
-        if (!TimeOnly.TryParseExact(request.LocalTime, "HH\\:mm", CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out var localTime))
+        var localTime = ReminderTimeParser.Parse(request.LocalTime);
+        if (localTime.IsFailure)
         {
-            return this.ToProblemDetails(Error.Validation(
-                "activity.invalid_reminder_time",
-                "The reminder time must be in HH:mm format."));
+            return this.ToProblemDetails(localTime.Error);
         }
 
-        var timeZoneId = string.IsNullOrWhiteSpace(request.TimeZoneId) ? null : request.TimeZoneId.Trim();
-        var customMessage = string.IsNullOrWhiteSpace(request.CustomMessage) ? null : request.CustomMessage.Trim();
-
-        // The command validates the time zone + message length (FluentValidation), enforces the per-user
+        // The command validates the time zone + message length (FluentValidation), takes the time zone of the
+        // viewer's last reminder when none is given (Validation when there is none), enforces the per-user
         // limit (Conflict), and reports the confirmation-DM delivery inside its result value; the reminder
         // itself is persisted regardless of DM delivery.
         var result = await mediator
-            .Send(new AddDailyMissionReminderCommand(discordUserId, localTime, timeZoneId, customMessage), cancellationToken)
+            .Send(new AddDailyMissionReminderCommand(
+                discordUserId, localTime.Value, request.TimeZoneId, request.CustomMessage), cancellationToken)
             .ConfigureAwait(false);
 
         if (result.IsFailure)
@@ -428,7 +451,11 @@ public class ActivityController(
             return Unauthorized();
         }
 
-        var geoGuessrUserId = request.GeoGuessrUserId.Trim();
+        if (!GeoGuessrProfileLink.TryParseUserId(request.GeoGuessrUserId, out var geoGuessrUserId))
+        {
+            return this.ToProblemDetails(Error.Validation(
+                "account_linking.invalid_profile_link", GeoGuessrProfileLink.InvalidMessage));
+        }
 
         // Pre-checks mirroring GeoGuessrAccountLinkPublicModule: neither side may already be
         // linked, and only one open request per user.

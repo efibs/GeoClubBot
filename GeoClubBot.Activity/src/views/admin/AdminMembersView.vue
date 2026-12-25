@@ -28,6 +28,7 @@ function search(): void {
   <main class="panels" data-testid="admin-members-view">
     <PanelSection title="📊 Club statistics" data-testid="club-stats-panel">
       <template v-if="clubStats">
+        <p class="stat-caption">members' average XP per weekly check (all XP, not only rule XP)</p>
         <FactRow label="Average of member averages">
           {{ formatXp(clubStats.averageAveragePoints) }}
         </FactRow>
@@ -113,7 +114,7 @@ function search(): void {
               {{ lookup.data.activity.helpedLastWeek ?? 0 }} last week (unverified)
             </template>
           </p>
-          <FactRow v-if="lookup.data.activity.missionCompletion" label="Mission completion">
+          <FactRow v-if="lookup.data.activity.missionCompletion" label="Club mission completion">
             {{ formatMissionCompletion(lookup.data.activity.missionCompletion) }}
           </FactRow>
         </template>
@@ -125,14 +126,15 @@ function search(): void {
         data-testid="lookup-stats-panel"
       >
         <template v-if="lookup.data.statistics">
+          <p class="stat-caption">XP per weekly check (all XP, not only rule XP)</p>
           <FactRow label="Average">{{ formatXp(lookup.data.statistics.averagePoints) }}</FactRow>
           <FactRow label="Median">{{ formatXp(lookup.data.statistics.medianPoints) }}</FactRow>
           <FactRow label="Range">
             {{ formatXp(lookup.data.statistics.minPoints) }} –
             {{ formatXp(lookup.data.statistics.maxPoints) }}
           </FactRow>
-          <FactRow label="Entries since">
-            {{ lookup.data.statistics.numHistoryEntries }} ·
+          <FactRow label="Weekly checks">
+            {{ lookup.data.statistics.numHistoryEntries }} since
             {{ formatDate(lookup.data.statistics.historySince) }}
           </FactRow>
         </template>

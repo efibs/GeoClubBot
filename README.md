@@ -39,7 +39,7 @@ to GeoGuessr profiles.
 - **🔗 Account linking** — members link their Discord account to their GeoGuessr profile through a
   one-time-password handshake performed *inside* GeoGuessr, so ownership is verified.
 - **📊 Activity tracking & strikes** — a weekly check right after GeoGuessr's board reset against
-  configurable requirements (e.g. 6 streak days and 2 board missions, optionally a minimum XP), with
+  configurable requirements (e.g. 6 streak days and 2 club missions, optionally a minimum rule XP), with
   grace periods, excuses, automatic strikes, time-based strike decay, and optional swap suggestions
   between the main and the second club.
 - **🗺️ Club mission board** — `/club-stats board` shows this week's boards and who holds which open
@@ -146,7 +146,8 @@ startup. Key sections:
 | `ActivityViews` | Longest `last-days` window, whether helps are shown |
 | `DailyChallenges` / `DailyActivitySnapshot` | Cron schedules, channels, podium roles |
 | `ClubXp` | Maps XP amounts to activity kinds for untyped feed entries only; the feed's own type wins |
-| `SelfRoles`, `MemberPrivateChannels`, `ActivityReward`, `GeoGuessrAccountLinking` | Per-feature settings |
+| `SelfRoles`, `MemberPrivateChannels`, `ActivityReward` | Per-feature settings |
+| `GeoGuessrAccountLinking` | Admin channel, linked role, the admins members may message (`Admins`: name + GeoGuessr user id), request expiry |
 | `AI` | Optional AI assistant — `Active`, OpenRouter key, request budget, conversation and indexing limits ([guide](Documentation/AiGuide.md)) |
 | `Website` | Optional public `GET /api/v1/stats` for the club website — `Enabled`, `SecondClubId` (one of `GeoGuessr:Clubs`, not the main club); caching via `GeoGuessr:ClubCacheTimeToLive` and `Discord:OnlineCountCacheTimeToLive` |
 | `SQL:Migrate` | Auto-apply EF Core migrations on startup |
@@ -168,7 +169,7 @@ Since **2026-09-23** GeoGuessr's club XP comes from:
 The board week and the claim day both reset at 12:00 UK time (11:00 UTC in summer). The daily and
 weekly missions (feed types 1 and 2) are gone. The bot's rules are configurable
 (`ActivityChecker:Requirements`, `RuleXp`, `MinXP`) and default to what the club agreed: 6 streak
-days and 2 board missions a week, and averages that leave out the board bonus and count at most 3
+days and 2 club missions a week, and averages that leave out the board bonus and count at most 3
 missions a week. See [`Tools/GeoClubBot.ApiProbe/README.md`](Tools/GeoClubBot.ApiProbe/README.md)
 for the feed's activity types and the board's shape.
 
@@ -185,9 +186,9 @@ is no separate command reference to keep up to date. Highlights:
 
 | Command | What it does |
 |---|---|
-| `/gg-account link` | Link your Discord account to your GeoGuessr profile |
-| `/daily-reminder add\|remove\|clear\|list` | Manage your daily reminders |
-| `/my-activity current-week\|last-days` | See your streak, club missions and this week's requirements |
+| `/gg-account link\|cancel` | Link your Discord account to your GeoGuessr profile, or cancel your open request |
+| `/daily-reminder add\|edit\|remove\|clear\|list` | Manage your daily reminders |
+| `/my-activity current-week\|last-days\|strikes` | See your streak, club missions and this week's requirements, or your own strikes and excuses |
 | `/club-stats todays-xp\|board` | See the club's XP today, or this week's mission boards |
 | `/country-challenges leaderboard` | See the country challenge leaderboard and your place on it |
 | `/user-info gg-nickname\|gg-profile\|discord-user` | Look up GeoGuessr ↔ Discord identities |

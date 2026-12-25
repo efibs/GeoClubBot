@@ -186,14 +186,12 @@ public partial class ActivityAdminController(
         var statistics = await mediator
             .Send(new ClubStatisticsQuery(), cancellationToken)
             .ConfigureAwait(false);
-        if (statistics is null)
+        if (statistics.IsFailure)
         {
-            return this.ToProblemDetails(Error.NotFound(
-                "activity.club_statistics_not_found",
-                "There is no recorded history for the club yet."));
+            return this.ToProblemDetails(statistics.Error);
         }
 
-        return Ok(ActivityAdminDtoAssembler.AssembleClubStatistics(statistics));
+        return Ok(ActivityAdminDtoAssembler.AssembleClubStatistics(statistics.Value));
     }
 
     /// <summary>Open account-linking requests — deliberately without their one-time passwords.</summary>
@@ -207,6 +205,19 @@ public partial class ActivityAdminController(
             .ConfigureAwait(false);
 
         return Ok(requests.Select(ActivityAdminDtoAssembler.AssembleLinkRequest).ToList());
+    }
+
+    /// <summary>Every linked member, to pick the one to unlink.</summary>
+    [HttpGet("links")]
+    public async Task<ActionResult<IReadOnlyList<AdminLinkedAccountsDto>>> GetLinks(
+        ISender mediator,
+        CancellationToken cancellationToken)
+    {
+        var linked = await mediator
+            .Send(new ReadLinkedAccountsQuery(), cancellationToken)
+            .ConfigureAwait(false);
+
+        return Ok(linked.Select(ActivityAdminDtoAssembler.AssembleLinkedAccounts).ToList());
     }
 
     [HttpPost("strikes")]
@@ -271,8 +282,14 @@ public partial class ActivityAdminController(
         ISender mediator,
         CancellationToken cancellationToken)
     {
+        var period = ExcuseDays.ToTimeRange(request.From, request.To);
+        if (!period.IsSuccess)
+        {
+            return this.ToProblemDetails(period.Error);
+        }
+
         var result = await mediator
-            .Send(new AddExcuseCommand(request.MemberUserId, request.From, request.To), cancellationToken)
+            .Send(new AddExcuseCommand(request.MemberUserId, period.Value.From, period.Value.To), cancellationToken)
             .ConfigureAwait(false);
         if (!result.IsSuccess)
         {
@@ -290,8 +307,14 @@ public partial class ActivityAdminController(
         ISender mediator,
         CancellationToken cancellationToken)
     {
+        var period = ExcuseDays.ToTimeRange(request.From, request.To);
+        if (!period.IsSuccess)
+        {
+            return this.ToProblemDetails(period.Error);
+        }
+
         var result = await mediator
-            .Send(new UpdateExcuseCommand(excuseId, request.From, request.To), cancellationToken)
+            .Send(new UpdateExcuseCommand(excuseId, period.Value.From, period.Value.To), cancellationToken)
             .ConfigureAwait(false);
         if (!result.IsSuccess)
         {
@@ -414,11 +437,11 @@ public partial class ActivityAdminController(
 
     [LoggerMessage(LogLevel.Information,
         "Dashboard admin {AdminDiscordUserId} added an excuse for member {MemberUserId} from {From} to {To}.")]
-    partial void LogExcuseAdded(ulong adminDiscordUserId, string memberUserId, DateTimeOffset from, DateTimeOffset to);
+    partial void LogExcuseAdded(ulong adminDiscordUserId, string memberUserId, DateOnly from, DateOnly to);
 
     [LoggerMessage(LogLevel.Information,
         "Dashboard admin {AdminDiscordUserId} updated excuse {ExcuseId} to {From} – {To}.")]
-    partial void LogExcuseUpdated(ulong adminDiscordUserId, Guid excuseId, DateTimeOffset from, DateTimeOffset to);
+    partial void LogExcuseUpdated(ulong adminDiscordUserId, Guid excuseId, DateOnly from, DateOnly to);
 
     [LoggerMessage(LogLevel.Information,
         "Dashboard admin {AdminDiscordUserId} removed excuse {ExcuseId}.")]

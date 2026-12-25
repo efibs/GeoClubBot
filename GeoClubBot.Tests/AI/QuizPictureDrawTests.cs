@@ -23,6 +23,8 @@ public sealed class QuizPictureDrawTests
     private readonly IAiQuizItemRepository _items = Substitute.For<IAiQuizItemRepository>();
     private readonly List<KnowledgeHit> _sampled = [];
 
+    private readonly IInsetMapDetector _insetMaps = Substitute.For<IInsetMapDetector>();
+
     public QuizPictureDrawTests()
     {
         _index.ListCountriesAsync(Arg.Any<CancellationToken>())
@@ -46,6 +48,18 @@ public sealed class QuizPictureDrawTests
 
         pictures.Select(picture => picture.Country == "usa" ? "united states" : picture.Country)
             .Should().OnlyHaveUniqueItems().And.BeEquivalentTo("chile", "estonia", "united states");
+    }
+
+    [Fact]
+    public async Task PutsPhotosWithAMapOverTheirEdgeLast()
+    {
+        _insetMaps.HasInsetMapAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(_sampled.Single(hit => hit.ImageUrl == call.ArgAt<string>(0)).Country != "chile"));
+
+        var pictures = await Draw().DrawUnratedAsync(3, null, null, 10, CancellationToken.None);
+
+        pictures.Should().HaveCount(3);
+        pictures[0].Country.Should().Be("chile");
     }
 
     [Fact]
@@ -76,7 +90,7 @@ public sealed class QuizPictureDrawTests
     {
         var countries = new KnowledgeCountryDirectory(_index, Options.Create(new AiRetrievalConfiguration()), TimeProvider.System,
             NullLogger<KnowledgeCountryDirectory>.Instance);
-        var rater = new QuizPictureRater(Substitute.For<IChatModelClient>(), Substitute.For<IChatModelCatalog>(), Substitute.For<IImageRelay>(),
+        var rater = new QuizPictureRater(Substitute.For<IChatModelClient>(), Substitute.For<IChatModelCatalog>(), Substitute.For<IImageRelay>(), _insetMaps,
             Substitute.For<IAiBudgetRepository>(), _items, Substitute.For<IAiQuizRoundRepository>(), new KnownPlaceDirectory(Substitute.For<IPlaceDirectory>()),
             Options.Create(new AiConfiguration()), Options.Create(new AiQuizConfiguration()), TimeProvider.System, NullLogger<QuizPictureRater>.Instance);
         return new QuizPictureDraw(_index, _items, countries, rater);

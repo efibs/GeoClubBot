@@ -24,7 +24,8 @@ public sealed class QuizPictureDraw(
     /// <summary>
     /// Up to <paramref name="count"/> unrated, rateable pictures, each from another country while countries
     /// last, the countries in random order; then round again over them. Within <paramref name="countries"/>
-    /// alone when given, as the spellings of one country.
+    /// alone when given, as the spellings of one country. Photos with a map set over their edge (#625) come
+    /// last: they make a clue question at most, so the day's requests go to the others first.
     /// </summary>
     /// <param name="excludedSourceType">A guide family to leave out (PlonkIt, for a lesser-known quiz); null for none.</param>
     /// <param name="maxCountriesTried">How many countries may be tried in all, so a sparse index ends the search.</param>
@@ -84,6 +85,15 @@ public sealed class QuizPictureDraw(
             picked.Add(unrated);
         }
 
-        return picked;
+        var withInsetMap = new List<KnowledgeHit>();
+        foreach (var picture in picked)
+        {
+            if (await rater.HasInsetMapAsync(picture, cancellationToken).ConfigureAwait(false))
+            {
+                withInsetMap.Add(picture);
+            }
+        }
+
+        return [.. picked.Except(withInsetMap), .. withInsetMap];
     }
 }

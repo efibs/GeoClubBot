@@ -27,6 +27,12 @@ public sealed record RegenerateReleaseNotesCommand(int ReleaseNotesId, ulong Dis
 /// <summary>A draft's text, for the Edit form (#573).</summary>
 public sealed record ReadReleaseNotesTextQuery(int ReleaseNotesId, ulong DiscordUserId) : IQuery<Result<string>>;
 
+/// <summary>What an admin is asked about before a draft's text is lost (#657).</summary>
+public sealed record ReadReleaseNotesDraftQuery(int ReleaseNotesId, ulong DiscordUserId) : IQuery<Result<ReleaseNotesDraftInfo>>;
+
+/// <param name="WrittenByAdmin">Whether the text is an admin's own, which nobody could write again.</param>
+public sealed record ReleaseNotesDraftInfo(string FromVersion, string ToVersion, bool WrittenByAdmin);
+
 /// <summary>Loads a draft an admin acts on, refusing anyone else and notes already decided on.</summary>
 internal static class ReleaseNotesDecision
 {
@@ -218,8 +224,21 @@ public sealed class RegenerateReleaseNotesHandler(
 
 public sealed class ReadReleaseNotesTextHandler(
     ReleaseNotesAccess access,
-    IReleaseAnnouncementRepository announcements) : IRequestHandler<ReadReleaseNotesTextQuery, Result<string>>
+    IReleaseAnnouncementRepository announcements) : IRequestHandler<ReadReleaseNotesTextQuery, Result<string>>,
+      IRequestHandler<ReadReleaseNotesDraftQuery, Result<ReleaseNotesDraftInfo>>
 {
+    public async Task<Result<ReleaseNotesDraftInfo>> Handle(ReadReleaseNotesDraftQuery request, CancellationToken cancellationToken)
+    {
+        var draft = await ReleaseNotesDecision
+            .ReadDraftAsync(access, announcements, request.ReleaseNotesId, request.DiscordUserId, cancellationToken)
+            .ConfigureAwait(false);
+
+        return draft.IsFailure
+            ? draft.Error
+            : new ReleaseNotesDraftInfo(
+                draft.Value.FromVersion, draft.Value.ToVersion, draft.Value.WrittenBy == ReleaseNotesAuthor.Admin);
+    }
+
     public async Task<Result<string>> Handle(ReadReleaseNotesTextQuery request, CancellationToken cancellationToken)
     {
         var draft = await ReleaseNotesDecision

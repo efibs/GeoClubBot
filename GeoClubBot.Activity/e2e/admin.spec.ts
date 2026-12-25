@@ -32,20 +32,20 @@ test('shows the admin area with strikes, excuses and linking sections', async ({
   await expect(page.getByTestId('admin-strikes-view')).toBeVisible();
   await expect(page.getByTestId('relevant-strikes-panel')).toContainText('Ada');
   await expect(page.getByTestId('all-strikes-panel')).toContainText('expires');
-  await expect(page.getByTestId('admin-last-check')).toContainText('Last activity check');
+  await expect(page.getByTestId('admin-last-check')).toContainText('Last weekly check');
 
   await page.getByTestId('admin-tab-excuses').click();
   await expect(page.getByTestId('excuses-panel')).toContainText('Ada');
 
   await page.getByTestId('admin-tab-linking').click();
-  await expect(page.getByTestId('link-requests-panel')).toContainText('Discord 77');
+  await expect(page.getByTestId('link-requests-panel')).toContainText('Ada on Discord');
 
   // Members section renders the empty club-stats state (404 mocked → empty, not an error).
   await page.getByTestId('admin-tab-members').click();
   await expect(page.getByTestId('club-stats-empty')).toBeVisible();
 });
 
-test('adds and revokes a strike with confirmation', async ({ page }) => {
+test('adds and revokes a strike without asking, as both can be taken back', async ({ page }) => {
   await mockMe(page, adminMe);
   await mockDashboard(page);
   await mockAdminArea(page);
@@ -88,19 +88,17 @@ test('adds and revokes a strike with confirmation', async ({ page }) => {
   await page.getByTestId('tab-admin').click();
   await expect(page.getByTestId('all-strikes-panel')).toContainText('Ada');
 
-  // Add a strike — confirmation is an in-app dialog (window.confirm is suppressed in Discord's iframe).
   // The picker shows the nickname but sends the member's user id (#139).
   await page.getByTestId('add-strike-nickname').fill('Ada');
   await page.getByTestId('add-strike-submit').click();
-  await page.getByTestId('confirm-accept').click();
   await expect
     .poll(() => writes.find((w) => w.includes('/admin/strikes ')))
     .toContain('"memberUserId":"ada-user-id"');
 
   // Revoke the listed strike.
   await page.getByTestId('strike-revoke').click();
-  await page.getByTestId('confirm-accept').click();
   await expect.poll(() => writes.some((w) => w.includes('/revoke'))).toBe(true);
+  await expect(page.getByTestId('success-notice')).toContainText('Revoked the strike of Ada');
 });
 
 test('completes a linking request with the OTP', async ({ page }) => {
@@ -117,7 +115,13 @@ test('completes a linking request with the OTP', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('tab-admin').click();
   await page.getByTestId('admin-tab-linking').click();
-  await expect(page.getByTestId('link-requests-panel')).toContainText('Discord 77');
+  await expect(page.getByTestId('link-requests-panel')).toContainText('Ada on Discord');
+
+  // Back leaves the form without completing anything.
+  await page.getByTestId('link-complete').click();
+  await page.getByTestId('complete-back').click();
+  await expect(page.getByTestId('complete-otp-input')).toHaveCount(0);
+  expect(completeBody).toBeNull();
 
   await page.getByTestId('link-complete').click();
   await page.getByTestId('complete-otp-input').fill('otp-from-geoguessr');
@@ -126,6 +130,33 @@ test('completes a linking request with the OTP', async ({ page }) => {
   await expect
     .poll(() => completeBody)
     .toMatchObject({ discordUserId: '77', oneTimePassword: 'otp-from-geoguessr' });
+});
+
+test('unlinks a member picked from the filtered list', async ({ page }) => {
+  await mockMe(page, adminMe);
+  await mockDashboard(page);
+  await mockAdminArea(page);
+
+  let unlinkBody: unknown = null;
+  await page.route('**/api/v1/activity/admin/links/unlink', (route) => {
+    unlinkBody = route.request().postDataJSON();
+    return route.fulfill({ status: 204 });
+  });
+
+  await page.goto('/');
+  await page.getByTestId('tab-admin').click();
+  await page.getByTestId('admin-tab-linking').click();
+  await expect(page.getByTestId('linked-88')).toContainText('BobGeo');
+
+  await page.getByTestId('linked-filter').fill('cygeo');
+  await expect(page.getByTestId('linked-88')).toHaveCount(0);
+  await page.getByTestId('linked-99').getByTestId('unlink').click();
+  // An in-app dialog: window.confirm is suppressed in Discord's iframe.
+  await page.getByTestId('confirm-accept').click();
+
+  await expect
+    .poll(() => unlinkBody)
+    .toEqual({ discordUserId: '99', geoGuessrUserId: 'c'.repeat(24) });
 });
 
 test('looks a member up by the user id the picker resolves, not by the typed name', async ({
@@ -154,4 +185,68 @@ test('looks a member up by the user id the picker resolves, not by the typed nam
   await page.getByTestId('lookup-submit').click();
   await expect(page.getByTestId('lookup-strikes-panel')).toContainText('Ada');
   expect(requested).toContain('/api/v1/activity/admin/members/ada-user-id/strikes');
+});
+
+test('the statistics say that they count all XP per weekly check', async ({ page }) => {
+  await mockMe(page, adminMe);
+  await mockDashboard(page);
+  await mockAdminArea(page);
+  await page.route('**/api/v1/activity/admin/club/statistics', (route) =>
+    route.fulfill({
+      json: {
+        clubName: 'Globetrotters',
+        averageAveragePoints: 210,
+        minAveragePoints: 40,
+        firstQuartileAveragePoints: 150,
+        medianAveragePoints: 200,
+        thirdQuartileAveragePoints: 260,
+        maxAveragePoints: 420,
+      },
+    }),
+  );
+  // Only the statistics of the lookup; a later route wins over an earlier one.
+  await page.route('**/api/v1/activity/admin/members/*/*', (route) =>
+    route.fulfill({ status: 404, json: { title: 'Not found' } }),
+  );
+  await page.route('**/api/v1/activity/admin/members/*/statistics', (route) =>
+    route.fulfill({
+      json: {
+        nickname: 'Ada',
+        numHistoryEntries: 12,
+        historySince: '2026-05-06T11:05:00Z',
+        averagePoints: 180,
+        minPoints: 60,
+        firstQuartilePoints: 120,
+        medianPoints: 170,
+        thirdQuartilePoints: 220,
+        maxPoints: 300,
+      },
+    }),
+  );
+
+  await page.goto('/');
+  await page.getByTestId('tab-admin').click();
+  await page.getByTestId('admin-tab-members').click();
+  const allXp = 'XP per weekly check (all XP, not only rule XP)';
+  await expect(page.getByTestId('club-stats-panel')).toContainText(allXp);
+
+  await page.getByTestId('lookup-input').fill('Ada');
+  await page.getByTestId('lookup-submit').click();
+  await expect(page.getByTestId('lookup-stats-panel')).toContainText(allXp);
+  await expect(page.getByTestId('lookup-stats-panel')).toContainText('12 since');
+});
+
+test('the complete form of a linking request fits on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await mockMe(page, adminMe);
+  await mockDashboard(page);
+  await mockAdminArea(page);
+
+  await page.goto('/');
+  await page.getByTestId('tab-admin').click();
+  await page.getByTestId('admin-tab-linking').click();
+  await page.getByTestId('link-complete').click();
+  await expect(page.getByTestId('complete-back')).toBeInViewport({ ratio: 1 });
+  await page.getByTestId('complete-back').click();
+  await expect(page.getByTestId('link-complete')).toBeVisible();
 });

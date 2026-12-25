@@ -1,4 +1,5 @@
 using Entities;
+using UseCases.OutputPorts.GeoGuessr;
 using UseCases.UseCases.DailyActivity;
 
 namespace GeoClubBot.DTOs.Assemblers;
@@ -24,6 +25,7 @@ public static class DashboardDtoAssembler
         var challengeDtos = challenges
             .Select(c => new ChallengeResultDto(
                 c.Difficulty,
+                string.IsNullOrWhiteSpace(c.ChallengeId) ? null : GeoGuessrLinks.Challenge(c.ChallengeId),
                 c.Players
                     .Select((p, i) => new ChallengePlayerDto(i + 1, p.Nickname, p.TotalScore, p.TotalDistance))
                     .ToList()))

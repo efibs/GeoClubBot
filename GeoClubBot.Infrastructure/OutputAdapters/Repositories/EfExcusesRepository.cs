@@ -38,6 +38,8 @@ public class EfExcusesRepository(GeoClubBotDbContext dbContext) : IExcusesReposi
     {
         return await dbContext.ClubMemberExcuses
             .AsNoTracking()
+            .Include(e => e.ClubMember)
+            .ThenInclude(m => m!.User)
             .FirstOrDefaultAsync(e => e.ExcuseId == id, cancellationToken)
             .ConfigureAwait(false);
     }
@@ -45,6 +47,8 @@ public class EfExcusesRepository(GeoClubBotDbContext dbContext) : IExcusesReposi
     public async Task<ClubMemberExcuse?> ReadForUpdateByIdAsync(Guid excuseId, CancellationToken cancellationToken = default)
     {
         return await dbContext.ClubMemberExcuses
+            .Include(e => e.ClubMember)
+            .ThenInclude(m => m!.User)
             .FirstOrDefaultAsync(e => e.ExcuseId == excuseId, cancellationToken)
             .ConfigureAwait(false);
     }

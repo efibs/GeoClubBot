@@ -1,10 +1,9 @@
-using System.Text.RegularExpressions;
 using Configuration;
 using Constants;
 using Discord;
 using Discord.Interactions;
-using Discord.WebSocket;
 using GeoClubBot.Discord.InputAdapters.Interactions.Base;
+using GeoClubBot.Discord.InputAdapters.Interactions.Confirmations;
 using GeoClubBot.Discord.InputAdapters.Interactions.Help;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -20,28 +19,23 @@ namespace GeoClubBot.Discord.InputAdapters.Interactions.AccountLinking;
 public partial class GeoGuessrAccountLinkPublicModule(
     ISender mediator,
     ILogger<GeoGuessrAccountLinkPublicModule> logger,
-    IOptions<GeoGuessrAccountLinkingConfiguration> accountLinkingOptions) : ClubBotInteractionModule(mediator, logger)
+    IOptions<GeoGuessrAccountLinkingConfiguration> accountLinkingOptions,
+    IConfirmationPrompts confirmations) : ClubBotInteractionModule(mediator, logger)
 {
     [SlashCommand("link", "Link your Discord account to your GeoGuessr account")]
     [HelpDetail("""
         To get the link: GeoGuessr → **Profile** → the share button left of *EDIT AVATAR* → copy.
-        I reply with a one-time password. Send it as a direct message to an admin **inside GeoGuessr** (not on Discord); once they confirm it, I let you know here.
+        I reply with a one-time password and whom to send it to, as a direct message **inside GeoGuessr** (not on Discord). Once an admin confirms it, I let you know.
         """)]
     public Task StartLinkingProcessAsync(
-        [Summary(description: "Your GeoGuessr profile's share link, like https://www.geoguessr.com/user/62c353a2…")]
+        [Summary(description: "Your GeoGuessr profile link or user id, like https://www.geoguessr.com/user/62c353a2…")]
         string shareProfileLink) =>
         ExecuteAsync(
             async ct =>
             {
-                var executingUser = Context.User as SocketGuildUser;
-
-                if (!TryParseUserIdFromProfileLink(shareProfileLink, out var geoGuessrUserId) || geoGuessrUserId is null)
+                if (!GeoGuessrProfileLink.TryParseUserId(shareProfileLink, out var geoGuessrUserId))
                 {
-                    await FollowupAsync("Account link failed: The profile link was in the wrong format.\n\n" +
-                                        "The link should look something like this: https://www.geoguessr.com/user/62c353a29d0d57e7b9a3383f. " +
-                                        "You can retrieve the link from your profile page: In the top right of GeoGuessr go to \"Profile\". " +
-                                        "Then click the share button left of 'EDIT AVATAR'. There you can copy your profile link.\n\nPlease try again.",
-                        ephemeral: true).ConfigureAwait(false);
+                    await ReplyPrivatelyAsync(AccountLinkingMemberReplies.WrongLink).ConfigureAwait(false);
                     return;
                 }
 
@@ -51,100 +45,126 @@ public partial class GeoGuessrAccountLinkPublicModule(
 
                 if (linkedDiscordUserId.IsSuccess)
                 {
-                    var linkedDiscordUser = Context.Guild.GetUser(linkedDiscordUserId.Value);
-                    await FollowupAsync("Account link failed: The given GeoGuessr account is already linked to Discord account " +
-                                        $"\"{linkedDiscordUser.DisplayName}\". Please contact an admin if you think this is a mistake.",
-                        ephemeral: true).ConfigureAwait(false);
-                    return;
-                }
-
-                var linkedGeoGuessrUser = await Mediator
-                    .Send(new GetLinkedGeoGuessrUserQuery(executingUser!.Id), ct)
-                    .ConfigureAwait(false);
-
-                if (linkedGeoGuessrUser.IsSuccess)
-                {
-                    await FollowupAsync("Account link failed: This Discord account is already linked to GeoGuessr account " +
-                                        $"\"{linkedGeoGuessrUser.Value}\". Please contact an admin if you think this is a mistake.",
-                            ephemeral: true)
+                    // Whoever it is linked to may be missing from the server cache, or have left.
+                    var linkedId = linkedDiscordUserId.Value;
+                    await ReplyPrivatelyAsync(linkedId == Context.User.Id
+                            ? AccountLinkingMemberReplies.AlreadyLinkedToYou
+                            : AccountLinkingMemberReplies.LinkedToSomeoneElse(
+                                linkedId, Context.Guild.GetUser(linkedId)?.DisplayName))
                         .ConfigureAwait(false);
                     return;
                 }
 
-                var linkingRequest = await Mediator
-                    .Send(new GetOpenAccountLinkingRequestQuery(executingUser.Id), ct)
+                var linkedGeoGuessrUser = await Mediator
+                    .Send(new GetLinkedGeoGuessrUserQuery(Context.User.Id), ct)
                     .ConfigureAwait(false);
 
-                if (linkingRequest.IsSuccess)
+                if (linkedGeoGuessrUser.IsSuccess)
                 {
-                    var existingRequest = linkingRequest.Value;
-                    if (geoGuessrUserId == existingRequest.GeoGuessrUserId)
-                    {
-                        await FollowupAsync($"You already started an account linking for this account. Here is the one " +
-                                            $"time password again in case you lost it: **{existingRequest.OneTimePassword}**",
-                                ephemeral: true)
-                            .ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await FollowupAsync("Account link failed: You already started an account linking process for " +
-                                            $"another GeoGuessr account (Id: {existingRequest.GeoGuessrUserId}) that needs to be completed or canceled first. \n\n" +
-                                            "To complete it: Send the one time password to an admin in GeoGuessr.\n" +
-                                            "To cancel it: Ask an admin to cancel the process for you.",
-                                ephemeral: true)
-                            .ConfigureAwait(false);
-                    }
+                    await ReplyPrivatelyAsync(AccountLinkingMemberReplies.YouAreLinkedToAnother(linkedGeoGuessrUser.Value.Nickname))
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                var openRequest = await Mediator
+                    .Send(new GetOpenAccountLinkingRequestQuery(Context.User.Id), ct)
+                    .ConfigureAwait(false);
+
+                if (openRequest.IsSuccess)
+                {
+                    var existing = openRequest.Value;
+                    await ReplyPrivatelyAsync(existing.GeoGuessrUserId == geoGuessrUserId
+                            ? AccountLinkingMemberReplies.NextSteps(
+                                geoGuessrUserId, existing.OneTimePassword, _admins, alreadyStarted: true)
+                            : AccountLinkingMemberReplies.OtherRequestOpen(existing.GeoGuessrUserId))
+                        .ConfigureAwait(false);
                     return;
                 }
 
                 var startResult = await Mediator
-                    .Send(new StartAccountLinkingCommand(executingUser.Id, geoGuessrUserId), ct)
+                    .Send(new StartAccountLinkingCommand(Context.User.Id, geoGuessrUserId), ct)
                     .ConfigureAwait(false);
 
                 if (startResult.IsFailure)
                 {
-                    await FollowupAsync("Account link failed: Linking process already started. " +
-                                        "If you have not received a one time password, then please contact an admin. " +
-                                        "If you have already sent the one time password to an admin in GeoGuessr, lean back " +
-                                        "and relax while the admins are processing your request.",
-                        ephemeral: true).ConfigureAwait(false);
+                    await FollowupFailureAsync(startResult.Error).ConfigureAwait(false);
                     return;
                 }
 
-                var oneTimePassword = startResult.Value;
+                await ReplyPrivatelyAsync(AccountLinkingMemberReplies.NextSteps(
+                        geoGuessrUserId, startResult.Value, _admins, alreadyStarted: false))
+                    .ConfigureAwait(false);
 
-                await FollowupAsync("**IMPORTANT! READ CAREFULLY!**: Account linking process successfully started. To complete the linking process, " +
-                                    "please send the following one time password to an admin of this Discord server as a direct message **in GeoGuessr**. Do not send " +
-                                    "the password here in Discord or anywhere else other than as a direct message in GeoGuessr.\n" +
-                                    $"Here is your one time password: **{oneTimePassword}**\n\n" +
-                                    "The admin will then complete your request and you will get notified.", ephemeral: true).ConfigureAwait(false);
-
-                await SendAdminAccountLinkingStartedMessageAsync(executingUser, geoGuessrUserId).ConfigureAwait(false);
+                // The request stands and the member has their password, so a failure here must not tell
+                // them that linking failed; an admin can still complete it by command or dashboard.
+                try
+                {
+                    await SendAdminAccountLinkingStartedMessageAsync(geoGuessrUserId).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    LogAdminMessageFailed(Logger, ex, Context.User.Id);
+                }
             },
             ephemeral: true,
-            failureMessage: "Account link failed: Internal error. Try again later. If the problem persists, please contact an admin.");
+            failureMessage: "Linking your account failed because of an internal error. Please try again later. If it keeps failing, contact an admin.");
 
-    private bool TryParseUserIdFromProfileLink(string profileLink, out string? userId)
+    [SlashCommand("cancel", "Cancel your own open request to link your account")]
+    [HelpDetail("For example to start over with another GeoGuessr account. An existing link stays; only an admin can undo it. " + HelpDetailAttribute.AsksFirst)]
+    public Task CancelOwnLinkingRequestAsync() =>
+        ExecuteAsync(
+            async ct =>
+            {
+                // Looked up by who runs the command, so nobody can cancel someone else's request.
+                var openRequest = await Mediator
+                    .Send(new GetOpenAccountLinkingRequestQuery(Context.User.Id), ct)
+                    .ConfigureAwait(false);
+
+                if (openRequest.IsFailure)
+                {
+                    await ReplyPrivatelyAsync(AccountLinkingMemberReplies.NothingToCancel).ConfigureAwait(false);
+                    return;
+                }
+
+                var discordUserId = Context.User.Id;
+                var geoGuessrUserId = openRequest.Value.GeoGuessrUserId;
+                await confirmations.AskAsync(Context.Interaction, new ConfirmationQuestion(
+                    AccountLinkingMemberReplies.CancelQuestion(geoGuessrUserId),
+                    async (sender, token) =>
+                    {
+                        var result = await sender
+                            .Send(new CancelAccountLinkingCommand(
+                                discordUserId, geoGuessrUserId, AccountLinkingCanceledBy.Member), token)
+                            .ConfigureAwait(false);
+
+                        // It can only have ended in the meantime.
+                        return ConfirmationOutcome.Private(result.IsSuccess
+                            ? AccountLinkingMemberReplies.Canceled
+                            : AccountLinkingMemberReplies.NothingToCancel);
+                    },
+                    CancelFailed,
+                    IsOwnMatter: true)).ConfigureAwait(false);
+            },
+            ephemeral: true,
+            failureMessage: CancelFailed);
+
+    private const string CancelFailed =
+        "Canceling your request failed because of an internal error. Please try again later. If it keeps failing, contact an admin.";
+
+    private Task ReplyPrivatelyAsync(string text) =>
+        FollowupAsync(text, ephemeral: true, allowedMentions: AllowedMentions.None);
+
+    private async Task SendAdminAccountLinkingStartedMessageAsync(string geoGuessrUserId)
     {
-        userId = null;
-
-        if (!ShareProfileLinkCheckerRegex.IsMatch(profileLink))
-        {
-            return false;
-        }
-
-        var splitIndex = profileLink.LastIndexOf('/');
-        userId = profileLink[(splitIndex + 1)..];
-        return true;
-    }
-
-    private async Task SendAdminAccountLinkingStartedMessageAsync(SocketGuildUser executingUser, string geoGuessrUserId)
-    {
-        var adminTextChannel = Context.Guild.GetTextChannel(_accountLinkingAdminChannelId);
+        var executingUser = Context.User;
+        var displayName = (executingUser as IGuildUser)?.DisplayName ?? executingUser.Username;
+        var adminTextChannel = Context.Guild.GetTextChannel(_accountLinkingAdminChannelId)
+                               ?? throw new InvalidOperationException(
+                                   $"The account linking admin channel {_accountLinkingAdminChannelId} was not found.");
 
         var completeButtonId = $"{ComponentIds.GeoGuessrAccountLinkingCompleteButtonId}:{executingUser.Id},{geoGuessrUserId}";
         var cancelButtonId = $"{ComponentIds.GeoGuessrAccountLinkingCancelButtonId}:{executingUser.Id},{geoGuessrUserId}";
-        var profileUrl = $"https://www.geoguessr.com/user/{geoGuessrUserId}";
+        var profileUrl = GeoGuessrProfileLink.For(geoGuessrUserId);
 
         var completeButton = new ComponentBuilder()
             .WithButton("Complete", completeButtonId)
@@ -152,11 +172,12 @@ public partial class GeoGuessrAccountLinkPublicModule(
             .WithButton("Open profile", style: ButtonStyle.Link, url: profileUrl)
             .Build();
 
+        var nickname = await ReadNicknameAsync(geoGuessrUserId).ConfigureAwait(false);
+
         var adminMessage = await adminTextChannel
-            .SendMessageAsync($"User {executingUser.DisplayName} (id: {executingUser.Id}) " +
-                              $"started the linking process for GeoGuessr account [{geoGuessrUserId}](<{profileUrl}>). " +
-                              $"Click the button below to complete the linking process.\n\n" +
-                              $"**Only accept the password if it was sent to you by the correct user inside GeoGuessr!**",
+            .SendMessageAsync(
+                AccountLinkingAdminReplies.RequestStarted(executingUser.Id, displayName, geoGuessrUserId, nickname),
+                allowedMentions: AllowedMentions.None,
                 components: completeButton).ConfigureAwait(false);
 
         // Remembered so the message can be deleted if the member leaves before an admin acts (#539).
@@ -173,12 +194,36 @@ public partial class GeoGuessrAccountLinkPublicModule(
         }
     }
 
+    /// <summary>The account's nickname; <c>null</c> when it cannot be read, which must not stop the admins' message.</summary>
+    private async Task<string?> ReadNicknameAsync(string geoGuessrUserId)
+    {
+        try
+        {
+            var nicknames = await Mediator
+                .Send(new ReadGeoGuessrNicknamesQuery([geoGuessrUserId]))
+                .ConfigureAwait(false);
+            return nicknames.GetValueOrDefault(geoGuessrUserId);
+        }
+        catch (Exception ex)
+        {
+            LogNicknameUnreadable(Logger, ex, geoGuessrUserId);
+            return null;
+        }
+    }
+
+    [LoggerMessage(LogLevel.Warning,
+        "Could not read the nickname of GeoGuessr user {GeoGuessrUserId} for the admins; their user id is shown instead.")]
+    static partial void LogNicknameUnreadable(ILogger logger, Exception ex, string geoGuessrUserId);
+
     [LoggerMessage(LogLevel.Warning,
         "Could not record the admin message of the linking request of Discord user {DiscordUserId}; it will not be deleted if they leave.")]
     static partial void LogAdminMessageRecordFailed(ILogger logger, Exception ex, ulong discordUserId);
 
-    private static readonly Regex ShareProfileLinkCheckerRegex =
-        new(@"^https:\/\/www\.geoguessr\.com\/user\/[\da-z]{24}$", RegexOptions.Compiled);
+    [LoggerMessage(LogLevel.Error,
+        "Could not tell the admins about the linking request of Discord user {DiscordUserId}; the request itself was made.")]
+    static partial void LogAdminMessageFailed(ILogger logger, Exception ex, ulong discordUserId);
 
     private readonly ulong _accountLinkingAdminChannelId = accountLinkingOptions.Value.AdminChannelId;
+
+    private readonly IReadOnlyList<AccountLinkingAdmin> _admins = accountLinkingOptions.Value.Admins;
 }

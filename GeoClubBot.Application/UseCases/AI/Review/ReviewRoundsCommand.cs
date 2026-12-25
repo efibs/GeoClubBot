@@ -279,7 +279,7 @@ public sealed partial class ReviewRoundsHandler(
         if (user is null)
         {
             return Error.Validation(RoundReviewErrorCodes.NotLinked,
-                "Link your GeoGuessr account first (`/link`), so I know which game of the challenge is yours. "
+                "Link your GeoGuessr account first (`/gg-account link`), so I know which game of the challenge is yours. "
                 + "A game link (geoguessr.com/game/…) or a Street View link works without it.");
         }
 
@@ -366,7 +366,7 @@ public sealed partial class ReviewRoundsHandler(
         var unreadable = 0;
         foreach (var token in tokens)
         {
-            ChallengeResultHighscoresDto highscores;
+            ChallengeResultHighscoresDto? highscores = null;
             try
             {
                 highscores = await client.ReadHighscoresAsync(
@@ -510,7 +510,8 @@ public sealed partial class ReviewRoundsHandler(
         var stored = new List<(ReviewedRound Round, string Url)>();
         for (var index = 0; index < rounds.Count && stored.Count < MaxPicturesPerMessage; index++)
         {
-            if (rounds[index].Panorama is null || index >= sights.Count || sights[index]?.BestPicture is not { } picture)
+            var picture = index < sights.Count ? sights[index]?.BestPicture : null;
+            if (rounds[index].Panorama is null || picture is null)
             {
                 continue;
             }

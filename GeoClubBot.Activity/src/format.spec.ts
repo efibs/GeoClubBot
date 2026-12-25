@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   defaultHistoryDepth,
   depthOptions,
+  endOfExcuseDay,
+  formatDateInputValue,
+  formatExcuseDay,
   formatHours,
   formatMissionCompletion,
   formatStreak,
@@ -9,9 +12,14 @@ import {
   rankBadge,
   streakFlames,
   toDateInputValue,
+  toExcuseDayInputValue,
 } from './format';
 
 describe('format', () => {
+  it('shows the day of a date input as it was picked, in any time zone', () => {
+    expect(formatDateInputValue('2026-07-04')).toBe('Jul 4, 2026');
+  });
+
   it('shows the two largest units of a duration', () => {
     expect(formatHours(0)).toBe('<1m');
     expect(formatHours(0.5)).toBe('30m');
@@ -65,6 +73,18 @@ describe('format', () => {
     expect(formatStreak(2)).toBe('2 days');
   });
 
+  it('labels each depth with the number of checks it averages', () => {
+    expect(depthOptions.map((o) => o.label)).toEqual([
+      '4 weekly checks',
+      '8 weekly checks',
+      '14 weekly checks',
+    ]);
+    for (const option of depthOptions) {
+      expect(option.label).toBe(`${option.value} weekly checks`);
+      expect(option.accessibleLabel).toContain(option.label);
+    }
+  });
+
   it('defaults the depth to the first option', () => {
     expect(defaultHistoryDepth).toBe(depthOptions[0].value);
   });
@@ -73,5 +93,25 @@ describe('format', () => {
     // Built and read back in local time, so the round-trip is timezone-independent.
     const local = new Date(2026, 6, 1, 12, 0, 0); // 2026-07-01, local noon
     expect(toDateInputValue(local.toISOString())).toBe('2026-07-01');
+  });
+
+  describe.each([
+    ['Pacific/Auckland', -13 * 60],
+    ['UTC', 0],
+    ['America/Los_Angeles', 8 * 60],
+  ])('the days of an excuse in %s', (timeZone, offset) => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('are UTC days', () => {
+      vi.stubEnv('TZ', timeZone);
+      expect(new Date('2026-12-31T00:00:00Z').getTimezoneOffset()).toBe(offset);
+
+      // As the API sends the start and the end of the day; .NET writes seven decimals.
+      for (const iso of ['2026-12-31T00:00:00+00:00', '2026-12-31T23:59:59.9999999+00:00']) {
+        expect(toExcuseDayInputValue(iso)).toBe('2026-12-31');
+        expect(formatExcuseDay(iso)).toBe('Dec 31, 2026');
+      }
+      expect(toExcuseDayInputValue(endOfExcuseDay('2026-12-31'))).toBe('2026-12-31');
+    });
   });
 });

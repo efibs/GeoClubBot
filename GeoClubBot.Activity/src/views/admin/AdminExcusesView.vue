@@ -5,12 +5,31 @@ import FormField from '../../components/FormField.vue';
 import MemberPicker from '../../components/MemberPicker.vue';
 import ActionButton from '../../components/ActionButton.vue';
 import ErrorBanner from '../../components/ErrorBanner.vue';
+import ListFilter from '../../components/ListFilter.vue';
 import { useAdminExcuses, useAdminMembers } from '../../queries/admin';
-import { formatDate, toDateInputValue } from '../../format';
+import {
+  endOfExcuseDay,
+  formatDateInputValue,
+  formatExcuseDay,
+  toExcuseDayInputValue,
+} from '../../format';
 import { confirm } from '../../composables/useConfirm';
+import { useMemberList } from '../../composables/useMemberList';
+import { showNotice } from '../../composables/useNotice';
 import type { AdminExcuseDto } from '../../types';
 
 const excuses = useAdminExcuses();
+
+const { filter, showHidden, shown, hideableCount, describeEmpty } = useMemberList(
+  () => excuses.data,
+  (excuse) => [excuse.nickname],
+  (excuse) => isPast(excuse.to),
+);
+
+/** Past as the bot sees it: the end has passed. */
+function isPast(to: string): boolean {
+  return new Date(to).getTime() < Date.now();
+}
 
 // One form serves both adding and editing; editingId decides which.
 const editingId = ref<string | null>(null);
@@ -24,10 +43,9 @@ const to = ref('');
 function startEdit(excuse: AdminExcuseDto): void {
   editingId.value = excuse.excuseId;
   editingNickname.value = excuse.nickname;
-  // Use the local calendar date (like the list's formatDate), not the raw UTC prefix — an excuse
-  // stored at local midnight comes back as the previous day in UTC, so slice(0, 10) shifted it back.
-  from.value = toDateInputValue(excuse.from);
-  to.value = toDateInputValue(excuse.to);
+  // The UTC days, as in the list: read in local time, saving an unchanged form would move the excuse.
+  from.value = toExcuseDayInputValue(excuse.from);
+  to.value = toExcuseDayInputValue(excuse.to);
 }
 
 function resetForm(): void {
@@ -42,25 +60,41 @@ async function submit(): Promise<void> {
   if (!from.value || !to.value) {
     return;
   }
+  const range = `${formatDateInputValue(from.value)} → ${formatDateInputValue(to.value)}`;
+  // Without this a past excuse would seem not to have been saved: the list leaves it out.
+  const hint =
+    isPast(endOfExcuseDay(to.value)) && !showHidden.value
+      ? ' Past excuses are hidden in the list.'
+      : '';
   try {
     if (editingId.value) {
+      const nickname = editingNickname.value;
       await excuses.update(editingId.value, from.value, to.value);
+      resetForm();
+      showNotice(`Changed the excuse of ${nickname} to ${range}.${hint}`);
     } else {
-      if (!memberUserId.value) {
+      const member = members.value?.find((m) => m.userId === memberUserId.value);
+      if (!member) {
         return;
       }
-      await excuses.add(memberUserId.value, from.value, to.value);
+      await excuses.add(member.userId, from.value, to.value);
+      resetForm();
+      showNotice(`Added an excuse for ${member.nickname}: ${range}.${hint}`);
     }
-    resetForm();
   } catch {
     // Surfaced via excuses.error.
   }
 }
 
 async function remove(excuse: AdminExcuseDto): Promise<void> {
-  const message = `Remove the excuse of ${excuse.nickname} (${formatDate(excuse.from)} → ${formatDate(excuse.to)})?`;
-  if (await confirm({ message, danger: true })) {
-    await excuses.remove(excuse.excuseId).catch(() => {});
+  const label = `the excuse of ${excuse.nickname} (${formatExcuseDay(excuse.from)} → ${formatExcuseDay(excuse.to)})`;
+  if (await confirm({ message: `Remove ${label}? This can't be undone.`, danger: true })) {
+    try {
+      await excuses.remove(excuse.excuseId);
+      showNotice(`Removed ${label}.`);
+    } catch {
+      // Surfaced via excuses.error.
+    }
   }
 }
 </script>
@@ -125,16 +159,27 @@ async function remove(excuse: AdminExcuseDto): Promise<void> {
     </PanelSection>
 
     <PanelSection title="🏖️ Excuses" wide data-testid="excuses-panel">
-      <ul v-if="excuses.data && excuses.data.length > 0" class="rows">
+      <ListFilter
+        v-if="excuses.data && excuses.data.length > 0"
+        v-model="filter"
+        v-model:show-hidden="showHidden"
+        name="excuses"
+        label="Filter excuses by member"
+        placeholder="Filter by member"
+        :hidden-label="`Show past excuses (${hideableCount})`"
+      />
+      <ul v-if="shown.length > 0" class="rows">
         <li
-          v-for="excuse in excuses.data"
+          v-for="excuse in shown"
           :key="excuse.excuseId"
           class="row row-with-actions"
           :data-testid="`excuse-${excuse.excuseId}`"
         >
           <span class="rank">🏖️</span>
           <span class="name">{{ excuse.nickname }}</span>
-          <span class="value">{{ formatDate(excuse.from) }} → {{ formatDate(excuse.to) }}</span>
+          <span class="value"
+            >{{ formatExcuseDay(excuse.from) }} → {{ formatExcuseDay(excuse.to) }}</span
+          >
           <span class="row-actions">
             <ActionButton
               small
@@ -159,7 +204,9 @@ async function remove(excuse: AdminExcuseDto): Promise<void> {
         </li>
       </ul>
       <p v-else-if="excuses.data" class="empty-state" data-testid="excuses-empty">
-        No excuses recorded.
+        {{
+          describeEmpty({ all: 'excuses', unhidden: 'current or upcoming excuses', hidden: 'past' })
+        }}
       </p>
       <p v-else-if="excuses.isPending" class="empty-state">Loading…</p>
     </PanelSection>

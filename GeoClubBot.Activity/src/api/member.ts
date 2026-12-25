@@ -4,6 +4,7 @@ import type {
   LinkRequestDto,
   MeDto,
   MissionBoardDto,
+  MyStrikesDto,
   ProfileDto,
   ReminderDto,
   TodaysXpDto,
@@ -23,6 +24,11 @@ export function fetchMyActivity(daysBack = 7): Promise<WeekActivityDto> {
 /** The viewer's activity since the last weekly check, with progress towards the club's requirements. */
 export function fetchMyCurrentActivity(): Promise<WeekActivityDto> {
   return request<WeekActivityDto>('/me/activity/current');
+}
+
+/** The viewer's own active strikes and excuses (404s while unlinked). */
+export function fetchMyStrikes(): Promise<MyStrikesDto> {
+  return request<MyStrikesDto>('/me/strikes');
 }
 
 /** The viewer's GeoGuessr profile (404s while unlinked). */
@@ -62,11 +68,14 @@ export function deleteReminder(id: string): Promise<void> {
   return request<void>(`/me/reminders/${id}`, { method: 'DELETE' });
 }
 
-/** Starts the account-linking flow; the response carries the viewer's one-time password. */
-export function startLinkRequest(geoGuessrUserId: string): Promise<LinkRequestDto> {
+/**
+ * Starts the account-linking flow; the response carries the viewer's one-time password. The backend
+ * reads the user id out of whatever form of profile link (or bare id) the viewer typed.
+ */
+export function startLinkRequest(profileLink: string): Promise<LinkRequestDto> {
   return request<LinkRequestDto>('/me/link-request', {
     method: 'POST',
-    body: JSON.stringify({ geoGuessrUserId }),
+    body: JSON.stringify({ geoGuessrUserId: profileLink }),
   });
 }
 

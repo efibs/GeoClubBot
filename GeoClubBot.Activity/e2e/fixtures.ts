@@ -7,6 +7,7 @@ export const memberMe = {
   linked: { geoGuessrUserId: 'gg-1', nickname: 'You' },
   club: { name: 'Globetrotters', level: 12 },
   openLinkRequest: null,
+  linkingAdmins: [],
 };
 
 /** The same viewer with the admin flag — used to exercise the admin tab/area. */
@@ -22,6 +23,7 @@ export const baseDashboard = {
   challenges: [
     {
       difficulty: 'Hard',
+      playUrl: 'https://www.geoguessr.com/challenge/hard-token',
       players: [{ rank: 1, nickname: 'Ada', totalScore: '24000 points', totalDistance: '12km' }],
     },
   ],
@@ -122,7 +124,7 @@ export const baseCurrentActivity = {
   ruleXp: 120,
   requirements: [
     { label: 'streak', actual: 6, target: 6, met: true },
-    { label: 'missions', actual: 1, target: 2, met: false },
+    { label: 'club missions', actual: 1, target: 2, met: false },
   ],
 };
 
@@ -167,13 +169,44 @@ export async function mockAdminArea(page: Page): Promise<void> {
           excuseId: '22222222-2222-2222-2222-222222222222',
           nickname: 'Ada',
           from: '2026-07-01T00:00:00Z',
-          to: '2026-07-10T00:00:00Z',
+          // Never past: the list hides past excuses by default.
+          to: '2099-07-10T23:59:59.999999Z',
         },
       ],
     }),
   );
   await page.route('**/api/v1/activity/admin/link-requests', (route) =>
-    route.fulfill({ json: [{ discordUserId: '77', geoGuessrUserId: 'a'.repeat(24) }] }),
+    route.fulfill({
+      json: [
+        {
+          discordUserId: '77',
+          discordName: 'Ada on Discord',
+          geoGuessrUserId: 'a'.repeat(24),
+          geoGuessrNickname: 'AdaGeo',
+          profileUrl: `https://www.geoguessr.com/user/${'a'.repeat(24)}`,
+        },
+      ],
+    }),
+  );
+  await page.route('**/api/v1/activity/admin/links', (route) =>
+    route.fulfill({
+      json: [
+        {
+          discordUserId: '88',
+          discordName: 'Bob on Discord',
+          geoGuessrUserId: 'b'.repeat(24),
+          geoGuessrNickname: 'BobGeo',
+          profileUrl: `https://www.geoguessr.com/user/${'b'.repeat(24)}`,
+        },
+        {
+          discordUserId: '99',
+          discordName: 'Cy on Discord',
+          geoGuessrUserId: 'c'.repeat(24),
+          geoGuessrNickname: 'CyGeo',
+          profileUrl: `https://www.geoguessr.com/user/${'c'.repeat(24)}`,
+        },
+      ],
+    }),
   );
   await page.route('**/api/v1/activity/admin/club/statistics', (route) =>
     route.fulfill({ status: 404, json: { title: 'Not found' } }),
@@ -199,6 +232,15 @@ export async function mockMemberTabs(page: Page): Promise<void> {
   );
   await page.route('**/api/v1/activity/me/profile', (route) =>
     route.fulfill({ json: baseProfile }),
+  );
+  await page.route('**/api/v1/activity/me/strikes', (route) =>
+    route.fulfill({
+      json: {
+        maxNumStrikes: 2,
+        strikes: [{ givenAt: '2026-06-20T12:00:00Z', expiresAt: '2026-12-15T12:00:00Z' }],
+        excuses: [{ from: '2026-07-01T00:00:00Z', to: '2026-07-10T23:59:59Z' }],
+      },
+    }),
   );
   await page.route('**/api/v1/activity/me/activity**', (route) =>
     route.fulfill({ json: baseWeekActivity }),

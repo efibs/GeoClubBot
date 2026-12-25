@@ -160,6 +160,23 @@ public static class CountryChallengesFormatter
         return Split([builder.ToString()]);
     }
 
+    /// <summary>Asks before pending challenges are closed (#657).</summary>
+    public static string ResultsNowQuestion(IReadOnlyList<string> pending)
+    {
+        var challenges = pending.Count == 1 ? "1 challenge" : $"{pending.Count} challenges";
+        var names = string.Join("\n", pending.Take(MaxNamedInQuestion).Select(challenge => $"- {challenge}"));
+        var more = pending.Count > MaxNamedInQuestion ? $"\n- and {pending.Count - MaxNamedInQuestion} more" : string.Empty;
+        return $"Close {challenges} and post the results now? This can't be undone: whoever plays later gets no points.\n{names}{more}";
+    }
+
+    /// <summary>Challenge and country names of up to 100 characters each keep the question below Discord's limit.</summary>
+    private const int MaxNamedInQuestion = 7;
+
+    /// <summary>Asks before an earlier import is replaced (#657).</summary>
+    public static string ReplaceImportQuestion(ImportedCountryChallengeStandings imported) =>
+        $"Replace the standings imported into **{imported.Season}** before " +
+        $"({imported.PlayerCount} {(imported.PlayerCount == 1 ? "player" : "players")} with {imported.TotalPoints} points)? This can't be undone.";
+
     public static IReadOnlyList<string> Leaderboard(CountryChallengeLeaderboard leaderboard)
     {
         var builder = new StringBuilder($"## :bar_chart: Country challenge leaderboard · {leaderboard.Season}\n");

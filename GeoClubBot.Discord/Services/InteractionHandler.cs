@@ -119,7 +119,7 @@ public partial class InteractionHandler
         }
 
         var interaction = context.Interaction;
-        if (interaction is IAutocompleteInteraction || InteractionFailureReply.For(result) is not { } message)
+        if (interaction is IAutocompleteInteraction || InteractionFailureReply.For(result, MissingPermissions(command, context.User)) is not { } message)
         {
             return;
         }
@@ -131,22 +131,18 @@ public partial class InteractionHandler
 
         try
         {
-            if (interaction.HasResponded)
-            {
-                await interaction.FollowupAsync(message, ephemeral: true, allowedMentions: AllowedMentions.None)
-                    .ConfigureAwait(false);
-            }
-            else
-            {
-                await interaction.RespondAsync(message, ephemeral: true, allowedMentions: AllowedMentions.None)
-                    .ConfigureAwait(false);
-            }
+            await PrivateErrorReply.SendAsync(interaction, message, _logger).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             LogFailureReplyFailed(_logger, ex, commandName);
         }
     }
+
+    private static GuildPermission MissingPermissions(ICommandInfo? command, IUser user) =>
+        command is not null && user is IGuildUser member
+            ? BotManual.PermissionCheckedAtRun(command) & ~(GuildPermission)member.GuildPermissions.RawValue
+            : 0;
 
     private static string ActivityNameFor(SocketInteraction interaction) => interaction switch
     {

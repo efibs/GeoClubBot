@@ -47,15 +47,18 @@ const errorMessage = computed(() => {
         <FactRow v-if="todaysXp?.totalMemberCount != null" label="Streak kept">
           {{ todaysXp.challengeMemberCount }} / {{ todaysXp.totalMemberCount }}
         </FactRow>
-        <FactRow v-if="todaysXp?.boardMissionCount != null" label="Missions finished">
+        <FactRow v-if="todaysXp?.boardMissionCount != null" label="Club missions finished">
           {{ todaysXp.boardMissionCount }}
         </FactRow>
         <FactRow
           v-if="todaysXp?.claimMemberCount != null && todaysXp?.totalMemberCount != null"
-          label="Claimed this claim cycle"
+          label="Daily claims used"
         >
           {{ todaysXp.claimMemberCount }} / {{ todaysXp.totalMemberCount }}
         </FactRow>
+        <p class="stat-caption" data-testid="daily-claim-hint">
+          Daily claim: each member can claim one club mission a day.
+        </p>
       </PanelSection>
 
       <BoardPanel v-if="board" :board="board" />

@@ -2,10 +2,16 @@
 import { computed } from 'vue';
 import PanelSection from '../components/PanelSection.vue';
 import FactRow from '../components/FactRow.vue';
+import MyStrikesPanel from '../components/MyStrikesPanel.vue';
 import LinkAccountPanel from '../components/LinkAccountPanel.vue';
 import ErrorBanner from '../components/ErrorBanner.vue';
 import { useSession } from '../queries/session';
-import { useMyActivityQuery, useMyCurrentActivityQuery, useProfileQuery } from '../queries/profile';
+import {
+  useMyActivityQuery,
+  useMyCurrentActivityQuery,
+  useMyStrikesQuery,
+  useProfileQuery,
+} from '../queries/profile';
 import { countryFlag, formatMissionCompletion, formatXp, weekdayInitial } from '../format';
 import { toErrorMessage } from '../api';
 import type { DayActivityDto } from '../types';
@@ -23,13 +29,19 @@ const { isLinked, nickname } = useSession();
 const profileQuery = useProfileQuery(isLinked);
 const activityQuery = useMyActivityQuery(isLinked);
 const currentQuery = useMyCurrentActivityQuery(isLinked);
+const strikesQuery = useMyStrikesQuery(isLinked);
 const { data: profile } = profileQuery;
 const { data: activity } = activityQuery;
 const { data: current } = currentQuery;
+const { data: strikes } = strikesQuery;
 const loadingProfile = profileQuery.isPending;
 
 const errorMessage = computed(() => {
-  const err = profileQuery.error.value ?? activityQuery.error.value ?? currentQuery.error.value;
+  const err =
+    profileQuery.error.value ??
+    activityQuery.error.value ??
+    currentQuery.error.value ??
+    strikesQuery.error.value;
   return err ? toErrorMessage(err, 'Failed to load your profile.') : null;
 });
 </script>
@@ -86,7 +98,7 @@ const errorMessage = computed(() => {
           <FactRow v-if="current.helpedThisWeek != null" label="Helped out (unverified)">
             {{ current.helpedThisWeek }}
           </FactRow>
-          <FactRow v-if="current.missionCompletion" label="Mission completion">
+          <FactRow v-if="current.missionCompletion" label="Club mission completion">
             {{ formatMissionCompletion(current.missionCompletion) }}
           </FactRow>
           <p class="stat-caption">since the last weekly check</p>
@@ -104,7 +116,7 @@ const errorMessage = computed(() => {
               · {{ formatXp(activity.boardClearBonusXp) }} board bonus
             </template>
           </p>
-          <FactRow v-if="activity.missionCompletion" label="Mission completion">
+          <FactRow v-if="activity.missionCompletion" label="Club mission completion">
             {{ formatMissionCompletion(activity.missionCompletion) }}
           </FactRow>
           <ul class="day-strip" data-testid="day-strip">
@@ -126,6 +138,8 @@ const errorMessage = computed(() => {
         </template>
         <p v-else class="empty-state">No activity data yet.</p>
       </PanelSection>
+
+      <MyStrikesPanel v-if="strikes" :own="strikes" />
 
       <ErrorBanner v-if="errorMessage" class="error-banner-wide" data-testid="error-banner">
         {{ errorMessage }}

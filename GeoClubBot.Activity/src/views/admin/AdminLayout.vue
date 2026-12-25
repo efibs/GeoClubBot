@@ -20,7 +20,7 @@ const { data: lastCheckTime } = useLastCheckTimeQuery();
         >Linking</RouterLink
       >
       <span v-if="lastCheckTime" class="updated" data-testid="admin-last-check">
-        Last activity check: {{ new Date(lastCheckTime).toLocaleString() }}
+        Last weekly check: {{ new Date(lastCheckTime).toLocaleString() }}
       </span>
     </nav>
 

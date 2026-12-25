@@ -42,7 +42,7 @@ public sealed class GetCurrentChallengeResultsHandler(
                 .ConfigureAwait(false);
 
             var players = ChallengeResultHighScoresAssembler.AssembleEntities(response);
-            results.Add(new ClubChallengeResult(link.Difficulty, link.RolePriority, players));
+            results.Add(new ClubChallengeResult(link.Difficulty, link.RolePriority, players, link.ChallengeId));
         }
 
         return results;

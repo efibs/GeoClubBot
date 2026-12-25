@@ -382,7 +382,8 @@ dotnet run --project Tools/GeoClubBot.RetrievalProbe -- quiz --allow-chat --coun
 ```
 
 For each picture it prints where it is saved (`quiz-pictures/`, numbered in report order), what the
-guide says of it, whether the model saw a map, the writing it copied off the picture and the lesson it
+guide says of it, whether the model saw a map, whether a map is
+set into the photo and who saw it (its margin or the model, #625), the writing it copied off the picture and the lesson it
 named (#538), what the bot withheld and why ("its writing names Oslo", "the guide's clue is regional"),
 the questions kept (Country, Region, Clue) with their difficulty, right answer and wrong answers, or that
 it made none, and the raw reply. Look for a giveaway the model let through (writing it did not copy is

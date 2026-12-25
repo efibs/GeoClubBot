@@ -24,6 +24,8 @@ export interface ChallengePlayerDto {
 
 export interface ChallengeResultDto {
   difficulty: string;
+  // Where the challenge is played; null when there is nothing to open.
+  playUrl: string | null;
   players: ChallengePlayerDto[];
 }
 
@@ -56,6 +58,12 @@ export interface LinkRequestDto {
   oneTimePassword: string;
 }
 
+// An admin the viewer may send their one-time password to, inside GeoGuessr.
+export interface LinkingAdminDto {
+  name: string;
+  profileUrl: string;
+}
+
 export interface MeDto {
   // Discord ids are serialized as strings (snowflakes exceed the safe JS integer range).
   discordUserId: string;
@@ -64,6 +72,8 @@ export interface MeDto {
   linked: LinkedAccountDto | null;
   club: ClubDto | null;
   openLinkRequest: LinkRequestDto | null;
+  // Empty when none are configured: the member is then told to message "a club admin".
+  linkingAdmins: LinkingAdminDto[];
 }
 
 // --- Member tabs — mirror GeoClubBot.API/DTOs/ActivityMemberDtos.cs ---
@@ -120,6 +130,14 @@ export interface RankedDto {
   divisionName: string | null;
   tier: string | null;
   peakRating: number | null;
+}
+
+// The viewer's own active strikes (the next to expire first) and current or upcoming excuses.
+export interface MyStrikesDto {
+  // How many strikes the viewer's club allows.
+  maxNumStrikes: number;
+  strikes: { givenAt: string; expiresAt: string }[];
+  excuses: { from: string; to: string }[];
 }
 
 export interface ProfileDto {
@@ -191,7 +209,7 @@ export interface TodaysXpDto {
 
 export interface ReminderDto {
   id: string; // GUID, identifies the reminder for removal
-  timeUtc: string; // "HH:mm", UTC
+  timeUtc: string; // "HH:mm", the UTC time localTime falls on today
   localTime: string; // "HH:mm", in timeZoneId (or UTC when it's null)
   timeZoneId: string | null;
   customMessage: string | null;
@@ -244,7 +262,21 @@ export interface AdminExcuseDto {
 // Deliberately has no oneTimePassword — the OTP reaches admins via GeoGuessr DM only.
 export interface AdminLinkRequestDto {
   discordUserId: string;
+  // Null when they are not on the server.
+  discordName: string | null;
   geoGuessrUserId: string;
+  // Null when it could not be read from GeoGuessr.
+  geoGuessrNickname: string | null;
+  profileUrl: string;
+}
+
+export interface AdminLinkedAccountsDto {
+  discordUserId: string;
+  // Null when they are not on the server.
+  discordName: string | null;
+  geoGuessrUserId: string;
+  geoGuessrNickname: string;
+  profileUrl: string;
 }
 
 export interface PlayerStatisticsDto {

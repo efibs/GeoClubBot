@@ -32,66 +32,91 @@ I help run the club: activity, reminders, stats, challenges and more. Pick a fea
 Link your Discord account to your GeoGuessr account; many features need it.
 
 **`/gg-account link`** — Link your Discord account to your GeoGuessr account
-- `share-profile-link` — Your GeoGuessr profile's share link, like https://www.geoguessr.com/user/62c353a2…
+- `share-profile-link` — Your GeoGuessr profile link or user id, like https://www.geoguessr.com/user/62c353a2…
 To get the link: GeoGuessr → **Profile** → the share button left of *EDIT AVATAR* → copy.
-I reply with a one-time password. Send it as a direct message to an admin **inside GeoGuessr** (not on Discord); once they confirm it, I let you know here.
+I reply with a one-time password and whom to send it to, as a direct message **inside GeoGuessr** (not on Discord). Once an admin confirms it, I let you know.
+
+**`/gg-account cancel`** — Cancel your own open request to link your account
+For example to start over with another GeoGuessr account. An existing link stays; only an admin can undo it. Asks you to confirm first.
 
 # ⏰ Daily reminder
 A DM at times you choose, naming what you still owe today: your streak, a club mission.
 
 ### What it reminds you of
 - **Your streak:** play the daily challenge or a duel (UTC day).
-- **A club mission:** claim one while the board has a free mission and you haven't used today's claim. If you still hold a mission from an earlier day, it reminds you to finish it (or ask for help) instead.
-The DM names only what is left, and none is sent once nothing is. Claims reset at 12:00 UK time; the reminder says when. Without a linked account I can't see your activity, so you are reminded of both.
+- **A club mission:** claim one while the board has a free one and you haven't used your daily claim. If you still hold one from an earlier day, it reminds you to finish it (or ask for help) instead.
+The DM names only what is left, and none is sent once nothing is. The daily claim resets at 12:00 UK time; the reminder says when. Without a linked account I can't see your activity, so you are reminded of both.
 You can have several reminders, each with its own time and message. If I was offline at a reminder's time, I send one catch-up DM when I'm back.
 
 ### Commands
 **`/daily-reminder add`** — Add a daily reminder, or change the one at that time
-- `time` — When, in 24-hour HH:mm, e.g. 09:00 or 21:30
-- `timezone` *(optional)* — Your time zone, e.g. Europe/Berlin; UTC if left out
+- `time` — When, e.g. 9:00, 21:30 or 9pm
+- `timezone` *(optional)* — Your time zone, e.g. Europe/Berlin; needed once, then your last reminder's is used
 - `message` *(optional)* — Your own text; {{outstanding_text}} marks where what you still owe goes
 Write `{{outstanding_text}}` in your message where what you still owe should go. It starts with a verb and ends the sentence, so `Time for GeoGuessr! Don't forget to {{outstanding_text}}` becomes
 > Time for GeoGuessr! Don't forget to play the daily challenge (or a duel) and claim a club mission (5 still free on board 3, the daily claim resets in 4 hours)!
-Without it, only your own text is sent.
+Without it, what you still owe is added below your text.
+
+**`/daily-reminder edit`** — Change the time, time zone or message of one of your daily reminders
+- `reminder` — The reminder to change, picked by its time
+- `time` *(optional)* — The new time, e.g. 9:00, 21:30 or 9pm
+- `timezone` *(optional)* — The new time zone, e.g. Europe/Berlin; the time stays the same there
+- `message` *(optional)* — Your new text; {{outstanding_text}} marks where what you still owe goes
+- `default-message` *(optional, default off)* — Drop your own text and use the default one again
+Only what you fill in changes. If today's reminder was already sent, a new time starts tomorrow.
 
 **`/daily-reminder remove`** — Remove one of your daily reminders
 - `reminder` — The reminder to remove, picked by its time
+Asks you to confirm first.
 
 **`/daily-reminder clear`** — Remove all of your daily reminders
+Asks you to confirm first.
 
 **`/daily-reminder list`** — List your daily reminders: times, time zones, messages and when each was last sent
 
 # 📊 Your activity
 Your streak, club missions and XP, and where you stand on the club's weekly requirements.
 
+### What the words mean
+- **XP:** what members earn for their club, by keeping the streak, finishing club missions and clearing boards.
+- **Rule XP:** the part of the XP that averages and swaps count: without the board-clear bonus, and with at most 3 club missions a week.
+- **Weekly check:** right after GeoGuessr's weekly board reset, I check whether every member met the club's requirements; whoever missed one gets a strike.
+- **Club mission:** a mission on the club's mission board. It counts for the member who claimed it.
+- **Daily claim:** each member can claim one club mission a day. `/club-stats board` shows when it resets.
+- **Member:** someone in one of our GeoGuessr clubs; a *member of the server* is anyone on this Discord server.
+
+### Commands
 **`/my-activity current-week`** — Your streak, club missions and requirements since the last weekly check
-The week the next check judges (it runs right after GeoGuessr's weekly board reset):
-- XP earned, and your **rule XP**: what averages and swaps count, without the board-clear bonus and with at most 3 missions a week
-- streak days and club missions finished (missions you claimed; helping doesn't count)
-- the requirements and where you stand, e.g. `✅ streak 6/6 · ❌ missions 1/2`
-- the missions of others you pressed **help out** on (for information only)
-- a day-by-day strip: 🟩 streak kept, ⬛ not kept, a digit for missions finished that day
+The week the next weekly check judges:
+- XP earned, and your rule XP if it differs
+- streak days and club missions finished (those you claimed; helping doesn't count)
+- the requirements and where you stand, e.g. `✅ streak 6/6 · ❌ club missions 1/2`
+- the club missions of others you pressed **help out** on (for information only)
+- a day-by-day strip: 🟩 streak kept, ⬛ not kept, a digit for club missions finished that day
 Needs your account linked.
 
 **`/my-activity last-days`** — Your streak, club missions and XP over the last days
-- `days` *(optional, default 7)* — How many days back to include
-A rolling window instead of the check week, so no requirements. GeoGuessr's feed reaches back about two weeks. Needs your account linked.
+- `days` *(optional, default 7)* — How many days back to include, up to 14
+It counts back from today instead of from the last weekly check, so no requirements. GeoGuessr's feed reaches back about two weeks. Needs your account linked.
+
+**`/my-activity strikes`** — Your active strikes, when they expire, and your excuses
+Only you see the answer. When you get a strike, I tell you in your private channel, or by direct message if you have none. Needs your account linked.
 
 # 🏆 Club stats
 How the club is doing today, and this week's mission boards.
 
-**`/club-stats todays-xp`** — A club's XP so far today, streaks kept, missions finished and claimed
+**`/club-stats todays-xp`** — A club's XP so far today, streaks kept, club missions finished, daily claims used
 - `club` *(optional)* — The club; the main club if left out
-Today is the UTC day; claims count in the current claim cycle.
+Today is the UTC day; daily claims count since they last reset.
 
 **`/club-stats board`** — This week's club mission boards and who holds which open mission
 - `club` *(optional)* — The club; the main club if left out
-When the week ends and claims reset, each board (✅ cleared, ▶️ current, 🔒 locked), and every open mission: who holds it, its progress, when it was claimed, and 🆘 if they asked for help.
+When the week ends and the daily claims reset, each board (✅ cleared, ▶️ current, 🔒 locked), and every open club mission: who holds it, its progress, when it was claimed, and 🆘 if they asked for help.
 
 **`/club-stats board-alerts`** — Get a DM when your club's next mission board is unlocked or a new week starts
 - `alerts` — Every new board, only the next one, or off
-So you can pick an easy mission before others take them. Your club is the one your linked GeoGuessr account is in, so link it first (`/gg-account link`).
-Pick **every new board**, **only the next one** (the alerts then stop by themselves) or **off**. No DM is sent while you have already claimed this claim cycle, since you couldn't claim anyway. The 🔔 button under `/club-stats board` and the 🔕 button under each DM do the same.
+So you can pick an easy club mission before others take them. Your club is the one your linked GeoGuessr account is in, so link it first (`/gg-account link`).
+Pick **every new board**, **only the next one** (the alerts then stop by themselves) or **off**. No DM is sent while your daily claim is used up, since you couldn't claim anyway. The 🔔 button under `/club-stats board` and the 🔕 button under each DM do the same.
 
 # 👤 User info
 Look up members' GeoGuessr nicknames, profiles and ranked stats, and who is who.
@@ -185,8 +210,8 @@ No command needed: **@-mention me** with your question, e.g. `@GeoClubBot what d
 Click 👍 or 👎 under an answer; click it again to take it back. Rated conversations are kept to improve the answers, unrated ones are deleted after a while.
 
 ### Commands
-**`/ai status`** — Which AI models are available, how much is indexed, and today's allowance
-The AI runs on a free daily allowance that resets at 00:00 UTC, with an hourly cap per person, so "out of requests" is expected rather than broken. **Picture links** says whether my linked pictures load.
+**`/ai status`** — Whether the AI assistant works, what is left of today's allowance and when it resets
+The AI runs on a free daily allowance that everyone shares and that resets at 00:00 UTC, with an hourly limit per person, so "out of requests" is expected rather than broken. Administrators also see the technical details: models, indexed guides and whether my linked pictures load.
 
 **`/ai search`** — What the guide library holds on a topic, without asking a model
 - `query` — What to look for
@@ -200,7 +225,23 @@ Handy for finding the guide itself, or checking whether I know anything about a 
 - `topic` *(optional)* — Only pictures of one kind of clue, e.g. bollards
 - `kind` *(optional)* — Which one is from the country: four look-alike pictures from four countries
 - `count` *(optional)* — Ask this many questions one after another, with a scoreboard at the end
-Without a country it asks which country, or where in the country when the picture's clue is regional. A right answer to an easy, medium or hard question scores 10, 20 or 30 points, and a wrong one loses a third of that (3, 7 or 10), so guessing blindly does not pay. A right answer scores in full for the first 30 seconds, then less, down to half by the reveal. Right answers in a row build a streak, and the answer that makes it 5, 10 or 20 scores half again. Once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it. 🚩 *Report* flags a bad question: an admin's report retires it at once, otherwise two members' reports do. With `count` it runs a series, a quiz night: the questions follow one another, each open for a minute, never the same picture twice, and a scoreboard of the series ends it. One series runs per channel; whoever started it, or an admin, may stop it. `kind: which one` shows four look-alike pictures from four countries instead, lettered A–D, and asks which is from the country; the answer tells what gives each of the others away.
+**How to play**
+- Without a `country`, it asks which country the picture shows, or where in a country when the clue is regional.
+- `kind: which one` shows four look-alike pictures from four countries, A–D, and asks which is from the country it names.
+- The answer shows after a while, or sooner when whoever started the question, or an admin, presses 🔓 *Reveal*.
+**Scoring**
+- A right answer scores 10 points when easy, 20 when medium, 30 when hard. A wrong one costs 3, 7 or 10.
+- When speed counts, the question says how long a right answer scores in full. After that it scores less and less until the reveal.
+- Once enough members have guessed a question, how many got it right decides whether it counts as easy, medium or hard.
+**Streaks**
+- Right answers in a row build a streak; a wrong one ends it.
+- Reaching certain streaks earns bonus points. From two in a row, the reply to your answer says when the next bonus comes, if there is one.
+**Series (quiz night)**
+- `count` asks that many questions one after another, never the same picture twice, and ends with a scoreboard.
+- Each question is open only briefly; it shows how long.
+- One series runs per channel. Whoever started it, or an admin, can stop it.
+**Reporting**
+- 🚩 *Report* flags a bad question. An admin's report retires it at once, otherwise it takes enough members' reports.
 
 **`/ai quiz-scores`** — The quiz leaderboard: points over all time and over the last days
 -- Page 1/2
@@ -218,9 +259,10 @@ Only you see it, and it scores nothing. A question you miss, here or in a public
 - `user` *(optional)* — Admins only: whose stats to show
 Only you see them. Admins can pass `user:` to read a member's. For "which country" questions it also lists the countries you took for others.
 
-**`/ai review`** — Review a game or a Street View place: the clues each round showed, and what to study
+**`/ai review`** — Publicly review a game or Street View place: the clues each round showed, and what to study
 - `link` *(optional)* — A challenge, game or Google Maps Street View link; empty for the latest daily challenge
-Round by round: the clues that could be seen and point to the country and region, and for a missed round the easiest clue that tells the right country from your guess. It ends with what to practise first, and each round's view links to Google Maps. A vision model checks what a round showed and can be wrong; the review says so.
+- `private` *(optional, default off)* — Show the result only to you
+Round by round: the clues that could be seen and point to the country and region, and for a missed round the easiest clue that tells the right country from your guess. It ends with what to practise first, and each round's view links to Google Maps. A vision model checks what a round showed and can be wrong; the review says so. Everyone in the channel sees the review unless you set `private`.
 - a **challenge** link: your game in it (needs your account linked); empty for the club's latest daily challenge you played
 - a **game** link (`/game/…` or `/results/…`): anyone's finished game
 - a **Street View** link: what gives that place away

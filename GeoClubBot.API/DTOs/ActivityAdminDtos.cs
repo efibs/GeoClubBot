@@ -28,7 +28,23 @@ public record AdminExcuseDto(Guid ExcuseId, string Nickname, DateTimeOffset From
 /// reach the admin via GeoGuessr DM from the requesting member — that's what proves account
 /// ownership — so it is structurally absent here.
 /// </summary>
-public record AdminLinkRequestDto(string DiscordUserId, string GeoGuessrUserId);
+/// <param name="DiscordName">Their name on the server; null when they are not on it.</param>
+/// <param name="GeoGuessrNickname">Null when it could not be read.</param>
+public record AdminLinkRequestDto(
+    string DiscordUserId,
+    string? DiscordName,
+    string GeoGuessrUserId,
+    string? GeoGuessrNickname,
+    string ProfileUrl);
+
+/// <summary>A linked member, to unlink them from the list (#640).</summary>
+/// <param name="DiscordName">Their name on the server; null when they are not on it.</param>
+public record AdminLinkedAccountsDto(
+    string DiscordUserId,
+    string? DiscordName,
+    string GeoGuessrUserId,
+    string GeoGuessrNickname,
+    string ProfileUrl);
 
 public record PlayerStatisticsDto(
     string Nickname,
@@ -56,11 +72,13 @@ public record AddStrikeRequest(string MemberUserId, DateTimeOffset StrikeDate);
 
 public record StrikeCreatedDto(Guid StrikeId);
 
-public record AddExcuseRequest(string MemberUserId, DateTimeOffset From, DateTimeOffset To);
+/// <summary>The first and the last excused day, both whole UTC days (<c>ExcuseDays</c>).</summary>
+public record AddExcuseRequest(string MemberUserId, DateOnly From, DateOnly To);
 
 public record ExcuseCreatedDto(Guid ExcuseId);
 
-public record UpdateExcuseRequest(DateTimeOffset From, DateTimeOffset To);
+/// <inheritdoc cref="AddExcuseRequest"/>
+public record UpdateExcuseRequest(DateOnly From, DateOnly To);
 
 /// <summary>The admin types the OTP the member sent them via GeoGuessr DM — same as the Discord flow.</summary>
 public record CompleteLinkRequestRequest(string DiscordUserId, string GeoGuessrUserId, string OneTimePassword);

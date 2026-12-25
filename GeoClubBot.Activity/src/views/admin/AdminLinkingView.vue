@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import PanelSection from '../../components/PanelSection.vue';
-import FormField from '../../components/FormField.vue';
 import ActionButton from '../../components/ActionButton.vue';
 import ErrorBanner from '../../components/ErrorBanner.vue';
+import ListFilter from '../../components/ListFilter.vue';
 import { useAdminLinking } from '../../queries/admin';
 import { confirm } from '../../composables/useConfirm';
-import type { AdminLinkRequestDto } from '../../types';
+import { useMemberList } from '../../composables/useMemberList';
+import { showNotice } from '../../composables/useNotice';
+import { openExternalLink } from '../../discord';
+import type { AdminLinkedAccountsDto, AdminLinkRequestDto } from '../../types';
 
 const linking = useAdminLinking();
 
@@ -14,15 +17,27 @@ const linking = useAdminLinking();
 const completingKey = ref<string | null>(null);
 const otp = ref('');
 
-const unlinkDiscordId = ref('');
-const unlinkGeoGuessrId = ref('');
+const { filter: linkedFilter, shown: shownLinked } = useMemberList(
+  () => linking.linked,
+  (account) => [discordLabel(account), account.geoGuessrNickname],
+);
 
-function keyOf(request: AdminLinkRequestDto): string {
-  return `${request.discordUserId}:${request.geoGuessrUserId}`;
+function keyOf(accounts: AdminLinkRequestDto | AdminLinkedAccountsDto): string {
+  return `${accounts.discordUserId}:${accounts.geoGuessrUserId}`;
+}
+
+/** The Discord name; the id only for someone who is not on the server. */
+function discordLabel(accounts: AdminLinkRequestDto | AdminLinkedAccountsDto): string {
+  return accounts.discordName ?? `Discord user ${accounts.discordUserId}`;
 }
 
 function openComplete(request: AdminLinkRequestDto): void {
   completingKey.value = keyOf(request);
+  otp.value = '';
+}
+
+function closeComplete(): void {
+  completingKey.value = null;
   otp.value = '';
 }
 
@@ -31,9 +46,13 @@ async function complete(request: AdminLinkRequestDto): Promise<void> {
     return;
   }
   try {
-    await linking.complete(request.discordUserId, request.geoGuessrUserId, otp.value.trim());
-    completingKey.value = null;
-    otp.value = '';
+    const { nickname } = await linking.complete(
+      request.discordUserId,
+      request.geoGuessrUserId,
+      otp.value.trim(),
+    );
+    closeComplete();
+    showNotice(`Linked ${discordLabel(request)} to the GeoGuessr account ${nickname}.`);
   } catch {
     // Surfaced via linking.error.
   }
@@ -42,35 +61,47 @@ async function complete(request: AdminLinkRequestDto): Promise<void> {
 async function cancel(request: AdminLinkRequestDto): Promise<void> {
   if (
     await confirm({
-      message: `Cancel the linking request of Discord user ${request.discordUserId}?`,
+      // "End", because the dialog's other button is called Cancel.
+      message:
+        `End the request of ${discordLabel(request)} to link the GeoGuessr account ` +
+        `${request.geoGuessrNickname ?? request.geoGuessrUserId}? This can't be undone: their password ` +
+        'stops working, and they would have to start again.',
       danger: true,
     })
   ) {
-    await linking.cancel(request.discordUserId, request.geoGuessrUserId).catch(() => {});
+    try {
+      await linking.cancel(request.discordUserId, request.geoGuessrUserId);
+      showNotice(`Cancelled the linking request of ${discordLabel(request)}.`);
+    } catch {
+      // Surfaced via linking.error.
+    }
   }
 }
 
-async function unlink(): Promise<void> {
-  const discordId = unlinkDiscordId.value.trim();
-  const geoGuessrId = unlinkGeoGuessrId.value.trim();
-  if (!discordId || !geoGuessrId) {
-    return;
-  }
+async function unlink(account: AdminLinkedAccountsDto): Promise<void> {
   if (
-    !(await confirm({
-      message: `Unlink Discord user ${discordId} from GeoGuessr account ${geoGuessrId}?`,
+    await confirm({
+      message:
+        `Unlink ${discordLabel(account)} from the GeoGuessr account ${account.geoGuessrNickname}? ` +
+        "They lose the roles that come with the link. This can't be undone: to be linked again, " +
+        'they would have to start again.',
       danger: true,
-    }))
+    })
   ) {
-    return;
+    try {
+      await linking.unlink(account.discordUserId, account.geoGuessrUserId);
+      showNotice(
+        `Unlinked ${discordLabel(account)} from the GeoGuessr account ${account.geoGuessrNickname}.`,
+      );
+    } catch {
+      // Surfaced via linking.error.
+    }
   }
-  try {
-    await linking.unlink(discordId, geoGuessrId);
-    unlinkDiscordId.value = '';
-    unlinkGeoGuessrId.value = '';
-  } catch {
-    // Surfaced via linking.error.
-  }
+}
+
+function openProfile(url: string): void {
+  // Nothing to tell when it fails: Discord's client asks the admin itself whether to open the page.
+  openExternalLink(url).catch(() => {});
 }
 </script>
 
@@ -91,9 +122,18 @@ async function unlink(): Promise<void> {
           :data-testid="`link-request-${request.discordUserId}`"
         >
           <span class="rank">🔗</span>
-          <span class="name">Discord {{ request.discordUserId }}</span>
-          <span class="value">{{ request.geoGuessrUserId }}</span>
-          <span class="row-actions">
+          <span class="name">{{ discordLabel(request) }}</span>
+          <span class="value">
+            <a
+              :href="request.profileUrl"
+              target="_blank"
+              rel="noopener"
+              class="profile-link"
+              @click.prevent="openProfile(request.profileUrl)"
+              >{{ request.geoGuessrNickname ?? request.geoGuessrUserId }}</a
+            >
+          </span>
+          <span class="row-actions" :class="{ 'complete-form': completingKey === keyOf(request) }">
             <template v-if="completingKey === keyOf(request)">
               <input
                 v-model="otp"
@@ -112,6 +152,15 @@ async function unlink(): Promise<void> {
                 @click="complete(request)"
               >
                 Confirm
+              </ActionButton>
+              <ActionButton
+                variant="ghost"
+                small
+                :disabled="linking.busy"
+                data-testid="complete-back"
+                @click="closeComplete"
+              >
+                Back
               </ActionButton>
             </template>
             <template v-else>
@@ -144,35 +193,75 @@ async function unlink(): Promise<void> {
       <p v-else-if="linking.isPending" class="empty-state">Loading…</p>
     </PanelSection>
 
-    <PanelSection title="✂️ Unlink accounts" data-testid="unlink-panel">
-      <form class="form-stack" @submit.prevent="unlink">
-        <FormField
-          id="unlink-discord"
-          v-model="unlinkDiscordId"
-          label="Discord user id"
-          required
-          data-testid="unlink-discord-input"
+    <PanelSection title="✂️ Linked members" wide data-testid="linked-panel">
+      <template v-if="linking.linked && linking.linked.length > 0">
+        <ListFilter
+          v-model="linkedFilter"
+          name="linked"
+          label="Filter linked members"
+          placeholder="Filter by Discord name or GeoGuessr nickname"
         />
-        <FormField
-          id="unlink-gg"
-          v-model="unlinkGeoGuessrId"
-          label="GeoGuessr user id"
-          required
-          data-testid="unlink-gg-input"
-        />
-        <div class="form-actions">
-          <ActionButton
-            type="submit"
-            danger
-            :busy="linking.unlinking"
-            busy-label="Unlinking…"
-            :disabled="linking.busy || !unlinkDiscordId || !unlinkGeoGuessrId"
-            data-testid="unlink-submit"
+        <ul v-if="shownLinked.length > 0" class="rows linked-rows">
+          <li
+            v-for="account in shownLinked"
+            :key="keyOf(account)"
+            class="row row-with-actions"
+            :data-testid="`linked-${account.discordUserId}`"
           >
-            Unlink
-          </ActionButton>
-        </div>
-      </form>
+            <span class="rank">🔗</span>
+            <span class="name">{{ discordLabel(account) }}</span>
+            <span class="value">
+              <a
+                :href="account.profileUrl"
+                target="_blank"
+                rel="noopener"
+                class="profile-link"
+                @click.prevent="openProfile(account.profileUrl)"
+                >{{ account.geoGuessrNickname }}</a
+              >
+            </span>
+            <span class="row-actions">
+              <ActionButton
+                danger
+                small
+                :busy="linking.pendingKey === keyOf(account)"
+                busy-label="Unlinking…"
+                :disabled="linking.busy"
+                data-testid="unlink"
+                @click="unlink(account)"
+              >
+                Unlink
+              </ActionButton>
+            </span>
+          </li>
+        </ul>
+        <p v-else class="empty-state" data-testid="linked-no-match">
+          No linked member matches this filter.
+        </p>
+      </template>
+      <p v-else-if="linking.linked" class="empty-state" data-testid="linked-empty">
+        Nobody has linked their account yet.
+      </p>
+      <p v-else-if="linking.linkedPending" class="empty-state">Loading…</p>
     </PanelSection>
   </main>
 </template>
+
+<style scoped>
+.profile-link {
+  color: var(--accent);
+}
+
+.linked-rows {
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+/* Beside the names there is no room on a phone: Back would be cut off. */
+@media (max-width: 600px) {
+  .complete-form {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+  }
+}
+</style>

@@ -120,6 +120,8 @@ public sealed class ReleaseNotesDecisionTests
             .Should().Be(ReleaseNotesAccess.NotAnApprover);
         (await _harness.ReadText().Handle(new ReadReleaseNotesTextQuery(notes.Id, Member), CancellationToken.None)).Error
             .Should().Be(ReleaseNotesAccess.NotAnApprover);
+        (await _harness.ReadText().Handle(new ReadReleaseNotesDraftQuery(notes.Id, Member), CancellationToken.None)).Error
+            .Should().Be(ReleaseNotesAccess.NotAnApprover);
         notes.Status.Should().Be(ReleaseAnnouncementStatus.Drafted);
     }
 
@@ -236,6 +238,8 @@ public sealed class ReleaseNotesDecisionTests
         await _harness.Messages.Received(1).UpdateDraftAsync(notes, Arg.Any<CancellationToken>());
         (await _harness.ReadText().Handle(new ReadReleaseNotesTextQuery(notes.Id, ReleaseNotesHarness.Admin), CancellationToken.None))
             .Value.Should().Be("Hand-written notes.");
+        (await _harness.ReadText().Handle(new ReadReleaseNotesDraftQuery(notes.Id, ReleaseNotesHarness.Admin), CancellationToken.None))
+            .Value.Should().Be(new ReleaseNotesDraftInfo("0.26.1", "0.26.2", WrittenByAdmin: true));
     }
 
     [Theory]

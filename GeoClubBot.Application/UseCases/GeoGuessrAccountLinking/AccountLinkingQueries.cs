@@ -28,6 +28,9 @@ public sealed class AccountLinkingQueriesHandler(
       IRequestHandler<GetGeoGuessrUserByUserIdQuery, Result<GeoGuessrUser>>,
       IRequestHandler<GetGeoGuessrProfileQuery, Result<UserDto>>
 {
+    /// <summary>The account is linked, but GeoGuessr returned no profile for it.</summary>
+    public const string ProfileNotFoundCode = "account_linking.profile_not_found";
+
     private static readonly Error NotLinked =
         Error.NotFound("account_linking.not_linked", "No linked account exists for the requested user.");
     private static readonly Error RequestNotFound =
@@ -35,7 +38,7 @@ public sealed class AccountLinkingQueriesHandler(
     private static readonly Error UserNotFound =
         Error.NotFound("geoguessr_user.not_found", "No GeoGuessr user with that id is known to the bot.");
     private static readonly Error ProfileNotFound =
-        Error.NotFound("account_linking.profile_not_found", "No GeoGuessr profile could be retrieved for that Discord user.");
+        Error.NotFound(ProfileNotFoundCode, "No GeoGuessr profile could be retrieved for that Discord user.");
 
     public async Task<Result<ulong>> Handle(GetLinkedDiscordUserIdQuery request, CancellationToken cancellationToken)
     {

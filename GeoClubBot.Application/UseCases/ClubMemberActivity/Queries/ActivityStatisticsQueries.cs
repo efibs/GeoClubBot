@@ -12,17 +12,17 @@ public sealed class ActivityStatisticsHandlers(
     IClubMemberRepository clubMembers,
     IHistoryRepository history,
     IOptions<GeoGuessrConfiguration> geoGuessrConfig)
-    : IRequestHandler<ClubStatisticsQuery, ClubStatistics?>,
+    : IRequestHandler<ClubStatisticsQuery, Result<ClubStatistics>>,
       IRequestHandler<PlayerStatisticsQuery, Result<PlayerStatistics>>
 {
     private readonly Guid _mainClubId = geoGuessrConfig.Value.MainClub.ClubId;
 
-    public async Task<ClubStatistics?> Handle(ClubStatisticsQuery request, CancellationToken cancellationToken)
+    public async Task<Result<ClubStatistics>> Handle(ClubStatisticsQuery request, CancellationToken cancellationToken)
     {
-        var club = await clubs.ReadClubByIdAsync(_mainClubId, cancellationToken).ConfigureAwait(false);
+        var club = await clubs.ReadClubByIdAsync(request.ClubId ?? _mainClubId, cancellationToken).ConfigureAwait(false);
         if (club is null)
         {
-            return null;
+            return ClubStatisticsErrors.UnknownClub;
         }
 
         // Current members only, each with the snapshots of their current membership (#554).
@@ -50,7 +50,7 @@ public sealed class ActivityStatisticsHandlers(
 
         if (averagePointsEarned.Count == 0)
         {
-            return null;
+            return ClubStatisticsErrors.NoHistory(club.Name);
         }
 
         var averagePoints = averagePointsEarned.Average();
@@ -60,7 +60,7 @@ public sealed class ActivityStatisticsHandlers(
         var thirdQuartilePoints = averagePointsEarned.Skip(averagePointsEarned.Count * 3 / 4).First();
         var maxPoints = averagePointsEarned.Max();
 
-        return new ClubStatistics(club.Name, averagePoints, minPoints, firstQuartilePoints, medianPoints,
+        return new ClubStatistics(club.Name, averagePointsEarned.Count, averagePoints, minPoints, firstQuartilePoints, medianPoints,
             thirdQuartilePoints, maxPoints);
     }
 
@@ -100,9 +100,11 @@ public sealed class ActivityStatisticsHandlers(
             .Select(e => e.Xp)
             .ToList();
 
+        // Gains between snapshots in chronological order, then sorted by size for the quartiles (#636).
         var pointDifferences = points
             .Skip(1)
             .Zip(points, (a, b) => a - b)
+            .Order()
             .ToList();
 
         // A single snapshot has no gains yet, and every new member has one after their first check.

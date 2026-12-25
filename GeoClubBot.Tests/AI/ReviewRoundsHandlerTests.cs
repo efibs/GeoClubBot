@@ -276,7 +276,7 @@ public sealed class ReviewRoundsHandlerTests
         var result = await Handler().Handle(new ReviewRoundsCommand(Discord, $"https://www.geoguessr.com/challenge/{Token}"), CancellationToken.None);
 
         result.Error.Code.Should().Be(RoundReviewErrorCodes.NotLinked);
-        result.Error.Message.Should().Contain("game link");
+        result.Error.Message.Should().Contain("game link").And.Contain("`/gg-account link`", "that is the command that links an account");
     }
 
     [Fact]

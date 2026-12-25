@@ -1,6 +1,7 @@
 import { request } from './client';
 import type {
   AdminExcuseDto,
+  AdminLinkedAccountsDto,
   AdminLinkRequestDto,
   AdminMemberDto,
   AdminMemberStrikesDto,
@@ -58,6 +59,11 @@ export function adminFetchClubStatistics(): Promise<ClubStatisticsDto> {
 
 export function adminFetchLinkRequests(): Promise<AdminLinkRequestDto[]> {
   return request<AdminLinkRequestDto[]>('/admin/link-requests');
+}
+
+/** Every linked member, to pick the one to unlink. */
+export function adminFetchLinkedAccounts(): Promise<AdminLinkedAccountsDto[]> {
+  return request<AdminLinkedAccountsDto[]>('/admin/links');
 }
 
 export function adminAddStrike(

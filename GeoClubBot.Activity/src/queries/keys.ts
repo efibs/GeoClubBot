@@ -10,12 +10,15 @@ export const queryKeys = {
   profile: ['profile'] as const,
   myActivity: ['my-activity'] as const,
   myCurrentActivity: ['my-current-activity'] as const,
+  myStrikes: ['my-strikes'] as const,
   reminders: ['reminders'] as const,
   admin: {
     lastCheckTime: ['admin', 'last-check-time'] as const,
     strikes: ['admin', 'strikes'] as const,
     excuses: ['admin', 'excuses'] as const,
     linking: ['admin', 'linking'] as const,
+    // Below `linking`, so completing a request or unlinking refreshes this list, too.
+    linkedAccounts: ['admin', 'linking', 'linked'] as const,
     clubStats: ['admin', 'club-stats'] as const,
     members: ['admin', 'members'] as const,
     lookup: (userId: string) => ['admin', 'lookup', userId] as const,

@@ -71,6 +71,7 @@ and per payload index, and the default limit is exhausted part-way through a run
   It also fails a subcommand whose own `[DefaultMemberPermissions]` asks for more than its top-level group:
   Discord ignores it (every member could run the `/ai` admin commands until #81), so use
   `[RequireUserPermission]`, which `InteractionHandler` answers when it stops a command.
+  Such a command is still listed for everyone, so its description must start with `Admin: ` (#645, tested; `/help` drops it).
   Tests that set the static `ConfiguredCronJobAttribute.Config` share the non-parallel
   `ConfiguredCronJobCollection`.
 - **Snapshot** (`Discord/*FormatterTests`, `Discord/BotManualTests` (the whole `/help` manual, as an admin and as a member), `Application/UseCases/CountryChallenges/CountryChallengeMessagesTests`,
@@ -90,9 +91,9 @@ and per payload index, and the default limit is exhausted part-way through a run
   to drop the `ConfigureAwait(false)` flips. `Safe Mode! … remove all mutations in X` in the log means one
   mutant of `X` did not compile and the whole method went unmeasured, usually a local that is only
   definitely assigned thanks to a `continue` or `break`; give it an initial value or read it outside a
-  pattern. `language-version` is `Preview` because Stryker's bundled Roslyn still calls C# 15's `closed`
-  a preview feature (CS8652 on every closed record, and the run stops); it only affects Stryker's own
-  compile of mutants. Static lookup tables opt out one by one with `// Stryker disable once String`; the comment
+  pattern. Do not add `test-projects`: next to a solution (set, or merely found in the working directory)
+  Stryker 5 refuses it and stops at once, and it finds the tests through the solution anyway (#627). It
+  takes the C# version from the projects' `LangVersion`. Static lookup tables opt out one by one with `// Stryker disable once String`; the comment
   covers only the member it precedes, however long that is.
 - **Property-based** (`PropertyBased/`, fast): `CsCheck` asserts invariants of the pure logic
   (`TimeRange` algebra; `DateTimeOffset` `Truncate`/`RoundUp` windowing; the AI content chunker, whose
@@ -221,6 +222,12 @@ API + Discord (controllers, slash command modules)
 - **Refit HTTP Client**: `IGeoGuessrClient` is a declarative Refit interface for the GeoGuessr API, with Polly resilience (rate limiting, retry, circuit breaker) configured in `ResiliencePipelines.cs`. Refit 17's clients are source-generated (`RestService.ForGenerated`) and read JSON only through `GeoGuessrJsonContext` / `OpenRouterJsonContext` (#533; there is no `Refit.Reflection`): a new request or response type of `IGeoGuessrApi`/`IOpenRouterApi` needs its `[JsonSerializable]`, or the call throws at run time. The contexts keep Refit's default options (camelCase, case-insensitive reads); tests reading captured GeoGuessr JSON use `GeoGuessrJsonContext.Default.Options`, and `RefitGeoGuessrClientTests` pins every URL the client sends.
 - **Quartz Jobs**: Jobs use `[ConfiguredCronJob("ConfigKey:Schedule")]` attribute for auto-discovery. Located in `Infrastructure/InputAdapters/Jobs/`.
 - **Discord Interactions**: Slash command modules in `Discord/InputAdapters/Interactions/<Feature>/` (feature subfolders mirroring `Application/UseCases/`), auto-discovered via `InteractionsAssemblyMarker` — no manual registration. Output adapters in `Discord/OutputAdapters/` implement interfaces from `Application/OutputPorts/Discord/`.
+- **Confirmations** (#657; `Interactions/Confirmations/`): anything that deletes or ends something for good asks
+  first, privately, with Yes / Cancel, through `IConfirmationPrompts.AskAsync` (5 minutes, the asker only, roles
+  and permissions checked again; the action runs in the button's scope). What a command can take back (revoking
+  a strike, retiring a quiz question) does not ask; only `strike revoke-all` is typed. The question names what
+  goes and says it can't be undone; mark the command with `HelpDetailAttribute.AsksFirst`. The dashboard follows
+  the same rule and wording through `useConfirm.ts`.
 - **Bot manual** (`/help`, `/manual`, #81; `Interactions/Help/`): there is no command reference document.
   `BotManual.Build` reads the loaded modules — names, descriptions, `[Summary]` parameters (optional and
   defaults shown automatically), permissions (Discord's registered ones plus `RequireUserPermission`) — and
@@ -233,6 +240,8 @@ API + Discord (controllers, slash command modules)
   mentions are clickable from the guild's command ids, read once. A public `/help`'s menu answers each
   picker privately. Failed commands' replies point to their page (`HelpHint`). `BotManualTests` fails on a
   command without a feature or a parameter without a description.
+  One set of terms in every text people read (#647), explained in `MyActivityModule`'s help section: *XP*, *rule XP*,
+  *weekly check*, *club mission*, *daily claim* (code: claim cycle), *member*. "Points" only in the quiz and country challenges.
 - **Random draws** (`/random`, `RandomDraws:Enabled`, #2; `Interactions/RandomDraws/`): country (all of
   `IsoCountries`, or `coverage-only` from `DrawableCountries`' built-in list read from PlonkIt's sitemap,
   overridable by `StreetViewCountryCodes`; each links to its PlonkIt guide), number, coin, dice, pick,
@@ -317,6 +326,12 @@ API + Discord (controllers, slash command modules)
   who joined mid-week or were excused. Each new history snapshot records the interval's rule XP, and
   averages (report, dashboard leaderboard, swap suggestions, MVP) use it, falling back to the raw XP
   difference for older snapshots. Kind names in config are validated at start-up.
+  The report mentions (and may ping) only linked members who got a strike in this check; the formatter
+  splits it with `ListMessages` and names the allowed ids per message.
+- **Strike messages** (#635): `NewStrikeNotifier` tells a linked member about a new strike (weekly check, `AddStrikeCommand`)
+  in their private channel, mentioning them, or by DM when they have none, are in no club or the post fails,
+  naming the missed requirements as the reason, always after an explicit `SaveChangesAsync` and never throwing; `GetMemberStrikesAndExcusesQuery` is what members see of
+  themselves (`/my-activity strikes`, `GET me/strikes`).
 - **Result type**: Use cases return `Result<T>` / `Error` (`Utilities/Result.cs`) instead of throwing for expected failures. `Error.Type` (`ErrorType.NotFound`, `Validation`, `Conflict`, `Forbidden`, `Unauthorized`, `Unexpected`) is mapped to HTTP status codes by the `ResultExtensions` middleware in `GeoClubBot.API/Middleware/`.
 - **AI assistant** (optional, `AI:Active`): retrieval first, then optional tool calls. The question goes
   out with its retrieved excerpts and three tools declared — `search_guides`, `read_guide`,
@@ -362,7 +377,7 @@ API + Discord (controllers, slash command modules)
   40 MB GeoJSON downloaded once into `AI:Tools:RegionMap:DataDirectory`, warmed at start-up) and
   `RegionMapDrawer` attaches a map of the country with them coloured in (GBIF tiles, framed by
   `SpeciesMapPlan.ForCountry`), numbered after the last source; the model's own `region_map` tool
-  shades regions by a share per region. `/ai review [link]` (`ReviewRoundsCommand`, `AI:RoundReview`)
+  shades regions by a share per region. `/ai review [link] [private]` (`ReviewRoundsCommand`, `AI:RoundReview`; public unless `private`, #651)
   reads what `ReviewLinks` (pure) finds: a challenge (highscores read with the main club's account, the
   member's game by their linked account), any single game (`IGeoGuessrClient.ReadGameAsync`,
   `/v3/games/{token}`, readable by any account; a `results/` link or bare token is tried as a game first),
@@ -404,7 +419,10 @@ other pictures of the same words come along, `ClueCompanions`, #606), as an `AiA
   `AiQuizRatingJob` (own budget share) or on the spot when nothing rated fits. The model also flags maps
   (never asked), copies the picture's writing and names the guide's lesson (country/region/neither, #538) and writes a "how to tell" line per question, shown above the guide's words (#583), and a line per wrong answer on what would have pointed to it, shown in a wrong verdict and the reveal (#584), and tags its topic from a fixed list (`AiQuizTopic`, `/ai quiz topic:`, #581);
   the bot checks the writing itself (`QuizPictureText`, pure: any country, the domain, the country's own
-  towns and regions via `KnownPlaceDirectory`, million-cities) and asks only what the lesson is about. No
+  towns and regions via `KnownPlaceDirectory`, million-cities) and asks only what the lesson is about.
+  A small map set over the photo's edge (most PlonkIt regional pictures, #625) is found by its transparent margin without
+  a model (`IInsetMapDetector` → `SkiaInsetMapDetector`; one inside the photo by the model's *Inset map* line): only the
+  clue question is asked, such pictures are rated last, and rated ones lose the other questions when drawn (`WithholdAsync`). No
   country chosen draws "which country" and "where in X" together; a country chosen asks "where in X"
   (regional clue) else "what here is typical of X". Difficulty follows the share of right guesses once
   `AI:Quiz:Learning:MinGuesses` were made (`AiQuizDifficultyLearning`, counted from the stored guesses).

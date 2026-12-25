@@ -242,7 +242,7 @@ public sealed class QuizRoundHandlersTests
         chat.CompleteAsync(Arg.Any<AiChatRequest>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result<AiChatResponse>.Success(new AiChatResponse("Country shown: no\nCountry: no\nRegion: no\nClue: no", Model, new AiTokenUsage(1, 1)))));
 
-        var rater = new QuizPictureRater(chat, catalog, Substitute.For<IImageRelay>(), budget, items, _rounds,
+        var rater = new QuizPictureRater(chat, catalog, Substitute.For<IImageRelay>(), Substitute.For<IInsetMapDetector>(), budget, items, _rounds,
             new KnownPlaceDirectory(Substitute.For<IPlaceDirectory>()), Options.Create(ai), Options.Create(_settings), _time, NullLogger<QuizPictureRater>.Instance);
         index.ListCountriesAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<string>>(["estonia"]));
         var countries = new KnowledgeCountryDirectory(index, Options.Create(new AiRetrievalConfiguration()), TimeProvider.System,

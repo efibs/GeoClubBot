@@ -11,16 +11,16 @@ public sealed class DailyMissionReminderTests
     {
         var reminder = DailyMissionReminder.Create(
             discordUserId: 1UL,
-            reminderTimeUtc: new TimeOnly(8, 30),
+            localTime: new TimeOnly(8, 30),
             timeZoneId: "Europe/Zurich",
             customMessage: "Go play!");
 
         reminder.Id.Should().NotBeEmpty();
         reminder.DiscordUserId.Should().Be(1UL);
-        reminder.ReminderTimeUtc.Should().Be(new TimeOnly(8, 30));
+        reminder.LocalTime.Should().Be(new TimeOnly(8, 30));
         reminder.TimeZoneId.Should().Be("Europe/Zurich");
         reminder.CustomMessage.Should().Be("Go play!");
-        reminder.LastSentDateUtc.Should().BeNull();
+        reminder.LastSentLocalDate.Should().BeNull();
     }
 
     [Fact]
@@ -40,10 +40,10 @@ public sealed class DailyMissionReminderTests
 
         reminder.UpdateSchedule(new TimeOnly(20, 0), "Europe/Berlin", "new");
 
-        reminder.ReminderTimeUtc.Should().Be(new TimeOnly(20, 0));
+        reminder.LocalTime.Should().Be(new TimeOnly(20, 0));
         reminder.TimeZoneId.Should().Be("Europe/Berlin");
         reminder.CustomMessage.Should().Be("new");
-        reminder.LastSentDateUtc.Should().BeNull("rescheduling must allow a reminder to fire again");
+        reminder.LastSentLocalDate.Should().BeNull("rescheduling must allow a reminder to fire again");
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public sealed class DailyMissionReminderTests
 
         reminder.MarkSent(new DateOnly(2025, 5, 29));
 
-        reminder.LastSentDateUtc.Should().Be(new DateOnly(2025, 5, 29));
+        reminder.LastSentLocalDate.Should().Be(new DateOnly(2025, 5, 29));
     }
 
     [Fact]

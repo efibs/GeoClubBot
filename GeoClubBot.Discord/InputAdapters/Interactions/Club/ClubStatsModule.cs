@@ -27,8 +27,8 @@ public partial class ClubStatsModule(
     private const string BoardAlertsFailureMessage =
         "Failed to change your board alerts. Please try again later. If the issue persists, please contact an admin.";
 
-    [SlashCommand("todays-xp", "A club's XP so far today, streaks kept, missions finished and claimed")]
-    [HelpDetail("Today is the UTC day; claims count in the current claim cycle.")]
+    [SlashCommand("todays-xp", "A club's XP so far today, streaks kept, club missions finished, daily claims used")]
+    [HelpDetail("Today is the UTC day; daily claims count since they last reset.")]
     public Task GetTodaysXpAsync(
         [Autocomplete(typeof(ClubAutocompleteHandler))][Summary(description: "The club; the main club if left out")] string? club = null) =>
         ExecuteAsync(
@@ -36,7 +36,7 @@ public partial class ClubStatsModule(
             {
                 if (!ClubOption.TryParse(club, out var clubId))
                 {
-                    await FollowupAsync(ClubOption.UnknownClubMessage, ephemeral: true).ConfigureAwait(false);
+                    await FollowupErrorAsync(ClubOption.UnknownClubMessage).ConfigureAwait(false);
                     return;
                 }
 
@@ -46,27 +46,27 @@ public partial class ClubStatsModule(
 
                 if (result.ClubName is null)
                 {
-                    await FollowupAsync(ClubOption.UnknownClubMessage, ephemeral: true).ConfigureAwait(false);
+                    await FollowupErrorAsync(ClubOption.UnknownClubMessage).ConfigureAwait(false);
                     return;
                 }
 
                 // Separate counts: the streak and the mission board are independent XP sources, so
                 // one number would hide half the picture.
                 var claims = result.ClaimMemberCount is { } claimCount
-                    ? $" · Claimed a mission this claim cycle: {claimCount}/{result.TotalMemberCount}"
+                    ? $" · Daily claims used: {claimCount}/{result.TotalMemberCount}"
                     : string.Empty;
                 await FollowupAsync(
                         $"{result.ClubName} currently has {result.Xp} XP today (UTC). "
                         + $"Streak: {result.ChallengeMemberCount}/{result.TotalMemberCount} · "
-                        + $"Missions finished: {result.BoardMissionCount}"
+                        + $"Club missions finished: {result.BoardMissionCount}"
                         + claims,
                         ephemeral: false)
                     .ConfigureAwait(false);
             },
-            failureMessage: "Failed to fetch the clubs current XP. Please try again later. If the issue persists, please contact an admin.");
+            failureMessage: "Failed to fetch the club's current XP. Please try again later. If the issue persists, please contact an admin.");
 
     [SlashCommand("board", "This week's club mission boards and who holds which open mission")]
-    [HelpDetail("When the week ends and claims reset, each board (✅ cleared, ▶️ current, 🔒 locked), and every open mission: who holds it, its progress, when it was claimed, and 🆘 if they asked for help.")]
+    [HelpDetail("When the week ends and the daily claims reset, each board (✅ cleared, ▶️ current, 🔒 locked), and every open club mission: who holds it, its progress, when it was claimed, and 🆘 if they asked for help.")]
     public Task GetMissionBoardAsync(
         [Summary(description: "The club; the main club if left out")]
         [Autocomplete(typeof(ClubAutocompleteHandler))] string? club = null) =>
@@ -75,7 +75,7 @@ public partial class ClubStatsModule(
             {
                 if (!ClubOption.TryParse(club, out var clubId))
                 {
-                    await FollowupAsync(ClubOption.UnknownClubMessage, ephemeral: true).ConfigureAwait(false);
+                    await FollowupErrorAsync(ClubOption.UnknownClubMessage).ConfigureAwait(false);
                     return;
                 }
 
@@ -108,8 +108,8 @@ public partial class ClubStatsModule(
     [SlashCommand("board-alerts", "Get a DM when your club's next mission board is unlocked or a new week starts")]
     [HelpShownWhen(HelpToggle.MissionBoardNotifications)]
     [HelpDetail("""
-        So you can pick an easy mission before others take them. Your club is the one your linked GeoGuessr account is in, so link it first (`/gg-account link`).
-        Pick **every new board**, **only the next one** (the alerts then stop by themselves) or **off**. No DM is sent while you have already claimed this claim cycle, since you couldn't claim anyway. The 🔔 button under `/club-stats board` and the 🔕 button under each DM do the same.
+        So you can pick an easy club mission before others take them. Your club is the one your linked GeoGuessr account is in, so link it first (`/gg-account link`).
+        Pick **every new board**, **only the next one** (the alerts then stop by themselves) or **off**. No DM is sent while your daily claim is used up, since you couldn't claim anyway. The 🔔 button under `/club-stats board` and the 🔕 button under each DM do the same.
         """)]
     public Task SetBoardAlertsAsync(
         [Summary("alerts", "Every new board, only the next one, or off")] BoardAlertsChoice alerts) =>
