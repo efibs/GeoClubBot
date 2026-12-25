@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   defaultHistoryDepth,
   depthOptions,
+  formatDateInputValue,
   formatHours,
   formatMissionCompletion,
   formatStreak,
@@ -12,6 +13,10 @@ import {
 } from './format';
 
 describe('format', () => {
+  it('shows the day of a date input as it was picked, in any time zone', () => {
+    expect(formatDateInputValue('2026-07-04')).toBe('Jul 4, 2026');
+  });
+
   it('shows the two largest units of a duration', () => {
     expect(formatHours(0)).toBe('<1m');
     expect(formatHours(0.5)).toBe('30m');

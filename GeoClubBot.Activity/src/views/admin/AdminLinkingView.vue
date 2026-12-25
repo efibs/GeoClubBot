@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { ref } from 'vue';
 import PanelSection from '../../components/PanelSection.vue';
 import ActionButton from '../../components/ActionButton.vue';
 import ErrorBanner from '../../components/ErrorBanner.vue';
+import ListFilter from '../../components/ListFilter.vue';
 import { useAdminLinking } from '../../queries/admin';
 import { confirm } from '../../composables/useConfirm';
+import { useMemberList } from '../../composables/useMemberList';
+import { showNotice } from '../../composables/useNotice';
 import { openExternalLink } from '../../discord';
 import type { AdminLinkedAccountsDto, AdminLinkRequestDto } from '../../types';
 
@@ -14,16 +17,10 @@ const linking = useAdminLinking();
 const completingKey = ref<string | null>(null);
 const otp = ref('');
 
-const linkedFilter = ref('');
-
-const shownLinked = computed(() => {
-  const wanted = linkedFilter.value.trim().toLowerCase();
-  return (linking.linked ?? []).filter((account) =>
-    [discordLabel(account), account.geoGuessrNickname].some((name) =>
-      name.toLowerCase().includes(wanted),
-    ),
-  );
-});
+const { filter: linkedFilter, shown: shownLinked } = useMemberList(
+  () => linking.linked,
+  (account) => [discordLabel(account), account.geoGuessrNickname],
+);
 
 function keyOf(accounts: AdminLinkRequestDto | AdminLinkedAccountsDto): string {
   return `${accounts.discordUserId}:${accounts.geoGuessrUserId}`;
@@ -39,14 +36,23 @@ function openComplete(request: AdminLinkRequestDto): void {
   otp.value = '';
 }
 
+function closeComplete(): void {
+  completingKey.value = null;
+  otp.value = '';
+}
+
 async function complete(request: AdminLinkRequestDto): Promise<void> {
   if (!otp.value.trim()) {
     return;
   }
   try {
-    await linking.complete(request.discordUserId, request.geoGuessrUserId, otp.value.trim());
-    completingKey.value = null;
-    otp.value = '';
+    const { nickname } = await linking.complete(
+      request.discordUserId,
+      request.geoGuessrUserId,
+      otp.value.trim(),
+    );
+    closeComplete();
+    showNotice(`Linked ${discordLabel(request)} to the GeoGuessr account ${nickname}.`);
   } catch {
     // Surfaced via linking.error.
   }
@@ -59,7 +65,12 @@ async function cancel(request: AdminLinkRequestDto): Promise<void> {
       danger: true,
     })
   ) {
-    await linking.cancel(request.discordUserId, request.geoGuessrUserId).catch(() => {});
+    try {
+      await linking.cancel(request.discordUserId, request.geoGuessrUserId);
+      showNotice(`Cancelled the linking request of ${discordLabel(request)}.`);
+    } catch {
+      // Surfaced via linking.error.
+    }
   }
 }
 
@@ -70,8 +81,14 @@ async function unlink(account: AdminLinkedAccountsDto): Promise<void> {
       danger: true,
     })
   ) {
-    // A failure is surfaced via linking.error.
-    await linking.unlink(account.discordUserId, account.geoGuessrUserId).catch(() => {});
+    try {
+      await linking.unlink(account.discordUserId, account.geoGuessrUserId);
+      showNotice(
+        `Unlinked ${discordLabel(account)} from the GeoGuessr account ${account.geoGuessrNickname}.`,
+      );
+    } catch {
+      // Surfaced via linking.error.
+    }
   }
 }
 
@@ -109,7 +126,7 @@ function openProfile(url: string): void {
               >{{ request.geoGuessrNickname ?? request.geoGuessrUserId }}</a
             >
           </span>
-          <span class="row-actions">
+          <span class="row-actions" :class="{ 'complete-form': completingKey === keyOf(request) }">
             <template v-if="completingKey === keyOf(request)">
               <input
                 v-model="otp"
@@ -128,6 +145,15 @@ function openProfile(url: string): void {
                 @click="complete(request)"
               >
                 Confirm
+              </ActionButton>
+              <ActionButton
+                variant="ghost"
+                small
+                :disabled="linking.busy"
+                data-testid="complete-back"
+                @click="closeComplete"
+              >
+                Back
               </ActionButton>
             </template>
             <template v-else>
@@ -162,13 +188,11 @@ function openProfile(url: string): void {
 
     <PanelSection title="✂️ Linked members" wide data-testid="linked-panel">
       <template v-if="linking.linked && linking.linked.length > 0">
-        <input
+        <ListFilter
           v-model="linkedFilter"
-          type="search"
-          class="field-input"
+          name="linked"
+          label="Filter linked members"
           placeholder="Filter by Discord name or GeoGuessr nickname"
-          aria-label="Filter linked members"
-          data-testid="linked-filter"
         />
         <ul v-if="shownLinked.length > 0" class="rows linked-rows">
           <li
@@ -222,8 +246,15 @@ function openProfile(url: string): void {
 }
 
 .linked-rows {
-  margin-top: 10px;
   max-height: 420px;
   overflow-y: auto;
+}
+
+/* Beside the names there is no room on a phone: Back would be cut off. */
+@media (max-width: 600px) {
+  .complete-form {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+  }
 }
 </style>

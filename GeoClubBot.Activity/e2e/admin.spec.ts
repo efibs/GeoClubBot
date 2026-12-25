@@ -101,6 +101,7 @@ test('adds and revokes a strike with confirmation', async ({ page }) => {
   await page.getByTestId('strike-revoke').click();
   await page.getByTestId('confirm-accept').click();
   await expect.poll(() => writes.some((w) => w.includes('/revoke'))).toBe(true);
+  await expect(page.getByTestId('success-notice')).toContainText('Revoked the strike of Ada');
 });
 
 test('completes a linking request with the OTP', async ({ page }) => {
@@ -118,6 +119,12 @@ test('completes a linking request with the OTP', async ({ page }) => {
   await page.getByTestId('tab-admin').click();
   await page.getByTestId('admin-tab-linking').click();
   await expect(page.getByTestId('link-requests-panel')).toContainText('Ada on Discord');
+
+  // Back leaves the form without completing anything.
+  await page.getByTestId('link-complete').click();
+  await page.getByTestId('complete-back').click();
+  await expect(page.getByTestId('complete-otp-input')).toHaveCount(0);
+  expect(completeBody).toBeNull();
 
   await page.getByTestId('link-complete').click();
   await page.getByTestId('complete-otp-input').fill('otp-from-geoguessr');
@@ -180,4 +187,19 @@ test('looks a member up by the user id the picker resolves, not by the typed nam
   await page.getByTestId('lookup-submit').click();
   await expect(page.getByTestId('lookup-strikes-panel')).toContainText('Ada');
   expect(requested).toContain('/api/v1/activity/admin/members/ada-user-id/strikes');
+});
+
+test('the complete form of a linking request fits on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await mockMe(page, adminMe);
+  await mockDashboard(page);
+  await mockAdminArea(page);
+
+  await page.goto('/');
+  await page.getByTestId('tab-admin').click();
+  await page.getByTestId('admin-tab-linking').click();
+  await page.getByTestId('link-complete').click();
+  await expect(page.getByTestId('complete-back')).toBeInViewport({ ratio: 1 });
+  await page.getByTestId('complete-back').click();
+  await expect(page.getByTestId('link-complete')).toBeVisible();
 });

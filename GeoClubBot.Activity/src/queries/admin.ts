@@ -24,6 +24,7 @@ import {
   adminUpdateExcuse,
   toErrorMessage,
 } from '../api';
+import { clearNotice } from '../composables/useNotice';
 import { memberLookup } from '../state/ui';
 import { queryKeys } from './keys';
 import type { AdminMemberStrikesDto, PlayerStatisticsDto, WeekActivityDto } from '../types';
@@ -31,21 +32,23 @@ import type { AdminMemberStrikesDto, PlayerStatisticsDto, WeekActivityDto } from
 type SectionKey = readonly (string | number)[];
 
 /**
- * Builds a write mutation for one admin section. Clears the section's shared error on start, records
- * it on failure, and on success invalidates the section's list — returning that promise keeps the
- * mutation `pending` (and its button busy) until the list has refreshed. On failure nothing is
- * invalidated, so the previous list stays on screen, matching the old store behavior.
+ * Builds a write mutation for one admin section. Clears the section's shared error and the last
+ * success notice on start, records an error on failure, and on success invalidates the section's
+ * list — returning that promise keeps the mutation `pending` (and its button busy) until the list
+ * has refreshed. On failure nothing is invalidated, so the previous list stays on screen, matching
+ * the old store behavior.
  */
-function useSectionMutation<TVars>(
+function useSectionMutation<TVars, TResult>(
   error: Ref<string | null>,
   sectionKey: SectionKey,
-  mutationFn: (vars: TVars) => Promise<unknown>,
+  mutationFn: (vars: TVars) => Promise<TResult>,
 ) {
   const client = useQueryClient();
   return useMutation({
     mutationFn,
     onMutate: () => {
       error.value = null;
+      clearNotice();
     },
     onError: (err) => {
       error.value = toErrorMessage(err, 'The change failed.');
