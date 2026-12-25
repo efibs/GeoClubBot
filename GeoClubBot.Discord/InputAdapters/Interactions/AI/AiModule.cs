@@ -133,7 +133,25 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
 
     [SlashCommand("quiz", "A guide picture with four answers to pick from; everyone guesses once and scores points")]
     [HelpShownWhen(HelpToggle.AiQuiz)]
-    [HelpDetail("Without a country it asks which country, or where in the country when the picture's clue is regional. A right answer to an easy, medium or hard question scores 10, 20 or 30 points, and a wrong one loses a third of that (3, 7 or 10), so guessing blindly does not pay. A right answer scores in full for the first 30 seconds, then less, down to half by the reveal. Right answers in a row build a streak, and the answer that makes it 5, 10 or 20 scores half again. Once enough members have guessed a question, its difficulty follows how many got it right. The answer shows after a while, or when whoever started it reveals it. 🚩 *Report* flags a bad question: an admin's report retires it at once, otherwise two members' reports do. With `count` it runs a series, a quiz night: the questions follow one another, each open for a minute, never the same picture twice, and a scoreboard of the series ends it. One series runs per channel; whoever started it, or an admin, may stop it. `kind: which one` shows four look-alike pictures from four countries instead, lettered A–D, and asks which is from the country; the answer tells what gives each of the others away.")]
+    [HelpDetail("""
+        **How to play**
+        - Without a `country`, it asks which country the picture shows, or where in a country when the clue is regional.
+        - `kind: which one` shows four look-alike pictures from four countries, A–D, and asks which is from the country it names.
+        - The answer shows after a while, or sooner when whoever started the question, or an admin, presses 🔓 *Reveal*.
+        **Scoring**
+        - A right answer scores 10 points when easy, 20 when medium, 30 when hard. A wrong one costs 3, 7 or 10.
+        - When speed counts, the question says how long a right answer scores in full. After that it scores less and less until the reveal.
+        - Once enough members have guessed a question, how many got it right decides whether it counts as easy, medium or hard.
+        **Streaks**
+        - Right answers in a row build a streak; a wrong one ends it.
+        - Reaching certain streaks earns bonus points. From two in a row, the reply to your answer says when the next bonus comes, if there is one.
+        **Series (quiz night)**
+        - `count` asks that many questions one after another, never the same picture twice, and ends with a scoreboard.
+        - Each question is open only briefly; it shows how long.
+        - One series runs per channel. Whoever started it, or an admin, can stop it.
+        **Reporting**
+        - 🚩 *Report* flags a bad question. An admin's report retires it at once, otherwise it takes enough members' reports.
+        """)]
     public Task QuizAsync(
         [Summary(description: "Only pictures of one country, e.g. Vietnam: then it asks where in it, or what is typical")] string? country = null,
         [Summary(description: "How hard; easy or medium if left out")]
