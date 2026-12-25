@@ -74,7 +74,7 @@ The week the next check judges (it runs right after GeoGuessr's weekly board res
 Needs your account linked.
 
 **`/my-activity last-days`** — Your streak, club missions and XP over the last days
-- `days` *(optional, default 7)* — How many days back to include
+- `days` *(optional, default 7)* — How many days back to include, up to 14
 A rolling window instead of the check week, so no requirements. GeoGuessr's feed reaches back about two weeks. Needs your account linked.
 
 # 🏆 Club stats

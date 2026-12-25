@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Configuration;
 using Constants;
 using Discord;
 using Discord.Interactions;
@@ -52,6 +53,36 @@ public sealed partial class InteractionModuleLoadingTests
         }
 
         problems.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Discord must refuse what <c>ActivityViews:MaxDaysBack</c> would reject (#646), and leaving the option out
+    /// must stay within the limit.
+    /// </summary>
+    [Theory]
+    [InlineData(null, 14, 7)]
+    [InlineData(30, 30, 7)]
+    [InlineData(5, 5, 5)]
+    public async Task Every_last_days_command_offers_only_the_configured_days(int? configured, int max, int defaultDays)
+    {
+        using var modules = configured is { } days
+            ? await LoadedInteractionModules.LoadAsync(new ActivityViewsConfiguration { MaxDaysBack = days })
+            : await LoadedInteractionModules.LoadAsync();
+
+        var options = modules.Service.SlashCommands
+            .Select(command => (Path: string.Join(' ', GroupNames(command.Module).Append(command.Name)), command.Parameters))
+            .Where(command => command.Path.Contains("last-days"))
+            .ToDictionary(command => command.Path, command => command.Parameters.Single(p => p.Name == "days"));
+
+        options.Keys.Should().BeEquivalentTo(
+            "my-activity last-days", "member-activity last-days by-nickname", "member-activity last-days by-user");
+        options.Values.Should().AllSatisfy(option =>
+        {
+            option.MinValue.Should().Be(1);
+            option.MaxValue.Should().Be(max);
+            option.DefaultValue.Should().Be(defaultDays);
+            option.Description.Should().Be($"How many days back to include, up to {max}");
+        });
     }
 
     /// <summary>
