@@ -94,7 +94,7 @@ public sealed class CatchUpMissedRemindersHandlerTests
         await CreateHandler().Handle(new CatchUpMissedRemindersCommand(), CancellationToken.None);
 
         await _dm.Received(1).SendDirectMessageAsync(123UL, Arg.Any<string>(), Arg.Any<CancellationToken>());
-        await _dm.Received(1).SendDirectMessageAsync(123UL, "New York!", Arg.Any<CancellationToken>());
+        await _dm.Received(1).SendDirectMessageAsync(123UL, Arg.Is<string>(m => m!.StartsWith("New York!\n")), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed class CatchUpMissedRemindersHandlerTests
 
         await CreateHandler().Handle(new CatchUpMissedRemindersCommand(), CancellationToken.None);
 
-        await _dm.Received(1).SendDirectMessageAsync(123UL, "Custom!", Arg.Any<CancellationToken>());
+        await _dm.Received(1).SendDirectMessageAsync(123UL, Arg.Is<string>(m => m!.StartsWith("Custom!\n")), Arg.Any<CancellationToken>());
         reminder.LastSentLocalDate.Should().Be(Today);
     }
 
@@ -135,7 +135,7 @@ public sealed class CatchUpMissedRemindersHandlerTests
 
         // One DM only — a restart must not burst several reminders at the same person.
         await _dm.Received(1).SendDirectMessageAsync(123UL, Arg.Any<string>(), Arg.Any<CancellationToken>());
-        await _dm.Received(1).SendDirectMessageAsync(123UL, "Noon!", Arg.Any<CancellationToken>());
+        await _dm.Received(1).SendDirectMessageAsync(123UL, Arg.Is<string>(m => m!.StartsWith("Noon!\n")), Arg.Any<CancellationToken>());
 
         // Both are marked so another restart today cannot re-send either of them.
         morning.LastSentLocalDate.Should().NotBeNull();

@@ -134,4 +134,20 @@ public sealed class ReminderScheduleTests
         DailyMissionReminderEntity.Create(123UL, TimeOnly.Parse(localTime), zone, null);
 
     private static DateTimeOffset Utc(string time) => new(DateTime.Parse(time), TimeSpan.Zero);
+
+    [Theory]
+    // Sent at 09:00 in Auckland on 2 July, which is still 1 July, 17:00, in New York.
+    [InlineData("Pacific/Auckland", "America/New_York", 1)]
+    // Sent at 09:00 in New York on 2 July, which is already 3 July, 01:00, in Auckland.
+    [InlineData("America/New_York", "Pacific/Auckland", 3)]
+    [InlineData("Europe/Berlin", "Europe/Berlin", 2)]
+    public void LastSentDateIn_GivesTheDayItWasSentInTheNewTimeZone(string from, string to, int expectedDay)
+    {
+        var reminder = Entities.DailyMissionReminder.Create(1UL, new TimeOnly(9, 0), from, null);
+        ReminderSchedule.LastSentDateIn(reminder, to).Should().BeNull();
+
+        reminder.MarkSent(new DateOnly(2026, 7, 2));
+
+        ReminderSchedule.LastSentDateIn(reminder, to).Should().Be(new DateOnly(2026, 7, expectedDay));
+    }
 }

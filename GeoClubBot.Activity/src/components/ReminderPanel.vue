@@ -19,7 +19,7 @@ const adding = add.isPending;
 const time = ref('');
 const message = ref('');
 // The browser knows the viewer's time zone; the backend validates it and keeps the time in it.
-const timeZoneId = Intl.DateTimeFormat().resolvedOptions().timeZone ?? null;
+const timeZoneId = Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC';
 
 const list = computed(() => reminders.value ?? []);
 
@@ -108,7 +108,7 @@ async function onRemove(id: string): Promise<void> {
       <FormField
         id="reminder-time"
         v-model="time"
-        :label="`Add a time (${timeZoneId ?? 'UTC'})`"
+        :label="`Add a time (${timeZoneId})`"
         type="time"
         required
         data-testid="reminder-time"

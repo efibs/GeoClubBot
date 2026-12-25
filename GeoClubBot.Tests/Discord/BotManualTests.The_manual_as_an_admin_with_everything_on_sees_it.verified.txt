@@ -75,12 +75,20 @@ You can have several reminders, each with its own time and message. If I was off
 
 ### Commands
 **`/daily-reminder add`** — Add a daily reminder, or change the one at that time
-- `time` — When, in 24-hour HH:mm, e.g. 09:00 or 21:30
-- `timezone` *(optional)* — Your time zone, e.g. Europe/Berlin; UTC if left out
+- `time` — When, e.g. 9:00, 21:30 or 9pm
+- `timezone` *(optional)* — Your time zone, e.g. Europe/Berlin; needed once, then your last reminder's is used
 - `message` *(optional)* — Your own text; {{outstanding_text}} marks where what you still owe goes
 Write `{{outstanding_text}}` in your message where what you still owe should go. It starts with a verb and ends the sentence, so `Time for GeoGuessr! Don't forget to {{outstanding_text}}` becomes
 > Time for GeoGuessr! Don't forget to play the daily challenge (or a duel) and claim a club mission (5 still free on board 3, the daily claim resets in 4 hours)!
-Without it, only your own text is sent.
+Without it, what you still owe is added below your text.
+
+**`/daily-reminder edit`** — Change the time, time zone or message of one of your daily reminders
+- `reminder` — The reminder to change, picked by its time
+- `time` *(optional)* — The new time, e.g. 9:00, 21:30 or 9pm
+- `timezone` *(optional)* — The new time zone, e.g. Europe/Berlin; the time stays the same there
+- `message` *(optional)* — Your new text; {{outstanding_text}} marks where what you still owe goes
+- `default-message` *(optional, default off)* — Drop your own text and use the default one again
+Only what you fill in changes. If today's reminder was already sent, a new time starts tomorrow.
 
 **`/daily-reminder remove`** — Remove one of your daily reminders
 - `reminder` — The reminder to remove, picked by its time

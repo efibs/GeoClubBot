@@ -49,7 +49,9 @@ Examples in use:
 | `excuse.not_found` | `RemoveExcuseCommand`, `UpdateExcuseCommand` | `NotFound` |
 | `strike.not_found` | `RevokeStrikeCommand`, `UnrevokeStrikeCommand` | `NotFound` |
 | `club_member.not_found` | `CheckGeoGuessrPlayerActivityHandler`, `ReadOrSyncClubMember` | `NotFound` |
-| `daily_mission_reminder.not_found` | `RemoveDailyMissionReminderCommand`, `ClearDailyMissionRemindersCommand` | `NotFound` |
+| `daily_mission_reminder.not_found` | `EditDailyMissionReminderCommand`, `RemoveDailyMissionReminderCommand`, `ClearDailyMissionRemindersCommand` | `NotFound` |
+| `daily_mission_reminder.time_zone_needed` | `AddDailyMissionReminderCommand` | `Validation` |
+| `daily_mission_reminder.time_taken` | `EditDailyMissionReminderCommand` | `Conflict` |
 | `mission_board.unavailable` | `GetClubMissionBoardQuery` | `NotFound` |
 | `member_private_channel.not_found` | `DeleteMemberPrivateChannelCommand`, `ArchiveMemberPrivateChannelCommand`, `RestoreMemberPrivateChannelCommand` | `NotFound` |
 | `member_private_channel.delete_failed` | `DeleteMemberPrivateChannelCommand` | `Unexpected` |

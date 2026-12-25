@@ -29,52 +29,40 @@ public class DailyMissionReminderModule(
     [HelpDetail("""
         Write `{{outstanding_text}}` in your message where what you still owe should go. It starts with a verb and ends the sentence, so `Time for GeoGuessr! Don't forget to {{outstanding_text}}` becomes
         > Time for GeoGuessr! Don't forget to play the daily challenge (or a duel) and claim a club mission (5 still free on board 3, the daily claim resets in 4 hours)!
-        Without it, only your own text is sent.
+        Without it, what you still owe is added below your text.
         """)]
     public Task AddReminderAsync(
-        [Summary(description: "When, in 24-hour HH:mm, e.g. 09:00 or 21:30")] string time,
-        [Autocomplete(typeof(TimezoneAutocompleteHandler))][Summary(description: "Your time zone, e.g. Europe/Berlin; UTC if left out")] string? timezone = null,
+        [Summary(description: "When, e.g. 9:00, 21:30 or 9pm")] string time,
+        [Autocomplete(typeof(TimezoneAutocompleteHandler))][Summary(description: "Your time zone, e.g. Europe/Berlin; needed once, then your last reminder's is used")] string? timezone = null,
         [Summary(description: "Your own text; {{outstanding_text}} marks where what you still owe goes")] string? message = null) =>
         ExecuteAsync(
             async ct =>
             {
-                if (!TimeOnly.TryParseExact(time, "HH:mm", out var localTime))
+                var localTime = ReminderTimeParser.Parse(time);
+                if (localTime.IsFailure)
                 {
-                    await FollowupAsync("Invalid time format. Please use HH:mm (e.g. 09:00).", ephemeral: true)
-                        .ConfigureAwait(false);
+                    await FollowupFailureAsync(localTime.Error).ConfigureAwait(false);
                     return;
                 }
 
-                if (timezone != null)
-                {
-                    try
-                    {
-                        TimeZoneInfo.FindSystemTimeZoneById(timezone);
-                    }
-                    catch (TimeZoneNotFoundException)
-                    {
-                        await FollowupAsync(
-                                $"Unknown timezone '{timezone}'. Please use an IANA timezone ID (e.g. Europe/Berlin, America/New_York).",
-                                ephemeral: true)
-                            .ConfigureAwait(false);
-                        return;
-                    }
-                }
-
                 var result = await Mediator
-                    .Send(new AddDailyMissionReminderCommand(Context.User.Id, localTime, timezone, message), ct)
+                    .Send(new AddDailyMissionReminderCommand(Context.User.Id, localTime.Value, timezone, message), ct)
                     .ConfigureAwait(false);
 
                 if (result.IsFailure)
                 {
-                    // Currently only the per-user limit (Conflict); surface its message.
-                    await FollowupAsync(FriendlyMessageFor(result.Error), ephemeral: true).ConfigureAwait(false);
+                    await FollowupErrorAsync(
+                            result.Error.Code == DailyMissionReminderHandlers.TimeZoneNeededCode
+                                ? $"{result.Error.Message}\nRun the command again with the `timezone` option filled in: it "
+                                  + "suggests time zones as you type. Your next reminders will use the same one."
+                                : FriendlyMessageFor(result.Error))
+                        .ConfigureAwait(false);
                     return;
                 }
 
-                var tzDisplay = timezone ?? "UTC";
                 var verb = result.Value.Outcome == AddReminderOutcome.Updated ? "updated" : "set";
-                var baseMessage = $"Daily reminder {verb} for **{time}** ({tzDisplay}). You will receive a DM each day at that time.";
+                var baseMessage = $"Daily reminder {verb} for **{localTime.Value:HH\\:mm}** ({result.Value.TimeZoneId}). "
+                    + "You will receive a DM each day at that time.";
 
                 var dmResult = result.Value.DmDelivery;
                 string followup;
@@ -98,10 +86,69 @@ public class DailyMissionReminderModule(
                         + "server members/bots and re-run this command to test again.";
                 }
 
-                await FollowupAsync(followup, ephemeral: true).ConfigureAwait(false);
+                await FollowupAsync(
+                        followup + ReminderMessage.QuoteExample(result.Value.Example),
+                        ephemeral: true,
+                        allowedMentions: AllowedMentions.None)
+                    .ConfigureAwait(false);
             },
             ephemeral: true,
             failureMessage: "Failed to add the daily reminder. Please try again later.");
+
+    [SlashCommand("edit", "Change the time, time zone or message of one of your daily reminders")]
+    [HelpDetail("Only what you fill in changes. If today's reminder was already sent, a new time starts tomorrow.")]
+    public Task EditReminderAsync(
+        [Autocomplete(typeof(ReminderAutocompleteHandler))][Summary(description: "The reminder to change, picked by its time")] string reminder,
+        [Summary(description: "The new time, e.g. 9:00, 21:30 or 9pm")] string? time = null,
+        [Autocomplete(typeof(TimezoneAutocompleteHandler))][Summary(description: "The new time zone, e.g. Europe/Berlin; the time stays the same there")] string? timezone = null,
+        [Summary(description: "Your new text; {{outstanding_text}} marks where what you still owe goes")] string? message = null,
+        [Summary("default-message", "Drop your own text and use the default one again")] bool defaultMessage = false) =>
+        ExecuteAsync(
+            async ct =>
+            {
+                if (!Guid.TryParse(reminder, out var reminderId))
+                {
+                    await FollowupErrorAsync("Please pick a reminder from the list.").ConfigureAwait(false);
+                    return;
+                }
+
+                TimeOnly? localTime = null;
+                if (!string.IsNullOrWhiteSpace(time))
+                {
+                    var parsed = ReminderTimeParser.Parse(time);
+                    if (parsed.IsFailure)
+                    {
+                        await FollowupFailureAsync(parsed.Error).ConfigureAwait(false);
+                        return;
+                    }
+
+                    localTime = parsed.Value;
+                }
+
+                var result = await Mediator
+                    .Send(
+                        new EditDailyMissionReminderCommand(
+                            Context.User.Id, reminderId, localTime, timezone, message, defaultMessage),
+                        ct)
+                    .ConfigureAwait(false);
+
+                if (result.IsFailure)
+                {
+                    await FollowupFailureAsync(result.Error).ConfigureAwait(false);
+                    return;
+                }
+
+                var edited = result.Value;
+                await FollowupAsync(
+                        $"Daily reminder updated: **{edited.LocalTime:HH\\:mm}** ({edited.TimeZoneId ?? "UTC"}), "
+                        + $"next on <t:{edited.NextAt.ToUnixTimeSeconds()}:f>."
+                        + ReminderMessage.QuoteExample(edited.Example),
+                        ephemeral: true,
+                        allowedMentions: AllowedMentions.None)
+                    .ConfigureAwait(false);
+            },
+            ephemeral: true,
+            failureMessage: "Failed to change the daily reminder. Please try again later.");
 
     [SlashCommand("remove", "Remove one of your daily reminders")]
     public Task RemoveReminderAsync(

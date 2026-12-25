@@ -1,4 +1,3 @@
-using System.Globalization;
 using Configuration;
 using GeoClubBot.Authentication;
 using GeoClubBot.DTOs;
@@ -351,22 +350,19 @@ public class ActivityController(
             return Unauthorized();
         }
 
-        if (!TimeOnly.TryParseExact(request.LocalTime, "HH\\:mm", CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out var localTime))
+        var localTime = ReminderTimeParser.Parse(request.LocalTime);
+        if (localTime.IsFailure)
         {
-            return this.ToProblemDetails(Error.Validation(
-                "activity.invalid_reminder_time",
-                "The reminder time must be in HH:mm format."));
+            return this.ToProblemDetails(localTime.Error);
         }
 
-        var timeZoneId = string.IsNullOrWhiteSpace(request.TimeZoneId) ? null : request.TimeZoneId.Trim();
-        var customMessage = string.IsNullOrWhiteSpace(request.CustomMessage) ? null : request.CustomMessage.Trim();
-
-        // The command validates the time zone + message length (FluentValidation), enforces the per-user
+        // The command validates the time zone + message length (FluentValidation), takes the time zone of the
+        // viewer's last reminder when none is given (Validation when there is none), enforces the per-user
         // limit (Conflict), and reports the confirmation-DM delivery inside its result value; the reminder
         // itself is persisted regardless of DM delivery.
         var result = await mediator
-            .Send(new AddDailyMissionReminderCommand(discordUserId, localTime, timeZoneId, customMessage), cancellationToken)
+            .Send(new AddDailyMissionReminderCommand(
+                discordUserId, localTime.Value, request.TimeZoneId, request.CustomMessage), cancellationToken)
             .ConfigureAwait(false);
 
         if (result.IsFailure)

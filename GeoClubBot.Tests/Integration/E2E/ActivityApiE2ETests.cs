@@ -342,9 +342,9 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
         var reminders = await GetJsonAsync<List<ReminderDto>>("/api/v1/activity/me/reminders");
         reminders.Should().BeEmpty();
 
-        // Add one (UTC, no time zone) — the confirmation DM is delivered by the stub.
+        // Add one (UTC) — the confirmation DM is delivered by the stub.
         var postResponse = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/reminders",
-            new AddReminderRequest("18:30", null, "Go play!"));
+            new AddReminderRequest("18:30", "UTC", "Go play!"));
         postResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var added = await postResponse.Content.ReadFromJsonAsync<AddReminderResultDto>();
         added!.DmDelivered.Should().BeTrue();
@@ -373,9 +373,9 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
     public async Task Adding_multiple_reminders_keeps_them_all()
     {
         await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/reminders",
-            new AddReminderRequest("07:00", null, null));
+            new AddReminderRequest("07:00", "UTC", null));
         await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/reminders",
-            new AddReminderRequest("19:30", null, "evening"));
+            new AddReminderRequest("19:30", "UTC", "evening"));
 
         var reminders = await GetJsonAsync<List<ReminderDto>>("/api/v1/activity/me/reminders");
 
@@ -389,7 +389,7 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
         _directMessages.DmsDisabled = true;
 
         var postResponse = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/reminders",
-            new AddReminderRequest("07:00", null, null));
+            new AddReminderRequest("07:00", "UTC", null));
 
         postResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var added = await postResponse.Content.ReadFromJsonAsync<AddReminderResultDto>();
@@ -407,6 +407,24 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
             new AddReminderRequest("half past six", null, null));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task POST_reminder_needs_a_time_zone_only_for_the_first_reminder()
+    {
+        var response = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/reminders",
+            new AddReminderRequest("18:30", null, null));
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/reminders",
+            new AddReminderRequest("18:30", "Europe/Berlin", null));
+        response = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/reminders",
+            new AddReminderRequest("9pm", null, null));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var added = await response.Content.ReadFromJsonAsync<AddReminderResultDto>();
+        added!.Reminder.LocalTime.Should().Be("21:00");
+        added.Reminder.TimeZoneId.Should().Be("Europe/Berlin");
     }
 
     [Fact]

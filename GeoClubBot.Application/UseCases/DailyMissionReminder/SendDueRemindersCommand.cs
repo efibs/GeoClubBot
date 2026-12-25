@@ -98,8 +98,6 @@ public sealed partial class SendDueRemindersHandler(
 
         LogSendingReminders(dueReminders.Count);
 
-        var defaultMessage = config.Value.DefaultMessage;
-
         foreach (var userReminders in dueReminders.GroupBy(r => r.Reminder.DiscordUserId))
         {
             var discordUserId = userReminders.Key;
@@ -117,18 +115,7 @@ public sealed partial class SendDueRemindersHandler(
                 continue;
             }
 
-            var template = string.IsNullOrWhiteSpace(reminder.CustomMessage)
-                ? defaultMessage
-                : reminder.CustomMessage;
-
-            var message = RenderMessage(template, outstandingText);
-
-            // A custom message that collapses to empty - it was only placeholders, and nothing was
-            // substituted - would be rejected by Discord, so fall back to the default in that case.
-            if (string.IsNullOrWhiteSpace(message))
-            {
-                message = RenderMessage(defaultMessage, outstandingText);
-            }
+            var message = ReminderMessage.Render(reminder.CustomMessage, outstandingText, config.Value);
 
             var dmResult = await directMessageAccess
                 .SendDirectMessageAsync(discordUserId, message, cancellationToken)
@@ -229,15 +216,6 @@ public sealed partial class SendDueRemindersHandler(
     }
 
     private sealed record PendingReminder(DomainDailyMissionReminder Reminder, ReminderOccurrence Occurrence);
-
-    private static string RenderMessage(string template, string outstandingText) =>
-        template
-            .Replace("{{outstanding_text}}", outstandingText)
-            // The reminder used to carry a second placeholder for the mission list, which is now
-            // part of the outstanding text. Messages stored back then still contain it, so it maps
-            // onto the same text instead of being DMed to the user verbatim.
-            .Replace("{{mission_text}}", outstandingText)
-            .Trim();
 
     [LoggerMessage(LogLevel.Information, "Sending {Count} daily reminders.")]
     partial void LogSendingReminders(int count);

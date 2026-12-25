@@ -187,7 +187,7 @@ is no separate command reference to keep up to date. Highlights:
 | Command | What it does |
 |---|---|
 | `/gg-account link\|cancel` | Link your Discord account to your GeoGuessr profile, or cancel your open request |
-| `/daily-reminder add\|remove\|clear\|list` | Manage your daily reminders |
+| `/daily-reminder add\|edit\|remove\|clear\|list` | Manage your daily reminders |
 | `/my-activity current-week\|last-days` | See your streak, club missions and this week's requirements |
 | `/club-stats todays-xp\|board` | See the club's XP today, or this week's mission boards |
 | `/country-challenges leaderboard` | See the country challenge leaderboard and your place on it |
