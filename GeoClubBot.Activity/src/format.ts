@@ -1,16 +1,19 @@
 import type { MissionCompletionDto } from './types';
 
-/** Leaderboard depth presets. `historyDepth` is the number of recent XP intervals averaged. */
+/** Leaderboard depth presets. `historyDepth` is the number of un-excused weekly checks averaged. */
 export interface DepthOption {
   label: string;
+  /** Contains the visible label, so voice control finds the button by what it shows. */
+  accessibleLabel: string;
   value: number;
 }
 
-export const depthOptions: DepthOption[] = [
-  { label: 'Recent', value: 4 },
-  { label: 'Standard', value: 8 },
-  { label: 'Extended', value: 14 },
-];
+// The labels are built from the depth sent to the server, so they cannot drift apart.
+export const depthOptions: DepthOption[] = [4, 8, 14].map((value) => ({
+  label: `${value} checks`,
+  accessibleLabel: `Average over the last ${value} checks`,
+  value,
+}));
 
 export const defaultHistoryDepth = depthOptions[0].value;
 

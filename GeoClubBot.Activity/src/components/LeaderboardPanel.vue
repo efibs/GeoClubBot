@@ -11,6 +11,13 @@ defineProps<{
 <template>
   <section class="panel" data-testid="leaderboard-panel">
     <h2 class="panel-title">🏆 Leaderboard</h2>
+    <p
+      class="stat-caption leaderboard-caption"
+      data-testid="leaderboard-caption"
+      title="Excused weeks are skipped, and members with fewer checks are not listed. Checks from before rule XP was recorded count all club XP."
+    >
+      average rule XP per weekly check
+    </p>
     <p v-if="entries.length === 0" class="empty-state" data-testid="leaderboard-empty">
       No ranking data yet.
     </p>
@@ -29,3 +36,9 @@ defineProps<{
     </ol>
   </section>
 </template>
+
+<style scoped>
+.leaderboard-caption {
+  margin: 0 0 10px;
+}
+</style>

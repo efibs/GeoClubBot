@@ -17,6 +17,8 @@ defineEmits<{ 'update:modelValue': [value: number] }>();
       type="button"
       class="period-button"
       :class="{ active: option.value === modelValue }"
+      :aria-label="option.accessibleLabel"
+      :aria-pressed="option.value === modelValue"
       :data-testid="`period-${option.value}`"
       @click="$emit('update:modelValue', option.value)"
     >
