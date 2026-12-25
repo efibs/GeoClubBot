@@ -178,21 +178,22 @@ Asks you to confirm first.
 **`/member-activity strike unrevoke`** — Undo a strike's revocation
 - `strike-id` — The strike, as suggested
 
-**`/member-activity statistics player`** — A member's activity statistics
+**`/member-activity statistics player`** — A member's average, median, best and lowest XP per weekly check
 - `member` — The member, as suggested
 
-**`/member-activity statistics club`** — The club's activity statistics
+**`/member-activity statistics club`** — How a club's members compare in their average XP per weekly check
+- `club` *(optional)* — The club; the main club if left out
 
 **`/member-activity statistics player-history`** — A chart of a member's XP over the weekly checks
 - `member` — The member, as suggested
-- `max-num-entries` — How many checks to show at most
+- `checks` *(optional, default 4)* — How many weekly checks to show at most
 - `club` *(optional)* — The club; the member's current club if left out
 -- Page 1/2
 
 # 🛡️ Activity checks
-**`/member-activity statistics average-leaderboard`** — Members ranked by their average rule XP over the last checks
+**`/member-activity statistics average-leaderboard`** — Members ranked by their average rule XP over the last weekly checks
 - `club` *(optional)* — The club; the main club if left out
-- `periods` *(optional, default 4)* — How many checks the average covers
+- `checks` *(optional, default 4)* — How many weekly checks the average covers
 -- Page 2/2
 
 # 🏆 Club stats

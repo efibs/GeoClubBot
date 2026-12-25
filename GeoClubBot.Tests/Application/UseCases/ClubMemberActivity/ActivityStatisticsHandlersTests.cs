@@ -50,13 +50,13 @@ public sealed class ActivityStatisticsHandlersTests
     // ---- Club -------------------------------------------------------------
 
     [Fact]
-    public async Task Club_UnknownMainClub_HasNoStatistics()
+    public async Task Club_UnknownClub_HasNoStatistics()
     {
         _clubs.ReadClubByIdAsync(ClubId, Arg.Any<CancellationToken>()).Returns((global::Entities.Club?)null);
 
         var stats = await CreateHandler().Handle(new ClubStatisticsQuery(), CancellationToken.None);
 
-        stats.Should().BeNull();
+        stats.Error.Code.Should().Be("club_statistics.unknown_club");
     }
 
     [Fact]
@@ -67,7 +67,8 @@ public sealed class ActivityStatisticsHandlersTests
 
         var stats = await CreateHandler().Handle(new ClubStatisticsQuery(), CancellationToken.None);
 
-        stats.Should().BeNull();
+        stats.Error.Code.Should().Be("club_statistics.no_history");
+        stats.Error.Message.Should().Contain("Main");
     }
 
     [Fact]
@@ -85,7 +86,7 @@ public sealed class ActivityStatisticsHandlersTests
 
         var stats = await CreateHandler().Handle(new ClubStatisticsQuery(), CancellationToken.None);
 
-        stats.Should().Be(new ClubStatistics("Main", 30, 10, 20, 30, 40, 50));
+        stats.Value.Should().Be(new ClubStatistics("Main", 5, 30, 10, 20, 30, 40, 50));
     }
 
     [Fact]
@@ -96,7 +97,7 @@ public sealed class ActivityStatisticsHandlersTests
 
         var stats = await CreateHandler().Handle(new ClubStatisticsQuery(), CancellationToken.None);
 
-        stats!.AverageAveragePoints.Should().Be(30);
+        stats.Value.AverageAveragePoints.Should().Be(30);
     }
 
     [Fact]
@@ -107,7 +108,7 @@ public sealed class ActivityStatisticsHandlersTests
 
         var stats = await CreateHandler().Handle(new ClubStatisticsQuery(), CancellationToken.None);
 
-        stats.Should().Be(new ClubStatistics("Main", 20, 20, 20, 20, 20, 20));
+        stats.Value.Should().Be(new ClubStatistics("Main", 1, 20, 20, 20, 20, 20, 20));
     }
 
     [Fact]
@@ -122,7 +123,7 @@ public sealed class ActivityStatisticsHandlersTests
 
         var stats = await CreateHandler().Handle(new ClubStatisticsQuery(), CancellationToken.None);
 
-        stats!.AverageAveragePoints.Should().Be(150);
+        stats.Value.AverageAveragePoints.Should().Be(150);
     }
 
     [Fact]
@@ -133,7 +134,23 @@ public sealed class ActivityStatisticsHandlersTests
 
         var stats = await CreateHandler().Handle(new ClubStatisticsQuery(), CancellationToken.None);
 
-        stats!.ClubName.Should().Be("Main");
+        stats.Value.ClubName.Should().Be("Main");
+    }
+
+    [Fact]
+    public async Task Club_Chosen_IsReadInsteadOfTheMainClub()
+    {
+        var otherClubId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        ClubExists();
+        ClubHistoryIs(Projection("a", 0, 10), Projection("a", 1, 20));
+        _clubs.ReadClubByIdAsync(otherClubId, Arg.Any<CancellationToken>())
+            .Returns(global::Entities.Club.Create(otherClubId, "Second", 1));
+        _history.ReadHistoryEntryProjectionsByClubIdAsync(otherClubId, Arg.Any<CancellationToken>())
+            .Returns([Projection("b", 0, 100), Projection("b", 1, 170)]);
+
+        var stats = await CreateHandler().Handle(new ClubStatisticsQuery(otherClubId), CancellationToken.None);
+
+        stats.Value.Should().Be(new ClubStatistics("Second", 1, 70, 70, 70, 70, 70, 70));
     }
 
     // ---- Player -----------------------------------------------------------

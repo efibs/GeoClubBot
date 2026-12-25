@@ -1,0 +1,9 @@
+﻿Title: 📊 Awesome Club's statistics
+Description: How the members compare in their average XP per weekly check (all XP, not only rule XP). Counted: 41 members with at least one full week in the club.
+Average: 177 XP
+Median: 170 XP
+Highest member average: 1,204 XP
+Lowest member average: 12 XP
+Middle half: 98 – 237 XP
+Footer: Median: half of the members are above it, half below.
+Middle half: the usual range, without the lowest and the highest quarter of the members.
