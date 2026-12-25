@@ -362,7 +362,7 @@ API + Discord (controllers, slash command modules)
   40 MB GeoJSON downloaded once into `AI:Tools:RegionMap:DataDirectory`, warmed at start-up) and
   `RegionMapDrawer` attaches a map of the country with them coloured in (GBIF tiles, framed by
   `SpeciesMapPlan.ForCountry`), numbered after the last source; the model's own `region_map` tool
-  shades regions by a share per region. `/ai review [link]` (`ReviewRoundsCommand`, `AI:RoundReview`)
+  shades regions by a share per region. `/ai review [link] [private]` (`ReviewRoundsCommand`, `AI:RoundReview`; public unless `private`, #651)
   reads what `ReviewLinks` (pure) finds: a challenge (highscores read with the main club's account, the
   member's game by their linked account), any single game (`IGeoGuessrClient.ReadGameAsync`,
   `/v3/games/{token}`, readable by any account; a `results/` link or bare token is tried as a game first),

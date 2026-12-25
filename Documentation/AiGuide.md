@@ -1320,11 +1320,12 @@ first, with a couple of example questions each (`KnowledgeGapReportText`, pure).
 ### `/ai review`: a played game, round by round — or one Street View place
 
 After a game a player sees where they were wrong, but not which clues would have told them.
-`/ai review [link]` (`ReviewRoundsCommand`) reviews one of (`ReviewLinks`, pure):
+`/ai review [link] [private]` (`ReviewRoundsCommand`) posts its review in the channel, or with `private` as
+ephemeral follow-ups only the member sees (`IAiPrivateAnswerPublisher`). It reviews one of (`ReviewLinks`, pure):
 
 - **a challenge** (`geoguessr.com/challenge/…`), or with no link the club's latest daily challenges: their
   highscores are read with the main club's account (as the country challenges are evaluated), and the
-  member's own game is found by their linked GeoGuessr account (`/link`);
+  member's own game is found by their linked GeoGuessr account (`/gg-account link`);
 - **any single game** (`geoguessr.com/game/…`): `GET /v3/games/{token}` (`IGeoGuessrClient.ReadGameAsync`)
   answers for any account that has the token, so no linked account is needed, and someone else's game is
   reviewed in the third person ("This is malta's game"). A `results/…` link or a bare token is either a
@@ -1552,7 +1553,7 @@ are more than ten):
   the steps change and **deleted once the answer is posted**, or before the error is. Discord has no
   ephemeral reply to a message, so this is visible to the channel while the answer is made.
 - `/ai review` shows the steps in its own deferred **ephemeral** reply, which is deleted once the
-  follow-up saying the review was posted is sent.
+  follow-up saying the review was posted is sent, or just before a `private` review is shown.
 
 Settings under `AI:Progress`: `Enabled` (true), `ShowAfterSeconds` (0: shown at once; raise it to skip
 quick answers) and `MinEditIntervalSeconds` (2: Discord limits edits per channel, and steps running at

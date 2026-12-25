@@ -279,7 +279,7 @@ public sealed partial class ReviewRoundsHandler(
         if (user is null)
         {
             return Error.Validation(RoundReviewErrorCodes.NotLinked,
-                "Link your GeoGuessr account first (`/link`), so I know which game of the challenge is yours. "
+                "Link your GeoGuessr account first (`/gg-account link`), so I know which game of the challenge is yours. "
                 + "A game link (geoguessr.com/game/…) or a Street View link works without it.");
         }
 

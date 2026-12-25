@@ -503,16 +503,17 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         return posted;
     }
 
-    [SlashCommand("review", "Review a game or a Street View place: the clues each round showed, and what to study")]
+    [SlashCommand("review", "Publicly review a game or Street View place: the clues each round showed, and what to study")]
     [HelpShownWhen(HelpToggle.AiRoundReview)]
     [HelpDetail("""
-        Round by round: the clues that could be seen and point to the country and region, and for a missed round the easiest clue that tells the right country from your guess. It ends with what to practise first, and each round's view links to Google Maps. A vision model checks what a round showed and can be wrong; the review says so.
+        Round by round: the clues that could be seen and point to the country and region, and for a missed round the easiest clue that tells the right country from your guess. It ends with what to practise first, and each round's view links to Google Maps. A vision model checks what a round showed and can be wrong; the review says so. Everyone in the channel sees the review unless you set `private`.
         - a **challenge** link: your game in it (needs your account linked); empty for the club's latest daily challenge you played
         - a **game** link (`/game/…` or `/results/…`): anyone's finished game
         - a **Street View** link: what gives that place away
         """)]
     public Task ReviewAsync(
-        [Summary(description: "A challenge, game or Google Maps Street View link; empty for the latest daily challenge")] string? link = null) =>
+        [Summary(description: "A challenge, game or Google Maps Street View link; empty for the latest daily challenge")] string? link = null,
+        [Summary("private", "Show the result only to you")] bool hidden = false) =>
         ExecuteAsync(async ct =>
         {
             // A review reads a game, the guides and every panorama before the model starts, so its steps
@@ -535,6 +536,22 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
             }
 
             var review = result.Value;
+            if (hidden)
+            {
+                // The steps go first: without them on screen yet, Discord turns the first follow-up into the
+                // very reply they are written to, and they would replace the review and then delete it.
+                await StopReportingAsync(reporter).ConfigureAwait(false);
+
+                var shown = await serviceProvider.GetRequiredService<IAiPrivateAnswerPublisher>()
+                    .PostAsync(Context.Interaction, review.Answer).ConfigureAwait(false);
+                if (!shown)
+                {
+                    await FollowupAsync("The review could not be shown.", ephemeral: true).ConfigureAwait(false);
+                }
+
+                return;
+            }
+
             ulong? posted;
             using (AiProgress.Step(AiProgressKind.Posting))
             {
