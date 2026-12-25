@@ -64,7 +64,8 @@ internal sealed class ReleaseNotesHarness
         Budget.TryReserveRequestsAsync(Arg.Any<DateOnly>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(true));
         Catalog.ReadChainAsync(Arg.Any<ChatModelRequirements>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<string>>([Model]));
+            .Returns(call => Task.FromResult<IReadOnlyList<string>>(
+                [.. Models.Where(model => call.Arg<ChatModelRequirements>().ExcludedModelIds?.Contains(model) != true).Take(ChainLength)]));
         Replies(GoodReply);
 
         BuildInfo.Version.Returns("0.26.2");
@@ -101,6 +102,11 @@ internal sealed class ReleaseNotesHarness
         PlainDraftAfterHours = 24
     };
 
+    /// <summary>The models the catalog ranks, best first; a chain names the first <see cref="ChainLength"/> not excluded.</summary>
+    public List<string> Models { get; } = [Model];
+
+    public int ChainLength { get; set; } = 1;
+
     public AiConfiguration Ai { get; } = new() { Active = true };
 
     /// <summary>The chat model answers with these replies, one per request, the last one repeated.</summary>
@@ -112,6 +118,20 @@ internal sealed class ReleaseNotesHarness
             .Returns(_ => Task.FromResult(Result<AiChatResponse>.Success(
                 new AiChatResponse(queue.Count > 0 ? queue.Dequeue() : last, Model, new AiTokenUsage(1000, 200)))));
     }
+
+    /// <summary>Each request is answered by what its first model does.</summary>
+    public void Answers(Func<string, Result<AiChatResponse>> byModel) =>
+        Chat.CompleteAsync(Arg.Any<AiChatRequest>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(byModel(call.Arg<AiChatRequest>().ModelChain[0])));
+
+    /// <summary>The first model of every request made, in order.</summary>
+    public IReadOnlyList<string> Asked =>
+        [.. Chat.ReceivedCalls().Select(call => call.GetArguments()[0]).OfType<AiChatRequest>().Select(request => request.ModelChain[0])];
+
+    public static Result<AiChatResponse> Reply(string model, string text = GoodReply) =>
+        new AiChatResponse(text, model, new AiTokenUsage(1000, 200));
+
+    public static Result<AiChatResponse> TimedOut() => Error.Unexpected(ChatErrorCodes.TimedOut, "stalled");
 
     /// <summary>The chat model fails every request.</summary>
     public void ChatFails() =>

@@ -55,8 +55,26 @@ public partial class RefitChatModelClient(
 
     public IReadOnlyCollection<string> RefusingModelIds => [.. _regionGated.Keys];
 
-    private IOpenRouterApi CreateApi(string clientName = HttpClientName) =>
-        RestService.ForGenerated<IOpenRouterApi>(httpClientFactory.CreateClient(clientName), OpenRouterJsonContext.Default);
+    /// <summary>
+    /// Head start of a request's own time limit over the client's: were the client's to end the call first,
+    /// a slow model would be reported as an unreachable provider, and no other model asked.
+    /// </summary>
+    private static readonly TimeSpan TimeoutSlack = TimeSpan.FromSeconds(10);
+
+    private IOpenRouterApi CreateApi(string clientName = HttpClientName, TimeSpan? timeout = null)
+    {
+        var httpClient = httpClientFactory.CreateClient(clientName);
+
+        // Only ever raised, and only on this call's own client.
+        if (timeout is { } limit
+            && httpClient.Timeout != Timeout.InfiniteTimeSpan
+            && httpClient.Timeout < limit + TimeoutSlack)
+        {
+            httpClient.Timeout = limit + TimeoutSlack;
+        }
+
+        return RestService.ForGenerated<IOpenRouterApi>(httpClient, OpenRouterJsonContext.Default);
+    }
 
     public async Task<Result<IReadOnlyList<ChatModelDescriptor>>> ReadFreeModelsAsync(
         CancellationToken cancellationToken = default)
@@ -119,7 +137,9 @@ public partial class RefitChatModelClient(
 
         try
         {
-            var response = await CreateApi().CreateChatCompletionAsync(payload, cancellationToken).ConfigureAwait(false);
+            var response = await CreateApi(timeout: request.Timeout)
+                .CreateChatCompletionAsync(payload, request.Timeout, cancellationToken)
+                .ConfigureAwait(false);
 
             // OpenRouter reports some upstream failures in-band with HTTP 200, so a successful
             // response object is not by itself a successful completion.

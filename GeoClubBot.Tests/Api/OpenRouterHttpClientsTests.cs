@@ -81,7 +81,41 @@ public sealed class OpenRouterHttpClientsTests
         upstream.Requests.Should().ContainSingle("asking the same stalled model again would only wait again");
     }
 
-    private static ServiceProvider BuildProvider(RoutingHandler upstream, int requestsPerMinute, int? responseTimeoutSeconds = null)
+    [Fact]
+    public async Task ARequestWithItsOwnLimit_OutlastsTheAnswersLimits()
+    {
+        // #693: raising the release notes' limit alone changed nothing, because an answer's two limits still
+        // applied. Both are a second here and the reply takes two, in real time, through every handler.
+        var upstream = new RoutingHandler(_ => HttpStatusCode.OK, () => new StalledBody(TimeSpan.FromSeconds(2)));
+        await using var provider = BuildProvider(upstream, requestsPerMinute: 6_000, responseTimeoutSeconds: 1, overallTimeoutSeconds: 1);
+        var client = provider.GetRequiredService<IChatModelClient>();
+
+        var answer = await client.CompleteAsync(new AiChatRequest(
+            ["a/model:free"], [AiChatMessage.User("hi")], Timeout: TimeSpan.FromSeconds(15)));
+
+        answer.IsSuccess.Should().BeTrue();
+        answer.Value.Text.Should().Be("An answer.");
+    }
+
+    [Fact]
+    public async Task ARequestsOwnLimit_CutsItOff_AsTheModelsFailure()
+    {
+        var upstream = new RoutingHandler(_ => HttpStatusCode.OK, () => new StalledBody());
+        await using var provider = BuildProvider(upstream, requestsPerMinute: 6_000);
+        var client = provider.GetRequiredService<IChatModelClient>();
+
+        var answer = await client.CompleteAsync(new AiChatRequest(
+            ["a/model:free"], [AiChatMessage.User("hi")], Timeout: TimeSpan.FromSeconds(1)));
+
+        answer.IsFailure.Should().BeTrue();
+        answer.Error.Code.Should().Be(ChatErrorCodes.TimedOut);
+    }
+
+    private static ServiceProvider BuildProvider(
+        RoutingHandler upstream,
+        int requestsPerMinute,
+        int? responseTimeoutSeconds = null,
+        int? overallTimeoutSeconds = null)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -90,6 +124,13 @@ public sealed class OpenRouterHttpClientsTests
         if (responseTimeoutSeconds is { } seconds)
         {
             settings["AI:ResponseTimeoutSeconds"] = seconds.ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (overallTimeoutSeconds is { } overall)
+        {
+            // The client's limit is the larger of the two.
+            settings["AI:OverallTimeoutSeconds"] = overall.ToString(CultureInfo.InvariantCulture);
+            settings["AI:RequestTimeoutSeconds"] = overall.ToString(CultureInfo.InvariantCulture);
         }
 
         var configuration = new ConfigurationBuilder()
@@ -117,7 +158,7 @@ public sealed class OpenRouterHttpClientsTests
     /// after far longer than the test allows a request — so that a guard gone missing fails the test
     /// instead of hanging the run.
     /// </summary>
-    private sealed class StalledBody : HttpContent
+    private sealed class StalledBody(TimeSpan? delay = null) : HttpContent
     {
         private static readonly TimeSpan FarTooLong = TimeSpan.FromSeconds(20);
 
@@ -127,7 +168,7 @@ public sealed class OpenRouterHttpClientsTests
         protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
         {
             await stream.WriteAsync("\n\n\n"u8.ToArray(), cancellationToken);
-            await Task.Delay(FarTooLong, cancellationToken);
+            await Task.Delay(delay ?? FarTooLong, cancellationToken);
             await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(ChatBody), cancellationToken);
         }
 

@@ -94,10 +94,29 @@ public partial class ReleaseNotesConfiguration : IValidatableObject
     private static partial Regex RepositoryPattern();
 }
 
-/// <summary>The one chat request a draft takes. The values were copied from the clue of the day's check.</summary>
+/// <summary>The chat requests a draft takes.</summary>
 public class ReleaseNotesAiConfiguration
 {
-    public int TimeoutSeconds { get; set; } = 90;
+    /// <summary>
+    /// How long one model may take. It replaces <c>AI:ResponseTimeoutSeconds</c> and
+    /// <c>AI:OverallTimeoutSeconds</c>, since nobody waits for the notes live. Keep it times
+    /// <see cref="MaxRequestsPerAttempt"/> below 15 minutes: Discord then no longer takes the reply to
+    /// <c>/release-notes-admin draft</c> (the draft itself is still posted).
+    /// </summary>
+    public int TimeoutSeconds { get; set; } = 240;
+
+    /// <summary>
+    /// How many requests one attempt may make, each to a model that has not failed yet for these notes: a
+    /// model that times out or replies with nothing usable is followed by another. Each counts towards the
+    /// day's allowance.
+    /// </summary>
+    public int MaxRequestsPerAttempt { get; set; } = 3;
+
+    /// <summary>
+    /// Most of the prompt the descriptions of the changes may take, in characters (about 4 per token). They
+    /// are shortened to fit, a release with many changes getting less of each.
+    /// </summary>
+    public int MaxChangeCharacters { get; set; } = 24_000;
 
     /// <summary>off | low | medium | high | default.</summary>
     public string Reasoning { get; set; } = "low";
@@ -109,6 +128,16 @@ public class ReleaseNotesAiConfiguration
         if (TimeoutSeconds is < 5 or > 600)
         {
             yield return new ValidationResult($"Ai:{nameof(TimeoutSeconds)} must be between 5 and 600.");
+        }
+
+        if (MaxRequestsPerAttempt is < 1 or > 10)
+        {
+            yield return new ValidationResult($"Ai:{nameof(MaxRequestsPerAttempt)} must be between 1 and 10.");
+        }
+
+        if (MaxChangeCharacters is < 5_000 or > 200_000)
+        {
+            yield return new ValidationResult($"Ai:{nameof(MaxChangeCharacters)} must be between 5000 and 200000.");
         }
 
         if (MaxReplyTokens is < 500 or > 64000)

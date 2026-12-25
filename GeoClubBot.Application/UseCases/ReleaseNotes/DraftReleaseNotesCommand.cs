@@ -119,6 +119,10 @@ public sealed partial class DraftReleaseNotesHandler(
             .ToList();
 
         var notes = ReleaseAnnouncement.Create(fromTag, toTag, requestedByAdmin: true, timeProvider.GetUtcNow());
+        // Asking for a draft while the automatic one keeps failing must not start with the same models again.
+        notes.RememberFailedModels(takenOver
+            .Where(older => ReleaseVersion.Parse(older.ToVersion) is { } version && version.CompareTo(to) == 0)
+            .SelectMany(older => older.FailedModels));
         announcements.Add(notes);
         await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         LogRequested(logger, request.RequestedByDiscordUserId, fromTag, toTag);

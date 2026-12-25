@@ -118,6 +118,10 @@ public sealed record AiChatMessage(AiChatRole Role, IReadOnlyList<AiContentPart>
 /// </summary>
 /// <param name="Tools">Tools the model may call; null or empty declares none.</param>
 /// <param name="ToolChoice">Whether it may call them. Ignored when no tools are declared.</param>
+/// <param name="Timeout">
+/// Longest the whole request may take, for one nobody waits for live (#693); null keeps the limits of an
+/// answer (<c>AI:ResponseTimeoutSeconds</c>, <c>AI:OverallTimeoutSeconds</c>), which it replaces.
+/// </param>
 public sealed record AiChatRequest(
     IReadOnlyList<string> ModelChain,
     IReadOnlyList<AiChatMessage> Messages,
@@ -125,7 +129,8 @@ public sealed record AiChatRequest(
     int? MaxTokens = null,
     IReadOnlyList<AiToolDefinition>? Tools = null,
     AiToolChoice ToolChoice = AiToolChoice.Auto,
-    AiReasoning? Reasoning = null);
+    AiReasoning? Reasoning = null,
+    TimeSpan? Timeout = null);
 
 /// <summary>
 /// How much a reasoning model may think before it answers; null leaves the model's default. A free

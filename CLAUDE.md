@@ -549,8 +549,11 @@ other pictures of the same words come along, `ClueCompanions`, #606), as an `AiA
   squash commit's pull request (`(#n)`) and the issues it closes (60 reads/h without `GitHubToken`; each
   pull request cached 6 h, so a big range is read over several hours), `ReleaseChangeSet` folds dependency
   bumps into a count and drops `Release x.y.z`, and the AI writes intro + New / Improved / Fixed / Behind the
-  scenes (`ReleaseNotesPrompt`, one request; commands and turned-off features from `IBotFeatureDirectory`,
-  read off the bot manual). A failed attempt waits 30 min, doubling to 8 h; after `PlainDraftAfterHours`
+  scenes (`ReleaseNotesPrompt`; commands and turned-off features from `IBotFeatureDirectory`,
+  read off the bot manual). An attempt makes up to `Ai:MaxRequestsPerAttempt` (3) requests, each to a model that has
+  not failed for these notes (`ReleaseAnnouncement.FailedModels`, forgiven once only the random router is left), and
+  each with a time limit of its own (`Ai:TimeoutSeconds`, 240, as `AiChatRequest.Timeout`: it replaces both
+  `AI:ResponseTimeoutSeconds` and `AI:OverallTimeoutSeconds`, #693). A failed attempt waits 30 min, doubling to 8 h; after `PlainDraftAfterHours`
   (24), or at once with the AI off, the draft lists the changes' titles (`ReleaseNotesText.TitleList`).
   Nothing reaches members unapproved: the draft goes to `DraftChannelId` with Publish / Edit (form) /
   Regenerate / Discard, each checked by `ReleaseNotesAccess` (admins + `AdminRoleIds`). Publishing posts the

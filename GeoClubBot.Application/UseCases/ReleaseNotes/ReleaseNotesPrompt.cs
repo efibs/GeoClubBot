@@ -41,12 +41,6 @@ public static partial class ReleaseNotesPrompt
     /// <summary>A little room to word things, little room to invent.</summary>
     public const double Temperature = 0.3;
 
-    /// <summary>
-    /// Most of the prompt the changes may take, in characters (about 4 per token, so some 12k tokens). The
-    /// descriptions are shortened to fit, a release with many changes getting less of each.
-    /// </summary>
-    public const int MaxChangeCharacters = 48_000;
-
     /// <summary>Most of a pull request's description given, when there are few changes.</summary>
     public const int MaxPullRequestCharacters = 1_800;
 
@@ -98,13 +92,17 @@ public static partial class ReleaseNotesPrompt
         Write "- none" under a heading when nothing belongs there.
         """;
 
-    public static IReadOnlyList<AiChatMessage> BuildMessages(ReleaseNotesRequest request)
+    public static IReadOnlyList<AiChatMessage> BuildMessages(ReleaseNotesRequest request, int maxChangeCharacters)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return [AiChatMessage.System(SystemPrompt), AiChatMessage.User(BuildUserText(request))];
+        return [AiChatMessage.System(SystemPrompt), AiChatMessage.User(BuildUserText(request, maxChangeCharacters))];
     }
 
-    public static string BuildUserText(ReleaseNotesRequest request)
+    /// <param name="maxChangeCharacters">
+    /// Most the changes' descriptions may take together (<c>ReleaseNotes:Ai:MaxChangeCharacters</c>). Each
+    /// change keeps a few sentences however many there are.
+    /// </param>
+    public static string BuildUserText(ReleaseNotesRequest request, int maxChangeCharacters)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -149,7 +147,7 @@ public static partial class ReleaseNotesPrompt
         }
 
         // Share the room out evenly, so a release with many changes still shows each of them.
-        var perChange = MaxChangeCharacters / changes.Count;
+        var perChange = maxChangeCharacters / changes.Count;
         var pullRequestRoom = Math.Clamp(perChange * 2 / 3, 200, MaxPullRequestCharacters);
         var issueRoom = Math.Clamp(perChange / 3, 120, MaxIssueCharacters);
 
