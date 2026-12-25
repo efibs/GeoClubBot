@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { baseDashboard, mockDashboard, mockMe } from './fixtures';
+import { baseDashboard, memberMe, mockDashboard, mockMe } from './fixtures';
 
 // The shell always fetches /me after the handshake; keep it mocked so the overview scenarios below
 // stay focused on the dashboard payload.
@@ -182,4 +182,33 @@ test('manual refresh refetches the dashboard', async ({ page }) => {
   await page.getByTestId('refresh-button').click();
 
   await expect.poll(() => calls).toBeGreaterThan(before);
+});
+
+test('try again on a full-page error starts the dashboard over with the same URL parameters', async ({
+  page,
+}) => {
+  let failing = true;
+  let sessionReads = 0;
+  await page.route('**/api/v1/activity/me', (route) => {
+    sessionReads += 1;
+    return route.fulfill({ json: memberMe });
+  });
+  await page.route('**/api/v1/activity/dashboard**', (route) =>
+    failing
+      ? route.fulfill({ status: 500, json: { title: 'The server is down.' } })
+      : route.fulfill({ json: baseDashboard }),
+  );
+
+  await page.goto('/?frame_id=frame&instance_id=instance&platform=desktop');
+  await expect(page.getByTestId('load-error')).toContainText('The server is down.');
+  expect(sessionReads).toBe(1);
+
+  failing = false;
+  await page.getByTestId('try-again').click();
+
+  await expect(page.getByTestId('club-name')).toHaveText('Globetrotters');
+  // The session is read again, so the start-up itself ran a second time.
+  expect(sessionReads).toBe(2);
+  // Discord's SDK cannot start without these.
+  expect(new URL(page.url()).search).toBe('?frame_id=frame&instance_id=instance&platform=desktop');
 });

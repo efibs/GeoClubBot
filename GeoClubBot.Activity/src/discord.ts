@@ -6,10 +6,10 @@ export interface AuthResult {
   accessToken: string;
 }
 
-// Per-step handshake timeouts. `authorize` waits on the member clicking "Authorize", so it gets the
-// longer budget; the rest are network round-trips.
+// Per-step handshake timeouts. `authorize` waits on the member reading Discord's dialog and
+// clicking "Authorize", so it gets two minutes; the rest are network round-trips.
 const STEP_TIMEOUT_MS = 15_000;
-const AUTHORIZE_TIMEOUT_MS = 20_000;
+const AUTHORIZE_TIMEOUT_MS = 120_000;
 
 let discordSdk: DiscordSDK | null = null;
 

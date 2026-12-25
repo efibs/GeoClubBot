@@ -42,6 +42,7 @@ src/
   styles/       Global CSS: tokens, base (reset/shell), layout utilities, the shared row primitive
                 — everything else lives in components' <style scoped> blocks
   discord.ts    Embedded App SDK handshake seam (bypassed in dev/E2E)
+  restart.ts    "Try again" on full-page errors: reloads to run the start-up again
   router.ts     vue-router (hash history); the admin guard reads the cached session
 ```
 
