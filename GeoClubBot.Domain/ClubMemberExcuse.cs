@@ -44,14 +44,4 @@ public class ClubMemberExcuse : BaseEntity
     private ClubMemberExcuse()
     {
     }
-
-    public override string ToString()
-    {
-        return $"{From:d} - {To:d} (Id: {ExcuseId})";
-    }
-
-    public string ToStringWithPlayerName()
-    {
-        return $"Player {ClubMember?.User?.Nickname ?? "N/A"}: {From:d} - {To:d} (Id: {ExcuseId})";
-    }
 }

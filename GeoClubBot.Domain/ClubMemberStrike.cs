@@ -40,15 +40,4 @@ public class ClubMemberStrike : BaseEntity
     private ClubMemberStrike()
     {
     }
-
-    public override string ToString()
-    {
-        return $"{Timestamp:d} - Revoked: {Revoked} (Id: {StrikeId})";
-    }
-
-    public string ToStringDetailed(TimeSpan expirationTimeSpan)
-    {
-        var expiration = Timestamp + expirationTimeSpan;
-        return $"Player {ClubMember?.User?.Nickname ?? "N/A"}: {Timestamp:d} - Revoked: {Revoked} (Id: {StrikeId}, expires: {expiration:d})";
-    }
 }

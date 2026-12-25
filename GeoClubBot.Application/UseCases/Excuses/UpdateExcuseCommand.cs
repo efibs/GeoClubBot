@@ -16,7 +16,7 @@ public sealed class UpdateExcuseHandler(IExcusesRepository excuses)
 
         if (excuse is null)
         {
-            return Error.NotFound("excuse.not_found", $"Excuse '{request.ExcuseId}' does not exist.");
+            return Error.NotFound("excuse.not_found", "That excuse no longer exists.");
         }
 
         excuse.UpdateTimeRange(request.From, request.To);
