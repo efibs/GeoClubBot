@@ -8,17 +8,23 @@ public class DailyMissionReminder : BaseEntity
 
     public ulong DiscordUserId { get; private set; }
 
-    public TimeOnly ReminderTimeUtc { get; private set; }
+    /// <summary>
+    /// The member's wall-clock time in <see cref="TimeZoneId"/>. Never stored as UTC: the UTC time of
+    /// the same wall-clock time changes with the clocks, so it is worked out for each day.
+    /// </summary>
+    public TimeOnly LocalTime { get; private set; }
 
+    /// <summary>The time zone <see cref="LocalTime"/> is in; null means UTC (the member gave none).</summary>
     public string? TimeZoneId { get; private set; }
 
     public string? CustomMessage { get; private set; }
 
-    public DateOnly? LastSentDateUtc { get; private set; }
+    /// <summary>The day, in the member's time zone, whose reminder was sent last.</summary>
+    public DateOnly? LastSentLocalDate { get; private set; }
 
     public static DailyMissionReminder Create(
         ulong discordUserId,
-        TimeOnly reminderTimeUtc,
+        TimeOnly localTime,
         string? timeZoneId,
         string? customMessage)
     {
@@ -26,21 +32,21 @@ public class DailyMissionReminder : BaseEntity
         {
             Id = Guid.NewGuid(),
             DiscordUserId = discordUserId,
-            ReminderTimeUtc = reminderTimeUtc,
+            LocalTime = localTime,
             TimeZoneId = timeZoneId,
             CustomMessage = customMessage
         };
     }
 
-    public void UpdateSchedule(TimeOnly reminderTimeUtc, string? timeZoneId, string? customMessage)
+    public void UpdateSchedule(TimeOnly localTime, string? timeZoneId, string? customMessage)
     {
-        ReminderTimeUtc = reminderTimeUtc;
+        LocalTime = localTime;
         TimeZoneId = timeZoneId;
         CustomMessage = customMessage;
-        LastSentDateUtc = null;
+        LastSentLocalDate = null;
     }
 
-    public void MarkSent(DateOnly today) => LastSentDateUtc = today;
+    public void MarkSent(DateOnly localDate) => LastSentLocalDate = localDate;
 
     private DailyMissionReminder()
     {

@@ -5,6 +5,7 @@ using GeoClubBot.Tests.TestBuilders;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using UseCases.OutputPorts.Discord;
 using UseCases.OutputPorts.GeoGuessr;
@@ -24,6 +25,11 @@ namespace GeoClubBot.Tests.Application.UseCases.DailyMissionReminderTests;
 public sealed class CatchUpMissedRemindersHandlerTests
 {
     private static readonly Guid ClubId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+
+    private static readonly DateOnly Today = new(2026, 3, 10);
+
+    // The bot comes back at 20:05 UTC.
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(Today.ToDateTime(new TimeOnly(20, 5)), TimeSpan.Zero));
 
     private readonly IDailyMissionReminderRepository _reminders = Substitute.For<IDailyMissionReminderRepository>();
     private readonly IClubMemberRepository _members = Substitute.For<IClubMemberRepository>();
@@ -48,12 +54,12 @@ public sealed class CatchUpMissedRemindersHandlerTests
         }),
         Options.Create(new MissionBoardConfiguration()),
         new GeoGuessrConfigurationBuilder().WithClub(ClubId).BuildOptions(),
+        _time,
         _logger);
 
     private void ArrangeMissedReminders(params DailyMissionReminderEntity[] missed)
     {
-        _reminders.ReadMissedRemindersForUpdateAsync(
-                Arg.Any<TimeOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+        _reminders.ReadAllRemindersForUpdateAsync(Arg.Any<CancellationToken>())
             .Returns(missed.ToList());
     }
 
@@ -63,6 +69,32 @@ public sealed class CatchUpMissedRemindersHandlerTests
         _mediator.Send(Arg.Is<GetLinkedGeoGuessrUserQuery>(q => q!.DiscordUserId == discordUserId),
                 Arg.Any<CancellationToken>())
             .Returns(Result<GeoGuessrUser>.Failure(Error.NotFound("account_linking.not_linked", "missing")));
+    }
+
+    [Fact]
+    public async Task Handle_LeavesReminders_ThatAreStillAheadToday()
+    {
+        ArrangeMissedReminders(DailyMissionReminderEntity.Create(123UL, new TimeOnly(20, 6), null, null));
+
+        await CreateHandler().Handle(new CatchUpMissedRemindersCommand(), CancellationToken.None);
+
+        await _dm.DidNotReceive().SendDirectMessageAsync(
+            Arg.Any<ulong>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_SendsTheReminderMissedLast_WhenTimeZonesOrderThemDifferentlyThanTheirLocalTimes()
+    {
+        // 14:00 in New York (18:00 UTC in March) comes after 18:00 in Berlin (17:00 UTC).
+        var berlin = DailyMissionReminderEntity.Create(123UL, new TimeOnly(18, 0), "Europe/Berlin", "Berlin!");
+        var newYork = DailyMissionReminderEntity.Create(123UL, new TimeOnly(14, 0), "America/New_York", "New York!");
+        ArrangeMissedReminders(newYork, berlin);
+        ArrangeUserNotCompleted(123UL);
+
+        await CreateHandler().Handle(new CatchUpMissedRemindersCommand(), CancellationToken.None);
+
+        await _dm.Received(1).SendDirectMessageAsync(123UL, Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _dm.Received(1).SendDirectMessageAsync(123UL, "New York!", Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -81,18 +113,14 @@ public sealed class CatchUpMissedRemindersHandlerTests
     {
         // E.g. a 20:00 reminder, the bot was down 19:55–20:05: last sent yesterday, due time passed.
         var reminder = DailyMissionReminderEntity.Create(123UL, new TimeOnly(20, 0), null, "Custom!");
-        reminder.MarkSent(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1));
+        reminder.MarkSent(Today.AddDays(-1));
         ArrangeMissedReminders(reminder);
         ArrangeUserNotCompleted(123UL);
 
         await CreateHandler().Handle(new CatchUpMissedRemindersCommand(), CancellationToken.None);
 
         await _dm.Received(1).SendDirectMessageAsync(123UL, "Custom!", Arg.Any<CancellationToken>());
-        reminder.LastSentDateUtc.Should().Be(DateOnly.FromDateTime(DateTime.UtcNow));
-
-        // The catch-up must select via the missed-query, not the exact-minute due-query.
-        await _reminders.DidNotReceive().ReadDueRemindersForUpdateAsync(
-            Arg.Any<TimeOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
+        reminder.LastSentLocalDate.Should().Be(Today);
     }
 
     [Fact]
@@ -110,8 +138,8 @@ public sealed class CatchUpMissedRemindersHandlerTests
         await _dm.Received(1).SendDirectMessageAsync(123UL, "Noon!", Arg.Any<CancellationToken>());
 
         // Both are marked so another restart today cannot re-send either of them.
-        morning.LastSentDateUtc.Should().NotBeNull();
-        noon.LastSentDateUtc.Should().NotBeNull();
+        morning.LastSentLocalDate.Should().NotBeNull();
+        noon.LastSentLocalDate.Should().NotBeNull();
     }
 
     [Fact]
@@ -150,15 +178,15 @@ public sealed class CatchUpMissedRemindersHandlerTests
         // The streak is kept and today's mission is already claimed.
         _boardReader.ReadCurrentAsync(ClubId, Arg.Any<CancellationToken>())
             .Returns(MissionBoards.Week(
-                MissionBoards.Board(1, MissionBoards.Tile(claimedBy: "user-1", claimedAt: DateTimeOffset.UtcNow.AddMinutes(-5), completed: true)),
-                nextClaimResetAt: DateTimeOffset.UtcNow.AddHours(3)));
+                MissionBoards.Board(1, MissionBoards.Tile(claimedBy: "user-1", claimedAt: _time.GetUtcNow().AddMinutes(-5), completed: true)),
+                nextClaimResetAt: _time.GetUtcNow().AddHours(3)));
 
         await CreateHandler().Handle(new CatchUpMissedRemindersCommand(), CancellationToken.None);
 
         await _dm.DidNotReceive().SendDirectMessageAsync(
             Arg.Any<ulong>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
-        morning.LastSentDateUtc.Should().NotBeNull();
-        noon.LastSentDateUtc.Should().NotBeNull();
+        morning.LastSentLocalDate.Should().NotBeNull();
+        noon.LastSentLocalDate.Should().NotBeNull();
     }
 
     [Fact]
@@ -174,8 +202,8 @@ public sealed class CatchUpMissedRemindersHandlerTests
 
         await CreateHandler().Handle(new CatchUpMissedRemindersCommand(), CancellationToken.None);
 
-        morning.LastSentDateUtc.Should().NotBeNull();
-        noon.LastSentDateUtc.Should().NotBeNull();
+        morning.LastSentLocalDate.Should().NotBeNull();
+        noon.LastSentLocalDate.Should().NotBeNull();
     }
 
     [Fact]
@@ -193,8 +221,8 @@ public sealed class CatchUpMissedRemindersHandlerTests
 
         _reminders.Received(1).DeleteReminder(morning);
         _reminders.Received(1).DeleteReminder(noon);
-        morning.LastSentDateUtc.Should().BeNull("a reminder for a departed user is removed, not marked sent");
-        noon.LastSentDateUtc.Should().BeNull("a reminder for a departed user is removed, not marked sent");
+        morning.LastSentLocalDate.Should().BeNull("a reminder for a departed user is removed, not marked sent");
+        noon.LastSentLocalDate.Should().BeNull("a reminder for a departed user is removed, not marked sent");
     }
 
     [Fact]
@@ -211,7 +239,7 @@ public sealed class CatchUpMissedRemindersHandlerTests
         await CreateHandler().Handle(new CatchUpMissedRemindersCommand(), CancellationToken.None);
 
         // Left unmarked so the next startup catch-up retries them.
-        morning.LastSentDateUtc.Should().BeNull();
-        noon.LastSentDateUtc.Should().BeNull();
+        morning.LastSentLocalDate.Should().BeNull();
+        noon.LastSentLocalDate.Should().BeNull();
     }
 }

@@ -17,13 +17,13 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211225438_AddQuizPractice";
+    public override string LastMigrationId => "20261225132657_StoreRemindersInLocalTime";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -1180,10 +1180,10 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.Property<decimal>("DiscordUserId")
                     .HasColumnType("numeric(20,0)");
 
-                b.Property<DateOnly?>("LastSentDateUtc")
+                b.Property<DateOnly?>("LastSentLocalDate")
                     .HasColumnType("date");
 
-                b.Property<TimeOnly>("ReminderTimeUtc")
+                b.Property<TimeOnly>("LocalTime")
                     .HasColumnType("time without time zone");
 
                 b.Property<string>("TimeZoneId")
@@ -1193,8 +1193,6 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("DiscordUserId");
-
-                b.HasIndex("ReminderTimeUtc", "LastSentDateUtc");
 
                 b.ToTable("DailyMissionReminders");
             });

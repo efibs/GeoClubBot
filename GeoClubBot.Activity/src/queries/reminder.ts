@@ -28,7 +28,7 @@ export function useAddReminderMutation() {
     onSuccess: (result) => {
       client.setQueryData<ReminderDto[]>(queryKeys.reminders, (current) => {
         const others = (current ?? []).filter((r) => r.id !== result.reminder.id);
-        return [...others, result.reminder].sort((a, b) => a.timeUtc.localeCompare(b.timeUtc));
+        return [...others, result.reminder].sort((a, b) => a.localTime.localeCompare(b.localTime));
       });
     },
   });

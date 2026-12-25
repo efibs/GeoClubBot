@@ -49,6 +49,7 @@ public sealed partial class DailyMissionReminderHandlers(
     IDailyMissionReminderRepository reminders,
     IDiscordDirectMessageAccess directMessageAccess,
     IOptions<DailyMissionReminderConfiguration> config,
+    TimeProvider timeProvider,
     ILogger<DailyMissionReminderHandlers> logger)
     : IRequestHandler<AddDailyMissionReminderCommand, Result<AddReminderResult>>,
       IRequestHandler<RemoveDailyMissionReminderCommand, Result>,
@@ -57,21 +58,20 @@ public sealed partial class DailyMissionReminderHandlers(
 {
     public async Task<Result<AddReminderResult>> Handle(AddDailyMissionReminderCommand request, CancellationToken cancellationToken)
     {
-        var utcTime = ConvertToUtc(request.LocalTime, request.TimeZoneId);
-
         var existing = await reminders.ReadRemindersForUpdateAsync(request.DiscordUserId, cancellationToken).ConfigureAwait(false);
 
         // Adding at a time the user already has updates that reminder instead of creating a duplicate.
-        var sameTime = existing.FirstOrDefault(r => r.ReminderTimeUtc == utcTime);
+        var sameTime = existing.FirstOrDefault(r => ReminderSchedule.IsSameTime(
+            r.LocalTime, r.TimeZoneId, request.LocalTime, request.TimeZoneId, timeProvider.GetUtcNow()));
 
         DomainDailyMissionReminder reminder;
         AddReminderOutcome outcome;
         if (sameTime is not null)
         {
-            sameTime.UpdateSchedule(utcTime, request.TimeZoneId, request.CustomMessage);
+            sameTime.UpdateSchedule(request.LocalTime, request.TimeZoneId, request.CustomMessage);
             reminder = sameTime;
             outcome = AddReminderOutcome.Updated;
-            LogReminderUpdated(request.DiscordUserId, utcTime);
+            LogReminderUpdated(request.DiscordUserId, request.LocalTime, request.TimeZoneId ?? "UTC");
         }
         else
         {
@@ -85,10 +85,10 @@ public sealed partial class DailyMissionReminderHandlers(
             }
 
             reminder = DomainDailyMissionReminder.Create(
-                request.DiscordUserId, utcTime, request.TimeZoneId, request.CustomMessage);
+                request.DiscordUserId, request.LocalTime, request.TimeZoneId, request.CustomMessage);
             reminders.AddReminder(reminder);
             outcome = AddReminderOutcome.Added;
-            LogReminderCreated(request.DiscordUserId, utcTime);
+            LogReminderCreated(request.DiscordUserId, request.LocalTime, request.TimeZoneId ?? "UTC");
         }
 
         var dmResult = await directMessageAccess
@@ -165,26 +165,11 @@ public sealed partial class DailyMissionReminderHandlers(
     public async Task<IReadOnlyList<DomainDailyMissionReminder>> Handle(ListDailyMissionRemindersQuery request, CancellationToken cancellationToken) =>
         await reminders.ReadRemindersAsync(request.DiscordUserId, cancellationToken).ConfigureAwait(false);
 
-    private static TimeOnly ConvertToUtc(TimeOnly localTime, string? timeZoneId)
-    {
-        if (string.IsNullOrWhiteSpace(timeZoneId))
-        {
-            return localTime;
-        }
+    [LoggerMessage(LogLevel.Information, "Daily mission reminder updated for user {DiscordUserId} at {LocalTime} ({TimeZone}).")]
+    partial void LogReminderUpdated(ulong discordUserId, TimeOnly localTime, string timeZone);
 
-        var tz = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var localDateTime = today.ToDateTime(localTime);
-        var utcDateTime = TimeZoneInfo.ConvertTimeToUtc(localDateTime, tz);
-
-        return TimeOnly.FromDateTime(utcDateTime);
-    }
-
-    [LoggerMessage(LogLevel.Information, "Daily mission reminder updated for user {DiscordUserId} at {UtcTime} UTC.")]
-    partial void LogReminderUpdated(ulong discordUserId, TimeOnly utcTime);
-
-    [LoggerMessage(LogLevel.Information, "Daily mission reminder created for user {DiscordUserId} at {UtcTime} UTC.")]
-    partial void LogReminderCreated(ulong discordUserId, TimeOnly utcTime);
+    [LoggerMessage(LogLevel.Information, "Daily mission reminder created for user {DiscordUserId} at {LocalTime} ({TimeZone}).")]
+    partial void LogReminderCreated(ulong discordUserId, TimeOnly localTime, string timeZone);
 
     [LoggerMessage(LogLevel.Information, "User {DiscordUserId} tried to add a reminder but is already at the limit of {MaxReminders}.")]
     partial void LogReminderLimitReached(ulong discordUserId, int maxReminders);

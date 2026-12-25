@@ -6,10 +6,10 @@ public interface IDailyMissionReminderRepository
 {
     void AddReminder(DailyMissionReminder reminder);
 
-    /// <summary>Read all of a user's reminders (no tracking), ordered by time. For listing/status.</summary>
+    /// <summary>Read all of a user's reminders (no tracking), ordered by local time. For listing/status.</summary>
     Task<List<DailyMissionReminder>> ReadRemindersAsync(ulong discordUserId, CancellationToken cancellationToken = default);
 
-    /// <summary>Read all of a user's reminders as tracked entities, ordered by time. For add/clear.</summary>
+    /// <summary>Read all of a user's reminders as tracked entities, ordered by local time. For add/clear.</summary>
     Task<List<DailyMissionReminder>> ReadRemindersForUpdateAsync(ulong discordUserId, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -18,15 +18,11 @@ public interface IDailyMissionReminderRepository
     /// </summary>
     Task<DailyMissionReminder?> ReadReminderForUpdateAsync(Guid id, ulong discordUserId, CancellationToken cancellationToken = default);
 
-    Task<List<DailyMissionReminder>> ReadDueRemindersForUpdateAsync(TimeOnly currentTimeUtc, DateOnly todayUtc, CancellationToken cancellationToken = default);
-
     /// <summary>
-    /// Read all tracked reminders that should already have fired today but were not sent today —
-    /// i.e. reminders missed while the bot was down. A reminder whose time is still ahead today is
-    /// not missed (the regular schedule will fire it), and misses from previous days are moot
-    /// because those days' missions have expired.
+    /// Read everyone's reminders as tracked entities. Which of them are due is worked out per time zone by
+    /// the use case, not by the query.
     /// </summary>
-    Task<List<DailyMissionReminder>> ReadMissedRemindersForUpdateAsync(TimeOnly currentTimeUtc, DateOnly todayUtc, CancellationToken cancellationToken = default);
+    Task<List<DailyMissionReminder>> ReadAllRemindersForUpdateAsync(CancellationToken cancellationToken = default);
 
     void DeleteReminder(DailyMissionReminder reminder);
 }

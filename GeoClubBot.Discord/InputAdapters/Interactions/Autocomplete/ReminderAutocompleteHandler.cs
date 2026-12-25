@@ -32,16 +32,15 @@ public class ReminderAutocompleteHandler : AutocompleteHandler
 
     internal static IEnumerable<AutocompleteResult> BuildSuggestions(IEnumerable<DomainReminder> reminders, string input) =>
         reminders
-            .OrderBy(r => r.ReminderTimeUtc)
+            .OrderBy(r => r.LocalTime)
             .Select(r => new AutocompleteResult(BuildLabel(r), r.Id.ToString()))
             .Where(r => r.Name.Contains(input, StringComparison.OrdinalIgnoreCase))
             .Take(25);
 
     private static string BuildLabel(DomainReminder reminder)
     {
-        var localTime = ConvertToLocal(reminder.ReminderTimeUtc, reminder.TimeZoneId);
         var tzDisplay = string.IsNullOrWhiteSpace(reminder.TimeZoneId) ? "UTC" : reminder.TimeZoneId;
-        var label = $"{localTime:HH\\:mm} ({tzDisplay})";
+        var label = $"{reminder.LocalTime:HH\\:mm} ({tzDisplay})";
 
         if (!string.IsNullOrWhiteSpace(reminder.CustomMessage))
         {
@@ -53,26 +52,5 @@ public class ReminderAutocompleteHandler : AutocompleteHandler
 
         // Discord truncates choice names at 100 chars; keep well within it.
         return label.Length > 100 ? label[..100] : label;
-    }
-
-    private static TimeOnly ConvertToLocal(TimeOnly utcTime, string? timeZoneId)
-    {
-        if (string.IsNullOrWhiteSpace(timeZoneId))
-        {
-            return utcTime;
-        }
-
-        try
-        {
-            var tz = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
-            var utcDateTime = today.ToDateTime(utcTime, DateTimeKind.Utc);
-            var localDateTime = TimeZoneInfo.ConvertTimeFromUtc(utcDateTime, tz);
-            return TimeOnly.FromDateTime(localDateTime);
-        }
-        catch
-        {
-            return utcTime;
-        }
     }
 }
