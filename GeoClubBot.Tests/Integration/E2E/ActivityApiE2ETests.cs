@@ -197,6 +197,7 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
         dto.Linked.Should().BeNull();
         dto.Club.Should().BeNull();
         dto.OpenLinkRequest.Should().BeNull();
+        dto.LinkingAdmins.Should().BeEmpty();
     }
 
     [Fact]
@@ -449,6 +450,27 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
 
         cancelResponse = await _client.SendAsync(Authorized(HttpMethod.Delete, "/api/v1/activity/me/link-request"));
         cancelResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task POST_link_request_reads_any_form_of_the_profile_link()
+    {
+        var response = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/link-request",
+            new StartLinkRequest($" geoguessr.com/de/user/{_viewerUserId.ToUpperInvariant()}/?x=1 "));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var started = await response.Content.ReadFromJsonAsync<LinkRequestDto>();
+        started!.GeoGuessrUserId.Should().Be(_viewerUserId);
+    }
+
+    [Fact]
+    public async Task POST_link_request_says_what_is_wrong_with_a_link_to_another_page()
+    {
+        var response = await SendJsonAsync(HttpMethod.Post, "/api/v1/activity/me/link-request",
+            new StartLinkRequest($"https://www.geoguessr.com/maps/{_viewerUserId}"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("not a link to a GeoGuessr profile");
     }
 
     [Fact]

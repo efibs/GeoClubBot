@@ -29,6 +29,7 @@ export function useSession() {
     isLinked: computed(() => me.value?.linked != null),
     nickname: computed(() => me.value?.linked?.nickname ?? null),
     openLinkRequest: computed(() => me.value?.openLinkRequest ?? null),
+    linkingAdmins: computed(() => me.value?.linkingAdmins ?? []),
   };
 }
 

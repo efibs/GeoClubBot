@@ -146,7 +146,8 @@ startup. Key sections:
 | `ActivityViews` | Longest `last-days` window, whether helps are shown |
 | `DailyChallenges` / `DailyActivitySnapshot` | Cron schedules, channels, podium roles |
 | `ClubXp` | Maps XP amounts to activity kinds for untyped feed entries only; the feed's own type wins |
-| `SelfRoles`, `MemberPrivateChannels`, `ActivityReward`, `GeoGuessrAccountLinking` | Per-feature settings |
+| `SelfRoles`, `MemberPrivateChannels`, `ActivityReward` | Per-feature settings |
+| `GeoGuessrAccountLinking` | Admin channel, linked role, the admins members may message (`Admins`: name + GeoGuessr user id), request expiry |
 | `AI` | Optional AI assistant — `Active`, OpenRouter key, request budget, conversation and indexing limits ([guide](Documentation/AiGuide.md)) |
 | `Website` | Optional public `GET /api/v1/stats` for the club website — `Enabled`, `SecondClubId` (one of `GeoGuessr:Clubs`, not the main club); caching via `GeoGuessr:ClubCacheTimeToLive` and `Discord:OnlineCountCacheTimeToLive` |
 | `SQL:Migrate` | Auto-apply EF Core migrations on startup |
@@ -185,7 +186,7 @@ is no separate command reference to keep up to date. Highlights:
 
 | Command | What it does |
 |---|---|
-| `/gg-account link` | Link your Discord account to your GeoGuessr profile |
+| `/gg-account link\|cancel` | Link your Discord account to your GeoGuessr profile, or cancel your open request |
 | `/daily-reminder add\|remove\|clear\|list` | Manage your daily reminders |
 | `/my-activity current-week\|last-days` | See your streak, club missions and this week's requirements |
 | `/club-stats todays-xp\|board` | See the club's XP today, or this week's mission boards |

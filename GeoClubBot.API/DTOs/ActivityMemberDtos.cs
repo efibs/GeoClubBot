@@ -11,7 +11,11 @@ public record MeDto(
     bool IsAdmin,
     LinkedAccountDto? Linked,
     ClubDto? Club,
-    LinkRequestDto? OpenLinkRequest);
+    LinkRequestDto? OpenLinkRequest,
+    IReadOnlyList<LinkingAdminDto> LinkingAdmins);
+
+/// <summary>An admin the viewer may send their one-time password to; none configured means "an admin".</summary>
+public record LinkingAdminDto(string Name, string ProfileUrl);
 
 /// <summary>The viewer's linked GeoGuessr account (null in <see cref="MeDto"/> when unlinked).</summary>
 public record LinkedAccountDto(string GeoGuessrUserId, string Nickname);
@@ -139,4 +143,8 @@ public record AddReminderRequest(string LocalTime, string? TimeZoneId, string? C
 /// </summary>
 public record AddReminderResultDto(ReminderDto Reminder, bool DmDelivered, string? DmErrorCode);
 
+/// <summary>
+/// Starts a linking request. <see cref="GeoGuessrUserId"/> is what the member typed: their profile link in
+/// any form, or just the user id.
+/// </summary>
 public record StartLinkRequest(string GeoGuessrUserId);

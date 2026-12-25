@@ -32,9 +32,12 @@ I help run the club: activity, reminders, stats, challenges and more. Pick a fea
 Link your Discord account to your GeoGuessr account; many features need it.
 
 **`/gg-account link`** — Link your Discord account to your GeoGuessr account
-- `share-profile-link` — Your GeoGuessr profile's share link, like https://www.geoguessr.com/user/62c353a2…
+- `share-profile-link` — Your GeoGuessr profile link or user id, like https://www.geoguessr.com/user/62c353a2…
 To get the link: GeoGuessr → **Profile** → the share button left of *EDIT AVATAR* → copy.
-I reply with a one-time password. Send it as a direct message to an admin **inside GeoGuessr** (not on Discord); once they confirm it, I let you know here.
+I reply with a one-time password and whom to send it to, as a direct message **inside GeoGuessr** (not on Discord). Once an admin confirms it, I let you know.
+
+**`/gg-account cancel`** — Cancel your own open request to link your account
+For example to start over with another GeoGuessr account. An existing link stays; only an admin can undo it.
 
 # ⏰ Daily reminder
 A DM at times you choose, naming what you still owe today: your streak, a club mission.
