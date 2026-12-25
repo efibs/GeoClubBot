@@ -153,12 +153,19 @@ public sealed partial class ReviewRoundsHandler(
         }
 
         // GeoNN looks at the panoramas while the guides are searched and the rounds checked; it costs no AI request.
-        var reading = ReadPanoramasAsync(played, rounds, settings.StreetViewGuesser, cancellationToken);
+        var areas = settings.SightCheck.Enabled ? settings.StreetViewGuesser.Areas : 0;
+        var reading = ReadPanoramasAsync(played, rounds, settings.StreetViewGuesser, areas, cancellationToken);
 
         IReadOnlyList<IReadOnlyList<RoundClue>> clues;
         using (AiProgress.Step(AiProgressKind.SearchingGuides))
         {
             clues = await clueFinder.FindAsync(rounds, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (areas > 0)
+        {
+            // The check looks closely at the areas GeoNN names, so it has to wait for them.
+            rounds = await reading.ConfigureAwait(false);
         }
 
         IReadOnlyList<PlaceSight?> sights;
@@ -479,7 +486,10 @@ public sealed partial class ReviewRoundsHandler(
                 entry.Round.CountryName,
                 entry.Round.Region,
                 entry.Round.MissedCountry ? entry.Round.GuessCountryName : null,
-                [.. clues[entry.Index].Select(clue => clue.Hit)]))
+                [.. clues[entry.Index].Select(clue => clue.Hit)])
+        {
+            Areas = entry.Round.Reading?.Areas ?? []
+        })
             .ToList();
 
         var sights = await sightCheck.LookAsync(requests, day, cancellationToken).ConfigureAwait(false);
@@ -541,11 +551,17 @@ public sealed partial class ReviewRoundsHandler(
     /// Each round with what GeoNN made of its panorama, shown the way the game showed it: one view at the
     /// round's heading, pitch and zoom when rotating was forbidden, else the whole panorama. Rounds it could
     /// not read, or every round when it is not set up, are left as they were.
+    ///
+    /// With <paramref name="areas"/>, the rounds are asked one after another: naming the areas keeps the GPU
+    /// busy for about 4 s, and rounds asked together share it and all finish last (ten in 40 s, 2026-12-25), so
+    /// a long game would lose every reading to the deadline. After one that was not answered, the rest are asked
+    /// together and without areas, so a GeoNN that hangs costs two deadlines, not one per round.
     /// </summary>
     private async Task<IReadOnlyList<ReviewedRound>> ReadPanoramasAsync(
         ChallengeResultGameDto? game,
         IReadOnlyList<ReviewedRound> reviewed,
         AiStreetViewGuesserConfiguration settings,
+        int areas,
         CancellationToken cancellationToken)
     {
         if (!streetViewGuesser.IsAvailable || game?.Rounds is not { Count: > 0 } rounds)
@@ -555,31 +571,49 @@ public sealed partial class ReviewRoundsHandler(
 
         using var step = AiProgress.Step(AiProgressKind.ReadingPanoramas);
         var mode = game.ForbidRotating == true ? PanoramaViewMode.FixedView : PanoramaViewMode.FullPanorama;
-        var readings = await Task.WhenAll(reviewed.Select(async round =>
+        var readings = new List<ReviewedRound>();
+        while (areas > 0 && readings.Count < reviewed.Count)
+        {
+            var (round, answered) = await ReadAsync(reviewed[readings.Count], areas).ConfigureAwait(false);
+            readings.Add(round);
+            if (!answered)
+            {
+                break;
+            }
+        }
+
+        var rest = await Task.WhenAll(reviewed.Skip(readings.Count).Select(round => ReadAsync(round, 0))).ConfigureAwait(false);
+        readings.AddRange(rest.Select(read => read.Round));
+
+        LogPanoramasRead(logger, readings.Count(round => round.Reading is not null), readings.Count,
+            readings.Count(round => round.Reading?.TopCountryCode is { } top && string.Equals(top, round.CountryCode, StringComparison.OrdinalIgnoreCase)));
+        return readings;
+
+        // Answered: GeoNN did, or there was nothing to ask it.
+        async Task<(ReviewedRound Round, bool Answered)> ReadAsync(ReviewedRound round, int wanted)
         {
             var played = rounds[round.Number - 1];
             if (GeoGuessrPanoId.Decode(played.PanoId) is not { } panoId || played is not { Lat: { } lat, Lng: { } lng })
             {
-                return round;
+                return (round, true);
             }
 
             var guess = await streetViewGuesser
-                .GuessAsync(new PanoramaView(panoId, mode, played.Heading, played.Pitch, played.Zoom), cancellationToken)
+                .GuessAsync(new PanoramaView(panoId, mode, played.Heading, played.Pitch, played.Zoom, wanted), cancellationToken)
                 .ConfigureAwait(false);
             return guess is null
-                ? round
-                : round with
+                ? (round, false)
+                : (round with
                 {
                     Reading = new PanoramaReading(
                         [.. guess.Countries.Take(Math.Max(1, settings.CountriesShown))],
                         Haversine.Kilometres(lat, lng, guess.Latitude, guess.Longitude),
                         guess.Model)
-                };
-        })).ConfigureAwait(false);
-
-        LogPanoramasRead(logger, readings.Count(round => round.Reading is not null), readings.Length,
-            readings.Count(round => round.Reading?.TopCountryCode is { } top && string.Equals(top, round.CountryCode, StringComparison.OrdinalIgnoreCase)));
-        return readings;
+                    {
+                        Areas = guess.Areas
+                    }
+                }, true);
+        }
     }
 
     private static string? Code(string? streakLocationCode) =>

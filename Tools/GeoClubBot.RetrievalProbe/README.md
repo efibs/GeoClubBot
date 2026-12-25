@@ -370,6 +370,18 @@ vision model saw them, the review as the model wrote it with its sources, where 
 saved (`round-views/` beside the binary), and what it cost: the embedding, a vision request per round and
 a chat request or more, as the command costs.
 
+To compare the close-ups of #696, run the same games three ways, back to back so the same vision model
+answers (the log names it per panorama; drop rounds where it differs), and check the clues seen by hand:
+
+```bash
+dotnet run --project Tools/GeoClubBot.RetrievalProbe -- review ai_feedback/game.txt --allow-chat --out ai_feedback/wide.md
+dotnet run --project Tools/GeoClubBot.RetrievalProbe -- review ai_feedback/game.txt --allow-chat --out ai_feedback/road.md \
+    --set AI:RoundReview:SightCheck:RoadCloseUps=true
+dotnet run --project Tools/GeoClubBot.RetrievalProbe -- review ai_feedback/game.txt --allow-chat --out ai_feedback/areas.md \
+    --set AI:RoundReview:StreetViewGuesser:BaseUrl=http://127.0.0.1:8765 --set AI:RoundReview:StreetViewGuesser:Model=v2_mixed \
+    --set AI:RoundReview:StreetViewGuesser:Areas=3
+```
+
 ### `quiz`
 
 How the quiz's vision rating (#491) judges real pictures, before members see what it makes. Pictures

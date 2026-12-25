@@ -39,6 +39,20 @@ public sealed class ClueSightTests
     }
 
     [Fact]
+    public void Prompt_SaysWhichPicturesAreCloseUps_AndWhereTheyLook()
+    {
+        var messages = ClueSightPrompt.BuildMessages(
+            ["a", "b", "c"],
+            [new StreetViewAngle(73, 0, 90), new StreetViewAngle(73, -3, 30) { IsCloseUp = true }, new StreetViewAngle(180, -24, 30) { IsCloseUp = true }],
+            "Spain", null, null, []);
+
+        messages[1].ToPlainText().Should().StartWith(
+            "The 3 pictures are views of one Street View place in Spain. Looking picture 1 east. Close-ups of the same scene, for things too small "
+            + "to make out in a wide view: picture 2 east, picture 3 south and down. What shows in a view and in its close-up is one thing, not two.\n");
+        messages[1].ToPlainText().Should().NotContain("GeoNN", "where a model looked is no reason to see a clue there");
+    }
+
+    [Fact]
     public void Parse_ReadsTheVerdicts_TheNotes_AndTheBestPicture()
     {
         const string reply = """
@@ -84,6 +98,86 @@ public sealed class ClueSightTests
         var spot = StreetViewAngles.ForSpot(new StreetViewSpot("p", 1, 2, 51.57, 2.16, 75));
         spot.Should().HaveCount(4);
         spot[0].Should().Be(new StreetViewAngle(51.57, 2.16, 75), "the link's own view comes first, as it showed it");
+    }
+
+    [Fact]
+    public void CloseUps_LookDownTheRoadAndAlongItsEdges_ThenAtTheAreas()
+    {
+        var round = StreetViewAngles.ForRound(PanoramaViewMode.FullPanorama, 10, 0, 0);
+
+        StreetViewAngles.CloseUps(round, ofTheRoad: false, []).Should().BeEmpty();
+        StreetViewAngles.CloseUps(round, ofTheRoad: true, [new StreetViewAngle(200, -24, 30)]).Should().Equal(
+            new StreetViewAngle(10, -3, 30) { IsCloseUp = true },
+            new StreetViewAngle(345, -8, 30) { IsCloseUp = true },
+            new StreetViewAngle(35, -8, 30) { IsCloseUp = true },
+            new StreetViewAngle(200, -24, 30) { IsCloseUp = true });
+    }
+
+    [Fact]
+    public void CloseUps_OfAFixedView_NeverShowWhatThePlayerCouldNotSee()
+    {
+        // The areas GeoNN named for a Chilean no-rotate round at zoom 0 on 2026-12-25, one near the bottom edge; then two outside the view.
+        var view = StreetViewAngles.ForRound(PanoramaViewMode.FixedView, 355, -7.4, 0);
+        StreetViewAngle[] areas = [new(296.8, -8.3, 38), new(43, -31.9, 38), new(4.4, -52, 38), new(175, 0, 38), new(355, 60, 38)];
+
+        var closeUps = StreetViewAngles.CloseUps(view, ofTheRoad: false, areas);
+
+        closeUps.Should().HaveCount(3, "an area behind or above the view is left out");
+        closeUps[2].Pitch.Should().BeGreaterThan(-52, "it is moved up until its lower edge is the view's");
+        foreach (var (heading, pitch, zoom) in new[] { (355d, -7.4, 0d), (0d, 0d, 1d), (90d, 35d, 0d), (200d, -60d, 0.5), (10d, -5d, 1.5) })
+        {
+            var only = StreetViewAngles.ForRound(PanoramaViewMode.FixedView, heading, pitch, zoom);
+            StreetViewAngle[] around = [.. from turn in new[] { -60, -40, -20, 0, 20, 40, 60 } from tilt in new[] { -40, -20, 0, 20, 40 }
+                select new StreetViewAngle(heading + turn, Math.Clamp(pitch + tilt, -90, 90), only[0].FieldOfView * 0.3)];
+            var inside = StreetViewAngles.CloseUps(only, ofTheRoad: true, around);
+            inside.Should().NotBeEmpty().And.OnlyContain(closeUp => closeUp.IsCloseUp && LiesInside(closeUp, only[0]));
+        }
+
+        StreetViewAngles.CloseUps(StreetViewAngles.ForRound(PanoramaViewMode.FixedView, 0, 0, 3), ofTheRoad: true, [new StreetViewAngle(0, 0, 8.4)])
+            .Should().BeEmpty("a view zoomed in that far has no closer look to give");
+    }
+
+    /// <summary>Every point on the close-up's edge, found by rotating it into the view's camera: another way round than the code's.</summary>
+    private static bool LiesInside(StreetViewAngle closeUp, StreetViewAngle view)
+    {
+        static double Rad(double degrees) => degrees * Math.PI / 180;
+        var half = Math.Tan(Rad(closeUp.FieldOfView / 2));
+        var limit = Math.Tan(Rad(view.FieldOfView / 2)) + 1e-6;
+        var edge = from step in Enumerable.Range(-10, 21)
+                   from side in new[] { -1d, 1d }
+                   from flat in new[] { true, false }
+                   select flat ? (X: step / 10d, Y: side) : (X: side, Y: step / 10d);
+        return edge.All(point =>
+        {
+            // Camera coordinates (right, forward, up), tilted up by the pitch, turned by the heading, and back again.
+            var (x, y, z) = (point.X * half, 1d, point.Y * half * 9 / 16);
+            (y, z) = ((y * Math.Cos(Rad(closeUp.Pitch))) - (z * Math.Sin(Rad(closeUp.Pitch))), (y * Math.Sin(Rad(closeUp.Pitch))) + (z * Math.Cos(Rad(closeUp.Pitch))));
+            var turn = Rad(closeUp.Heading - view.Heading);
+            (x, y) = ((x * Math.Cos(turn)) + (y * Math.Sin(turn)), (y * Math.Cos(turn)) - (x * Math.Sin(turn)));
+            (y, z) = ((y * Math.Cos(Rad(view.Pitch))) + (z * Math.Sin(Rad(view.Pitch))), (z * Math.Cos(Rad(view.Pitch))) - (y * Math.Sin(Rad(view.Pitch))));
+            return y > 0 && Math.Abs(x / y) <= limit && Math.Abs(z / y) <= limit * 9 / 16;
+        });
+    }
+
+    [Theory]
+    [InlineData(false, 0, 4)]
+    [InlineData(true, 0, 7)]
+    [InlineData(false, 2, 6)]
+    [InlineData(true, 2, 9)]
+    public async Task Check_AddsEachKindOfCloseUp_OnItsOwn_ForTheSameOneRequest(bool ofTheRoad, int areas, int pictures)
+    {
+        var harness = new CheckHarness { Settings = { SightCheck = { RoadCloseUps = ofTheRoad } } };
+        AiChatRequest? asked = null;
+        harness.Chat.CompleteAsync(Arg.Do<AiChatRequest>(request => asked = request), Arg.Any<CancellationToken>())
+            .Returns(Result<AiChatResponse>.Success(new AiChatResponse("1: no", "vision/model", new AiTokenUsage(1, 1))));
+        var request = harness.Request("a") with { Areas = [.. Enumerable.Range(0, areas).Select(index => new StreetViewAngle(100 + (index * 90), -24, 30))] };
+
+        var sight = (await harness.Check().LookAsync([request], new DateOnly(2026, 12, 25), CancellationToken.None)).Single()!;
+
+        sight.Pictures.Should().HaveCount(pictures);
+        asked!.Messages[^1].Parts.OfType<AiImagePart>().Should().HaveCount(pictures);
+        asked.Messages[^1].ToPlainText().Contains("Close-ups", StringComparison.Ordinal).Should().Be(pictures > 4);
+        await harness.Chat.ReceivedWithAnyArgs(1).CompleteAsync(default!, default);
     }
 
     [Fact]
@@ -207,6 +301,7 @@ public sealed class ClueSightTests
         public IChatModelClient Chat { get; } = Substitute.For<IChatModelClient>();
         public IChatModelCatalog Catalog { get; } = Substitute.For<IChatModelCatalog>();
         public IAiBudgetRepository Budget { get; } = Substitute.For<IAiBudgetRepository>();
+        public AiRoundReviewConfiguration Settings { get; } = new();
 
         public CheckHarness()
         {
@@ -224,7 +319,7 @@ public sealed class ClueSightTests
         public ClueSightCheck Check() =>
             new(Imagery, Chat, Catalog, Budget,
                 Options.Create(new AiConfiguration { Active = true, OpenRouter = { DailyRequestBudget = 100 } }),
-                Options.Create(new AiRoundReviewConfiguration()),
+                Options.Create(Settings),
                 NullLogger<ClueSightCheck>.Instance);
     }
 }

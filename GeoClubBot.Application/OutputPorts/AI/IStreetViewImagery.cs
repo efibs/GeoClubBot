@@ -4,7 +4,11 @@ namespace UseCases.OutputPorts.AI;
 /// <param name="Heading">Compass degrees, 0 = north, clockwise.</param>
 /// <param name="Pitch">Degrees above the horizon (positive looks up), as GeoGuessr and Google Maps give it.</param>
 /// <param name="FieldOfView">Horizontal field of view in degrees.</param>
-public sealed record StreetViewAngle(double Heading, double Pitch, double FieldOfView);
+public sealed record StreetViewAngle(double Heading, double Pitch, double FieldOfView)
+{
+    /// <summary>A narrow view of a part of what the other views show, for things too small to make out in them.</summary>
+    public bool IsCloseUp { get; init; }
+}
 
 /// <summary>A view of a panorama as a picture.</summary>
 /// <param name="Content">The picture's bytes.</param>
