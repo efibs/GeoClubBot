@@ -258,8 +258,29 @@ public sealed partial class AiConversationGateway(
     /// there is one, as a message of its own otherwise (the clue of the day). Every chunk after the
     /// first replies to the one before, so a long answer reads as one thread either way.
     /// </summary>
-    internal static async Task<PostedAnswer> PostAsync(
+    internal static Task<PostedAnswer> PostAsync(
         IMessageChannel channel,
+        IUserMessage? question,
+        AiAnswer answer,
+        IImageRelay imageRelay,
+        AiImageRelayConfiguration relaySettings,
+        ILogger logger) =>
+        PostAsync(new ChannelAnswerDestination(channel), question, answer, imageRelay, relaySettings, logger);
+
+    /// <summary>
+    /// Shows an answer only to the member behind <paramref name="interaction"/>, pictures included
+    /// (#651). Nothing is returned to record: nobody can reply or react to an ephemeral message.
+    /// </summary>
+    internal static Task PostPrivatelyAsync(
+        IDiscordInteraction interaction,
+        AiAnswer answer,
+        IImageRelay imageRelay,
+        AiImageRelayConfiguration relaySettings,
+        ILogger logger) =>
+        PostAsync(new PrivateAnswerDestination(interaction), question: null, answer, imageRelay, relaySettings, logger);
+
+    private static async Task<PostedAnswer> PostAsync(
+        IAiAnswerDestination destination,
         IUserMessage? question,
         AiAnswer answer,
         IImageRelay imageRelay,
@@ -296,9 +317,9 @@ public sealed partial class AiConversationGateway(
 
                 // Guide images ride on the final chunk so they appear beneath the whole answer.
                 var posted = index < rendering.MessageChunks.Count - 1
-                    ? await SendWithEmbedsAsync(channel, replyTarget, chunk, embeds: []).ConfigureAwait(false)
+                    ? await destination.SendAsync(replyTarget, chunk, embeds: []).ConfigureAwait(false)
                     : await PostFinalChunkAsync(
-                        channel, replyTarget, chunk, rendering, files,
+                        destination, replyTarget, chunk, rendering, files,
                         () => AiAnswerFormatter.Render(answer, plan.WithoutUploads()).Embeds,
                         logger).ConfigureAwait(false);
 
@@ -350,11 +371,10 @@ public sealed partial class AiConversationGateway(
     }
 
     /// <summary>
-    /// The final chunk, carrying the pictures. With files to upload it is sent through the channel,
-    /// because Discord.Net's <c>ReplyAsync</c> takes no attachments; the message reference keeps it a reply.
+    /// The final chunk, carrying the pictures.
     /// </summary>
     private static async Task<IUserMessage> PostFinalChunkAsync(
-        IMessageChannel channel,
+        IAiAnswerDestination destination,
         IUserMessage? replyTarget,
         string text,
         AiAnswerRendering rendering,
@@ -364,7 +384,7 @@ public sealed partial class AiConversationGateway(
     {
         if (rendering.Uploads.Count == 0)
         {
-            return await SendWithEmbedsAsync(channel, replyTarget, text, rendering.Embeds).ConfigureAwait(false);
+            return await destination.SendAsync(replyTarget, text, rendering.Embeds).ConfigureAwait(false);
         }
 
         var attachments = rendering.Uploads
@@ -373,20 +393,14 @@ public sealed partial class AiConversationGateway(
 
         try
         {
-            return await channel.SendFilesAsync(
-                attachments,
-                text,
-                embeds: [.. rendering.Embeds],
-                // Nothing the model writes may ping anyone.
-                allowedMentions: AllowedMentions.None,
-                messageReference: replyTarget is null ? null : new MessageReference(replyTarget.Id)).ConfigureAwait(false);
+            return await destination.SendFilesAsync(replyTarget, attachments, text, rendering.Embeds).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsFailedUpload(exception))
         {
             // A failed upload must not cost the answer. Linked pictures may still show; an answer that
             // never arrives shows nothing, and leaves no message a follow-up could reply to.
             LogUploadFailed(logger, replyTarget?.Id ?? 0, rendering.Uploads.Count, exception);
-            return await SendWithEmbedsAsync(channel, replyTarget, text, linkedEmbeds()).ConfigureAwait(false);
+            return await destination.SendAsync(replyTarget, text, linkedEmbeds()).ConfigureAwait(false);
         }
     }
 
@@ -412,19 +426,6 @@ public sealed partial class AiConversationGateway(
             or IOException
             or ArgumentOutOfRangeException
             or OperationCanceledException;
-
-    /// <summary>A chunk as a reply to <paramref name="replyTarget"/>, or as a plain message of the channel when there is none.</summary>
-    private static Task<IUserMessage> SendWithEmbedsAsync(IMessageChannel channel, IUserMessage? replyTarget, string text, IReadOnlyList<Embed> embeds) =>
-        replyTarget is not null
-            ? replyTarget.ReplyAsync(
-                text,
-                embeds: embeds.Count > 0 ? [.. embeds] : null,
-                // Nothing the model writes may ping anyone.
-                allowedMentions: AllowedMentions.None)
-            : channel.SendMessageAsync(
-                text,
-                embeds: embeds.Count > 0 ? [.. embeds] : null,
-                allowedMentions: AllowedMentions.None);
 
     /// <summary>
     /// A relayed picture that is linked rather than uploaded may not show, so each one is logged. A

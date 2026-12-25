@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Threading.RateLimiting;
 using Configuration;
 using Constants;
+using GeoClubBot.Discord.Services;
 using GeoClubBot.Services;
 using Infrastructure.OutputAdapters.AI;
 using Infrastructure.OutputAdapters.AI.Extractors;
@@ -239,6 +240,7 @@ public static class AiServices
 
         // The clue of the day posts into a channel of its own through the same rendering and uploads as an answer.
         services.AddSingleton<IAiChannelPublisher, DiscordAiChannelPublisher>();
+        services.AddSingleton<IAiPrivateAnswerPublisher, DiscordAiPrivateAnswerPublisher>();
         // The quiz's vision rating, shared by the nightly run and a quiz that rates on the spot (#491);
         // scoped, like the budget and quiz repositories it writes through.
         services.AddScoped<QuizPictureRater>();

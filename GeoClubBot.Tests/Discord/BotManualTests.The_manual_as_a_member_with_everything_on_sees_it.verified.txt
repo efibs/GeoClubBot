@@ -218,9 +218,10 @@ Only you see it, and it scores nothing. A question you miss, here or in a public
 - `user` *(optional)* — Admins only: whose stats to show
 Only you see them. Admins can pass `user:` to read a member's. For "which country" questions it also lists the countries you took for others.
 
-**`/ai review`** — Review a game or a Street View place: the clues each round showed, and what to study
+**`/ai review`** — Publicly review a game or Street View place: the clues each round showed, and what to study
 - `link` *(optional)* — A challenge, game or Google Maps Street View link; empty for the latest daily challenge
-Round by round: the clues that could be seen and point to the country and region, and for a missed round the easiest clue that tells the right country from your guess. It ends with what to practise first, and each round's view links to Google Maps. A vision model checks what a round showed and can be wrong; the review says so.
+- `private` *(optional, default off)* — Show the result only to you
+Round by round: the clues that could be seen and point to the country and region, and for a missed round the easiest clue that tells the right country from your guess. It ends with what to practise first, and each round's view links to Google Maps. A vision model checks what a round showed and can be wrong; the review says so. Everyone in the channel sees the review unless you set `private`.
 - a **challenge** link: your game in it (needs your account linked); empty for the club's latest daily challenge you played
 - a **game** link (`/game/…` or `/results/…`): anyone's finished game
 - a **Street View** link: what gives that place away

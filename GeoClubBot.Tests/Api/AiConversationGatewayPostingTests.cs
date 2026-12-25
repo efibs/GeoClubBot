@@ -5,7 +5,9 @@ using Discord.Net;
 using FluentAssertions;
 using GeoClubBot.Services;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
+using NSubstitute.Core;
 using NSubstitute.ExceptionExtensions;
 using UseCases.OutputPorts.AI;
 using UseCases.UseCases.AI.Conversations;
@@ -191,6 +193,63 @@ public sealed class AiConversationGatewayPostingTests
 
         _sent.Single().EmbedImageUrls.Should().Equal($"{CurrentBase}/api/v1/ai/images/{StoredName}");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PostPrivately_ShowsEveryPartAndPictureOnlyToTheMember(bool uploadFails)
+    {
+        _relay.ReadAsync(StoredName, Arg.Any<CancellationToken>())
+            .Returns(new RelayedImageContent(new MemoryStream([1, 2, 3]), "image/png"));
+        var interaction = Substitute.For<IDiscordInteraction>();
+        if (uploadFails)
+        {
+            interaction.FollowupWithFilesAsync(default!).ReturnsForAnyArgs<Task<IUserMessage>>(
+                _ => throw new HttpException(HttpStatusCode.RequestEntityTooLarge, Substitute.For<IRequest>()));
+        }
+
+        var longText = string.Join("\n", Enumerable.Repeat("A fairly long line about bollards.", 120));
+        var shown = await new DiscordAiPrivateAnswerPublisher(
+                _relay,
+                Options.Create(new AiImageRelayConfiguration { PublicBaseUrl = CurrentBase }),
+                NullLogger<DiscordAiPrivateAnswerPublisher>.Instance)
+            .PostAsync(interaction, Answer(longText, $"{CurrentBase}/api/v1/ai/images/{StoredName}"));
+
+        shown.Should().BeTrue();
+        _sent.Should().BeEmpty("nothing may reach the channel");
+
+        var calls = interaction.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name.StartsWith("Followup", StringComparison.Ordinal))
+            .ToList();
+        calls.Should().HaveCountGreaterThan(1);
+        foreach (var call in calls)
+        {
+            Argument(call, "ephemeral").Should().Be(true);
+            Argument(call, "allowedMentions").Should().BeEquivalentTo(AllowedMentions.None);
+        }
+
+        calls.Count(call => call.GetMethodInfo().Name == nameof(IDiscordInteraction.FollowupWithFilesAsync)).Should().Be(1);
+        ((Embed[])Argument(calls[^1], "embeds")!).Should().ContainSingle()
+            .Which.Image!.Value.Url.Should().Be(uploadFails ? $"{CurrentBase}/api/v1/ai/images/{StoredName}" : "attachment://picture-1.png");
+    }
+
+    [Fact]
+    public async Task PostPrivately_SaysSo_WhenDiscordTakesNothing()
+    {
+        var interaction = Substitute.For<IDiscordInteraction>();
+        interaction.FollowupAsync().ReturnsForAnyArgs<Task<IUserMessage>>(
+            _ => throw new HttpException(HttpStatusCode.Unauthorized, Substitute.For<IRequest>()));
+
+        var shown = await new DiscordAiPrivateAnswerPublisher(
+                _relay, Options.Create(new AiImageRelayConfiguration()), NullLogger<DiscordAiPrivateAnswerPublisher>.Instance)
+            .PostAsync(interaction, Answer("See [1].", "https://i.imgur.com/map.png"));
+
+        shown.Should().BeFalse();
+        _sent.Should().BeEmpty();
+    }
+
+    private static object? Argument(ICall call, string name) =>
+        call.GetArguments()[Array.FindIndex(call.GetMethodInfo().GetParameters(), parameter => parameter.Name == name)];
 
     private Task<AiConversationGateway.PostedAnswer> PostAsync(AiAnswer answer)
     {
