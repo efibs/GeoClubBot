@@ -169,7 +169,8 @@ export async function mockAdminArea(page: Page): Promise<void> {
           excuseId: '22222222-2222-2222-2222-222222222222',
           nickname: 'Ada',
           from: '2026-07-01T00:00:00Z',
-          to: '2026-07-10T00:00:00Z',
+          // Never past: the list hides past excuses by default.
+          to: '2099-07-10T00:00:00Z',
         },
       ],
     }),

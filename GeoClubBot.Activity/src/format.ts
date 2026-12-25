@@ -148,6 +148,11 @@ export function toDateInputValue(iso: string): string {
   return `${year}-${month}-${day}`;
 }
 
+/** {@link formatDate} for a date input's value ("yyyy-MM-dd"), which names a day, not an instant. */
+export function formatDateInputValue(value: string): string {
+  return formatDate(`${value}T00:00:00`);
+}
+
 /** Today's local calendar date ("yyyy-MM-dd"), for seeding an `<input type="date">`. */
 export function todayAsDateInputValue(): string {
   return toDateInputValue(new Date().toISOString());
