@@ -4,7 +4,6 @@ using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Configuration;
 using Infrastructure.InputAdapters.GeoGuessrSocket;
-using Microsoft.Extensions.Time.Testing;
 using UseCases.UseCases.ClubEvents;
 
 namespace GeoClubBot.Tests.GeoGuessrSocket;
@@ -82,40 +81,4 @@ internal sealed class RecordingSink : IClubEventSink
     public ConcurrentQueue<ClubPushEvent> Events { get; } = new();
 
     public void Publish(ClubPushEvent pushEvent) => Events.Enqueue(pushEvent);
-}
-
-internal static class FakeClock
-{
-    /// <summary>
-    /// Moves the fake clock on in small steps until <paramref name="condition"/> holds, giving the code
-    /// under test real time between steps to react. Fails after <paramref name="maxFakeTime"/> of fake time.
-    /// </summary>
-    public static async Task EventuallyAsync(this FakeTimeProvider clock, Func<bool> condition, TimeSpan maxFakeTime, TimeSpan? step = null)
-    {
-        var advanced = TimeSpan.Zero;
-        var stepSize = step ?? TimeSpan.FromMilliseconds(300);
-        var realDeadline = DateTime.UtcNow.AddSeconds(20);
-        while (!condition())
-        {
-            if (advanced > maxFakeTime || DateTime.UtcNow > realDeadline)
-            {
-                throw new TimeoutException($"The condition didn't hold within {maxFakeTime} of fake time.");
-            }
-
-            await Task.Delay(2);
-            clock.Advance(stepSize);
-            advanced += stepSize;
-        }
-    }
-
-    /// <summary>Advances the clock by <paramref name="total"/> in small steps, letting the code react between them.</summary>
-    public static async Task AdvanceSlowlyAsync(this FakeTimeProvider clock, TimeSpan total, TimeSpan? step = null)
-    {
-        var stepSize = step ?? TimeSpan.FromSeconds(1);
-        for (var advanced = TimeSpan.Zero; advanced < total; advanced += stepSize)
-        {
-            await Task.Delay(1);
-            clock.Advance(stepSize);
-        }
-    }
 }
