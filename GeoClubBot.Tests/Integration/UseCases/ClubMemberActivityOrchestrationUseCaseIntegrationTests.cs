@@ -183,7 +183,7 @@ public sealed class ClubMemberActivityOrchestrationUseCaseIntegrationTests(Postg
         await host.Mock<IActivityStatusMessageSender>()
             .Received()
             .SendActivityStatusUpdateMessageAsync(
-                Arg.Any<List<ClubMemberActivityStatus>>(), Arg.Any<string>(), "streak 6 · missions 2", Arg.Any<CancellationToken>());
+                Arg.Any<List<ClubMemberActivityStatus>>(), Arg.Any<string>(), "streak 6 · missions 2", 3, Arg.Any<CancellationToken>());
     }
 
     [Fact]

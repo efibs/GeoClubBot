@@ -46,11 +46,12 @@ public sealed class ActivityStatusCalculatorTests
 
     private ActivityStatusCalculator CreateCalculator() => new(_strikes, _clubMembers, _logger);
 
-    private ClubMember ArrangeMember(string userId = "user-1", int xp = 1000, DateTimeOffset? joinedAt = null)
+    private ClubMember ArrangeMember(string userId = "user-1", int xp = 1000, DateTimeOffset? joinedAt = null, ulong? discordUserId = null)
     {
         var joined = joinedAt ?? Now.AddMonths(-6);
-        var persisted = new ClubMemberBuilder()
-            .WithUserId(userId).WithNickname("Player1").InClub(ClubId).WithXp(xp).JoinedAt(joined).Build();
+        var persistedBuilder = new ClubMemberBuilder()
+            .WithUserId(userId).WithNickname("Player1").InClub(ClubId).WithXp(xp).JoinedAt(joined);
+        var persisted = (discordUserId is { } linked ? persistedBuilder.WithDiscordUserId(linked) : persistedBuilder).Build();
         _clubMembers.ReadClubMembersByUserIdsAsync(
                 Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, ClubMember> { [userId] = persisted });
@@ -108,6 +109,16 @@ public sealed class ActivityStatusCalculatorTests
         statuses[0].TargetAchieved.Should().BeFalse();
         statuses[0].NumStrikes.Should().Be(1);
         _strikes.Received(1).CreateStrike(Arg.Is<ClubMemberStrike>(s => s!.UserId == "user-1"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(42UL)]
+    public async Task Execute_CarriesTheLinkedDiscordAccount_SoTheReportCanMentionIt(ulong? discordUserId)
+    {
+        var statuses = await ExecuteAsync(ArrangeMember(discordUserId: discordUserId), Entries(streakDays: 0, boardMissions: 0));
+
+        statuses[0].DiscordUserId.Should().Be(discordUserId);
     }
 
     [Fact]

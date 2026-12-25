@@ -1,6 +1,7 @@
-﻿​
-Top 1 members by average rule XP (last 4 intervals):
-1. Eve — 220.5XP
-​
-Bottom 1 members by average rule XP (last 4 intervals):
-1. Frank — 30.0XP
+﻿## 🏆 Top 1 by average rule XP (last 4 weekly checks)
+1. **Eve** — 220.5 XP
+
+## 📉 Bottom 1 by average rule XP (last 4 weekly checks)
+1. **Frank\_1** — 30.0 XP
+
+[notifies: ]
