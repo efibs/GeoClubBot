@@ -188,8 +188,8 @@ No command needed: **@-mention me** with your question, e.g. `@GeoClubBot what d
 Click 👍 or 👎 under an answer; click it again to take it back. Rated conversations are kept to improve the answers, unrated ones are deleted after a while.
 
 ### Commands
-**`/ai status`** — Which AI models are available, how much is indexed, and today's allowance
-The AI runs on a free daily allowance that resets at 00:00 UTC, with an hourly cap per person, so "out of requests" is expected rather than broken. **Picture links** says whether my linked pictures load.
+**`/ai status`** — Whether the AI assistant works, what is left of today's allowance and when it resets
+The AI runs on a free daily allowance that everyone shares and that resets at 00:00 UTC, with an hourly limit per person, so "out of requests" is expected rather than broken. Administrators also see the technical details: models, indexed guides and whether my linked pictures load.
 
 **`/ai search`** — What the guide library holds on a topic, without asking a model
 - `query` — What to look for

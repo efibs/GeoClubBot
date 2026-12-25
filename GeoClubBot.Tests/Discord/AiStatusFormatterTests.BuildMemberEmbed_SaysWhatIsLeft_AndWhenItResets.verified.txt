@@ -1,0 +1,5 @@
+﻿🤖 AI status
+🟢 The assistant is on. @-mention me with your question.
+[Left today] **31** of **45** AI requests, shared by everyone. Resets <t:1798243200:f> (<t:1798243200:R>).
+An answer takes at least 2 requests, a hard question more. Other AI features and my own background work use the same requests.
+[Your hourly limit] You got **2** of at most **6** answers in the last hour.
