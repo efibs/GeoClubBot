@@ -65,6 +65,14 @@ describe('format', () => {
     expect(formatStreak(2)).toBe('2 days');
   });
 
+  it('labels each depth with the number of checks it averages', () => {
+    expect(depthOptions.map((o) => o.label)).toEqual(['4 checks', '8 checks', '14 checks']);
+    for (const option of depthOptions) {
+      expect(option.label).toBe(`${option.value} checks`);
+      expect(option.accessibleLabel).toContain(option.label);
+    }
+  });
+
   it('defaults the depth to the first option', () => {
     expect(defaultHistoryDepth).toBe(depthOptions[0].value);
   });

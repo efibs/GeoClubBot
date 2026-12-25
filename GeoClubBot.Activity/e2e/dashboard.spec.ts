@@ -38,6 +38,9 @@ test('renders the three panels and highlights the viewer', async ({ page }) => {
   await expect(page.getByTestId('club-name')).toHaveText('Globetrotters');
   await expect(page.getByTestId('club-level')).toContainText('12');
   await expect(page.getByTestId('leaderboard-panel')).toContainText('Ada');
+  await expect(page.getByTestId('leaderboard-caption')).toHaveText(
+    'average rule XP per weekly check',
+  );
   await expect(page.getByTestId('challenge-panel')).toContainText('Hard');
   await expect(page.getByTestId('streaks-panel')).toContainText('best 30 days');
   await expect(page.getByTestId('viewer-row')).toContainText('You');
@@ -155,7 +158,7 @@ test('switching the period refetches with the new history depth', async ({ page 
   await page.goto('/');
   await expect(page.getByTestId('club-name')).toBeVisible();
 
-  await page.locator('.period-button').nth(1).click();
+  await page.getByRole('button', { name: '8 checks' }).click();
 
   await expect.poll(() => lastDepth).toBe('8');
 });
