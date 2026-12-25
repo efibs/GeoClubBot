@@ -111,4 +111,88 @@ describe('BoardPanel', () => {
     expect(wrapper.find('[data-testid="board-all-cleared"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="tile-grid"]').exists()).toBe(false);
   });
+
+  it("opens a tapped tile's details and closes them on a second tap", async () => {
+    const wrapper = mount(BoardPanel, { props: { board: board() } });
+    const tapped = wrapper.findAll('[data-testid="tile-claimed"]')[1];
+    expect(tapped.element.tagName).toBe('BUTTON');
+    expect(tapped.attributes('aria-label')).toBe(
+      'Do 2 5Ks (0/2) — Claimed by Bob · help requested',
+    );
+    expect(tapped.attributes('aria-expanded')).toBe('false');
+    expect(wrapper.find('[data-testid="tile-details"]').exists()).toBe(false);
+
+    await tapped.trigger('click');
+
+    const details = wrapper.find('[data-testid="tile-details"]');
+    expect(details.text()).toContain('Do 2 5Ks');
+    expect(details.text()).toContain('0/2');
+    expect(details.text()).toContain('Claimed by Bob');
+    expect(details.text()).toContain('🆘 requested');
+    expect(tapped.classes()).toContain('selected');
+    expect(tapped.attributes('aria-expanded')).toBe('true');
+    expect(tapped.attributes('aria-controls')).toBe(details.attributes('id'));
+
+    await tapped.trigger('click');
+
+    expect(wrapper.find('[data-testid="tile-details"]').exists()).toBe(false);
+    expect(tapped.classes()).not.toContain('selected');
+  });
+
+  it('moves the details to another tapped tile', async () => {
+    const wrapper = mount(BoardPanel, { props: { board: board() } });
+
+    await wrapper.findAll('[data-testid="tile-claimed"]')[1].trigger('click');
+    await wrapper.find('[data-testid="tile-free"]').trigger('click');
+
+    expect(wrapper.findAll('.tile.selected')).toHaveLength(1);
+    expect(wrapper.find('[data-testid="tile-details"]').text()).toContain('Free to claim');
+  });
+
+  it("keeps the details open through a refresh, with the mission's new state", async () => {
+    const before = board();
+    const wrapper = mount(BoardPanel, { props: { board: before } });
+    await wrapper.find('[data-testid="tile-free"]').trigger('click');
+
+    const after = structuredClone(before);
+    Object.assign(after.boards[1].tiles[3], {
+      state: 'completed',
+      currentProgress: 2,
+      claimerNickname: 'Cleo',
+    });
+    await wrapper.setProps({ board: after });
+
+    const details = wrapper.find('[data-testid="tile-details"]').text();
+    expect(details).toContain('Finished by Cleo');
+    expect(details).toContain('2/2');
+  });
+
+  it('closes the details for good when the mission leaves the current board', async () => {
+    const before = board();
+    const wrapper = mount(BoardPanel, { props: { board: before } });
+    await wrapper.find('[data-testid="tile-free"]').trigger('click');
+
+    await wrapper.setProps({ board: { ...before, currentBoardNumber: 3 } });
+    expect(wrapper.find('[data-testid="tile-details"]').exists()).toBe(false);
+
+    await wrapper.setProps({ board: before });
+    expect(wrapper.find('[data-testid="tile-details"]').exists()).toBe(false);
+  });
+
+  it("lists the current board's free missions by name", () => {
+    const data = board();
+    data.boards[1].tiles[3].title = 'Play 3 Team Duels';
+    const wrapper = mount(BoardPanel, { props: { board: data } });
+
+    const rows = wrapper.findAll('[data-testid="free-missions"] .row');
+    expect(rows.map((r) => r.find('.name').text())).toEqual(['Play 3 Team Duels']);
+  });
+
+  it('leaves the free list out when nothing is free', () => {
+    const data = board();
+    data.boards[1].tiles.pop();
+    const wrapper = mount(BoardPanel, { props: { board: data } });
+
+    expect(wrapper.find('[data-testid="free-missions"]').exists()).toBe(false);
+  });
 });
