@@ -138,7 +138,7 @@ public sealed partial class AskAiHandler(
     /// own request when they happen, and are skipped rather than the question refused when the
     /// allowance cannot cover them; see <see cref="AiAnswerLoop"/>.
     /// </summary>
-    private const int RequestsPerQuestion = 2;
+    public const int RequestsPerQuestion = 2;
 
     /// <summary>The query planner's one chat request.</summary>
     private const int RequestsPerPlan = 1;

@@ -111,6 +111,23 @@ public sealed class AiConversationUseCaseIntegrationTests(PostgresFixture fixtur
     }
 
     [Fact]
+    public async Task ReadAiAllowance_ShowsWhatAQuestionTook_AndTheMembersOwnAnswers()
+    {
+        using var host = CreateHost(perUserPerHour: 6);
+        ArrangeProviders(host, answer: "answer");
+        var member = NewSnowflake();
+        var before = await host.SendAsync(new ReadAiAllowanceQuery(member));
+
+        var answer = await host.SendAsync(Ask(NewSnowflake(), null, "first", authorId: member));
+        await RecordAsync(host, answer.Value, parentId: null, "first", member);
+
+        var after = await host.SendAsync(new ReadAiAllowanceQuery(member));
+        after.UsedToday.Should().Be(before.UsedToday + AskAiHandler.RequestsPerQuestion);
+        before.MemberAnswersLastHour.Should().Be(0);
+        after.MemberAnswersLastHour.Should().Be(1);
+    }
+
+    [Fact]
     public async Task AskAi_ThrottlesASingleUser_WithoutBlockingEveryoneElse()
     {
         using var host = CreateHost(perUserPerHour: 1);

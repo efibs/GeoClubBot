@@ -1,0 +1,10 @@
+﻿🔧 Technical details
+
+[Free models known] 21 (6 accept images)
+[Catalog] Live
+[Refreshed] <t:1798232400:R>
+[Model chain] `test/first` → `test/second`
+[Excluded until restart] `test/unfit-1`, `test/unfit-2`, `test/unfit-3`, `test/unfit-4`, `test/unfit-5`, `test/unfit-6`, `test/unfit-7`, `test/unfit-8` and 2 more — add to `AI:OpenRouter:BlockedModelIds` to keep them out
+[Indexed chunks] 12345
+[Sources] 7 indexed · 1 pending · 1 failed · 1 skipped · 0 unavailable
+[Picture links] ✅ `https://host.example` answered `/health` from the bot's host (answered in 85 ms)

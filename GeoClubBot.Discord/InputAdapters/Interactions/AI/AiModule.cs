@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using Configuration;
 using Constants;
@@ -15,6 +14,7 @@ using Microsoft.Extensions.Options;
 using UseCases.OutputPorts.AI;
 using UseCases.OutputPorts.Discord;
 using UseCases.UseCases.AI.ClueOfTheDay;
+using UseCases.UseCases.AI.Conversations;
 using UseCases.UseCases.AI.Feedback;
 using UseCases.UseCases.AI.Ingestion;
 using UseCases.UseCases.AI.KnowledgeGaps;
@@ -46,62 +46,65 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
     /// <summary>Hits shown by /ai search; enough to judge retrieval without flooding the reply.</summary>
     private const int SearchResultLimit = 5;
 
-    [SlashCommand("status", "Which AI models are available, how much is indexed, and today's allowance")]
-    [HelpDetail("The AI runs on a free daily allowance that resets at 00:00 UTC, with an hourly cap per person, so \"out of requests\" is expected rather than broken. **Picture links** says whether my linked pictures load.")]
+    [SlashCommand("status", "Whether the AI assistant works, what is left of today's allowance and when it resets")]
+    [HelpDetail("The AI runs on a free daily allowance that everyone shares and that resets at 00:00 UTC, with an hourly limit per person, so \"out of requests\" is expected rather than broken. Administrators also see the technical details: models, indexed guides and whether my linked pictures load.")]
     public Task StatusAsync() =>
         ExecuteAsync(async ct =>
         {
-            if (_catalog is null || _knowledgeIndex is null)
+            var isAdmin = Context.User is IGuildUser { GuildPermissions.Administrator: true };
+
+            // The services are registered even when the feature is off, so only the setting tells.
+            if (_catalog is null || _knowledgeIndex is null
+                || !serviceProvider.GetRequiredService<IOptions<AiConfiguration>>().Value.Active)
             {
-                await FollowupAsync("AI features are not active.", ephemeral: true).ConfigureAwait(false);
+                await FollowupAsync(embed: AiStatusFormatter.BuildSwitchedOffEmbed(isAdmin), ephemeral: true).ConfigureAwait(false);
                 return;
             }
 
             // Started first, because it may wait out its timeout and nothing else here depends on it.
-            var pictureLinks = _imageRelay?.CheckPublicReachabilityAsync(ct);
+            var pictureLinks = isAdmin && _imageRelay is not null
+                ? TryReadStatusAsync(async () => await _imageRelay.CheckPublicReachabilityAsync(ct).ConfigureAwait(false))
+                : Task.FromResult<ImageRelayReachability?>(null);
 
-            var status = _catalog.ReadStatus();
-            var chain = await _catalog.ReadChainAsync(new ChatModelRequirements(), ct).ConfigureAwait(false);
-            var sources = await Mediator.Send(new ReadKnowledgeSourceStatusQuery(), ct).ConfigureAwait(false);
+            var allowance = await Mediator.Send(new ReadAiAllowanceQuery(Context.User.Id), ct).ConfigureAwait(false);
+            var indexedChunks = await TryReadStatusAsync(
+                async () => (long?)await _knowledgeIndex.CountAsync(ct).ConfigureAwait(false)).ConfigureAwait(false);
 
-            var builder = new EmbedBuilder()
-                .WithTitle("🤖 AI status")
-                .AddField("Free models known", $"{status.ModelCount} ({status.VisionModelCount} accept images)", inline: true)
-                .AddField("Catalog", status.Source.ToString(), inline: true)
-                .AddField("Refreshed", status.LastRefreshedAtUtc is { } at
-                    ? TimestampTag.FromDateTimeOffset(at, TimestampTagStyles.Relative).ToString()
-                    : "never", inline: true)
-                .AddField("Model chain", $"`{string.Join("` → `", chain)}`");
+            List<Embed> embeds = [AiStatusFormatter.BuildMemberEmbed(allowance, guidesReadable: indexedChunks is not null)];
 
-            // Shown so a runtime exclusion is noticed without reading logs: it is forgotten on restart,
-            // and each one is a candidate for the configured block list. Capped well inside Discord's
-            // 1024-character field limit; a longer list is in the logs.
-            if (status.LearnedUnfitModelIds.Count > 0)
+            if (isAdmin)
             {
-                const int maxListed = 8;
-                var listed = string.Join("`, `", status.LearnedUnfitModelIds.Take(maxListed));
-                var more = status.LearnedUnfitModelIds.Count > maxListed
-                    ? $" and {status.LearnedUnfitModelIds.Count - maxListed} more"
-                    : string.Empty;
+                var chain = await TryReadStatusAsync(
+                    async () => await _catalog.ReadChainAsync(new ChatModelRequirements(), ct).ConfigureAwait(false)).ConfigureAwait(false);
+                var sources = await TryReadStatusAsync(
+                    async () => (await Mediator.Send(new ReadKnowledgeSourceStatusQuery(), ct).ConfigureAwait(false)).ValueOrNull).ConfigureAwait(false);
 
-                builder.AddField("Excluded until restart",
-                    $"`{listed}`{more} — add to `AI:OpenRouter:BlockedModelIds` to keep them out");
+                embeds.Add(AiStatusFormatter.BuildTechnicalEmbed(
+                    _catalog.ReadStatus(), chain, indexedChunks, sources, await pictureLinks.ConfigureAwait(false)));
             }
 
-            var embed = builder
-                .AddField("Indexed chunks", await ReadIndexSizeAsync(ct).ConfigureAwait(false), inline: true)
-                .AddField("Sources", sources switch
-                {
-                    { IsFailure: true } => "unavailable",
-                    { Value.Total: 0 } => "none catalogued — run `/ai sync-sources`",
-                    var ok => AiSourcesFormatter.DescribeCounts(ok.Value)
-                })
-                .AddField(AiImageRelayStatusFormatter.FieldName, AiImageRelayStatusFormatter.Describe(
-                    pictureLinks is null ? null : await pictureLinks.ConfigureAwait(false)))
-                .Build();
-
-            await FollowupAsync(embed: embed, ephemeral: true).ConfigureAwait(false);
+            await FollowupAsync(embeds: [.. embeds], ephemeral: true).ConfigureAwait(false);
         }, ephemeral: true, failureMessage: "Failed to read the AI status.");
+
+    /// <summary>
+    /// One part of the status, or null when it cannot be read: something being unreachable is itself
+    /// useful status, not a reason to fail the whole command.
+    /// </summary>
+    private async Task<T?> TryReadStatusAsync<T>(Func<Task<T?>> read)
+    {
+        try
+        {
+            return await read().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogStatusPartUnreadable(logger, exception);
+            return default;
+        }
+    }
+
+    [LoggerMessage(LogLevel.Warning, "Could not read part of the AI status.")]
+    static partial void LogStatusPartUnreadable(ILogger logger, Exception exception);
 
     [SlashCommand("search", "What the guide library holds on a topic, without asking a model")]
     [HelpDetail("Handy for finding the guide itself, or checking whether I know anything about a topic.")]
@@ -861,21 +864,6 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }
 
         return builder.ToString();
-    }
-
-    private async Task<string> ReadIndexSizeAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            var count = await _knowledgeIndex!.CountAsync(cancellationToken).ConfigureAwait(false);
-            return count.ToString(CultureInfo.InvariantCulture);
-        }
-        catch (Exception)
-        {
-            // The vector store being unreachable is itself useful status, not a reason to fail the
-            // whole command.
-            return "unavailable";
-        }
     }
 
     // Resolved optionally so the module still loads when the AI feature is switched off.

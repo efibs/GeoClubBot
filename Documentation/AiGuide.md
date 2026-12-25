@@ -1722,7 +1722,7 @@ Nothing is indexed until you ask for it.
 ```
 /ai sync-sources     # catalogue what is available
 /ai ingest count:5   # index a few now
-/ai status           # models, indexed chunks, source counts, whether the picture host answers
+/ai status           # today's allowance; for admins also models, indexed chunks, source counts, picture host
 /ai search "bollards yellow"   # what retrieval returns, without asking a model
 /ai sources          # sources that failed, were skipped or are unavailable, and why
 /ai source-retry source-type:rmrg   # queue them again once fixed upstream
