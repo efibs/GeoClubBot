@@ -1,5 +1,8 @@
+using System.Reflection;
+using Discord.Interactions;
 using Entities;
 using FluentAssertions;
+using GeoClubBot.Discord.InputAdapters.Interactions;
 using GeoClubBot.Discord.InputAdapters.Interactions.Autocomplete;
 using UseCases.OutputPorts.Projections;
 using Xunit;
@@ -156,77 +159,131 @@ public sealed class AutocompleteHandlerTests
 
     // ---- StrikeId handler ----
 
+    private static DateTimeOffset Day(int month, int day) => new(2026, month, day, 0, 0, 0, TimeSpan.Zero);
+
+    private static StrikeIdAutocompleteHandler.StrikeOption Strike(
+        string nickname, DateTimeOffset timestamp, bool revoked = false, bool expired = false) =>
+        new(Guid.NewGuid(), nickname, timestamp, revoked, expired);
+
     [Fact]
-    public void StrikeId_RendersNicknameAndDateLabelWithIdValue()
+    public void StrikeId_ShowsNicknameDateAndState_ButPassesTheId()
     {
-        var id = Guid.NewGuid();
-        var option = new StrikeIdAutocompleteHandler.StrikeOption(id, "Alice", new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero));
+        var strike = Strike("Alice", Day(6, 1));
 
-        var result = StrikeIdAutocompleteHandler.BuildSuggestions([option], string.Empty).Single();
+        var result = StrikeIdAutocompleteHandler.BuildSuggestions([strike], revoked: false, string.Empty).Single();
 
-        result.Name.Should().Be("Alice — 2026-06-01");
-        result.Value.Should().Be(id.ToString());
+        result.Name.Should().Be("Alice — 2026-06-01 (active)");
+        result.Value.Should().Be(strike.StrikeId.ToString());
     }
 
     [Fact]
-    public void StrikeId_OrdersByNicknameThenTimestamp()
+    public void StrikeId_OffersOnlyStrikesInTheStateAskedFor_NewestFirst()
     {
-        var options = new List<StrikeIdAutocompleteHandler.StrikeOption>
-        {
-            new(Guid.NewGuid(), "Bob", new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero)),
-            new(Guid.NewGuid(), "Alice", new DateTimeOffset(2026, 6, 5, 0, 0, 0, TimeSpan.Zero)),
-            new(Guid.NewGuid(), "Alice", new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero)),
-        };
+        StrikeIdAutocompleteHandler.StrikeOption[] strikes =
+        [
+            Strike("Alice", Day(1, 1), expired: true),
+            Strike("Alice", Day(6, 1)),
+            Strike("Carol", Day(6, 3), revoked: true),
+            Strike("Dave", Day(1, 2), revoked: true, expired: true),
+            Strike("Bob", Day(6, 5)),
+            Strike("Carol", Day(6, 7), revoked: true),
+        ];
 
-        var results = StrikeIdAutocompleteHandler.BuildSuggestions(options, string.Empty).ToList();
-
-        results.Select(r => r.Name).Should().ContainInOrder(
-            "Alice — 2026-06-01", "Alice — 2026-06-05", "Bob — 2026-06-01");
+        StrikeIdAutocompleteHandler.BuildSuggestions(strikes, revoked: false, string.Empty).Select(r => r.Name)
+            .Should().Equal("Bob — 2026-06-05 (active)", "Alice — 2026-06-01 (active)", "Alice — 2026-01-01 (expired)");
+        StrikeIdAutocompleteHandler.BuildSuggestions(strikes, revoked: true, string.Empty).Select(r => r.Name)
+            .Should().Equal("Carol — 2026-06-07 (revoked)", "Carol — 2026-06-03 (revoked)",
+                "Dave — 2026-01-02 (revoked, expired)");
     }
 
     [Fact]
-    public void StrikeId_FiltersByNicknameFragment()
+    public void StrikeId_TypingFindsAnEntryBeyondTheFirstTwentyFive()
     {
-        var options = new List<StrikeIdAutocompleteHandler.StrikeOption>
+        var strikes = Enumerable.Range(1, 30).Select(day => Strike("Alice", Day(6, day)))
+            .Append(Strike("Bob", Day(1, 1)))
+            .ToList();
+
+        StrikeIdAutocompleteHandler.BuildSuggestions(strikes, revoked: false, string.Empty).Should().HaveCount(25);
+        StrikeIdAutocompleteHandler.BuildSuggestions(strikes, revoked: false, "bOb").Should().ContainSingle();
+        StrikeIdAutocompleteHandler.BuildSuggestions(strikes, revoked: false, " alice  06-02 ")
+            .Should().ContainSingle().Which.Name.Should().Be("Alice — 2026-06-02 (active)");
+    }
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData("🌍")]
+    public void StrikeId_LongNickname_IsShortened_KeepsDateAndState_AndIsStillFoundByItsEnd(string letter)
+    {
+        // The leading "x" puts the cut in the middle of an emoji for one parity of the room left.
+        foreach (var start in new[] { "", "x" })
         {
-            new(Guid.NewGuid(), "Alice", new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero)),
-            new(Guid.NewGuid(), "Bob", new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero)),
-        };
+            var nickname = start + string.Concat(Enumerable.Repeat(letter, 100)) + "END";
 
-        var results = StrikeIdAutocompleteHandler.BuildSuggestions(options, "bob").ToList();
+            var name = StrikeIdAutocompleteHandler
+                .BuildSuggestions([Strike(nickname, Day(6, 1))], revoked: false, "end").Single().Name;
 
-        results.Should().ContainSingle().Which.Name.Should().Be("Bob — 2026-06-01");
+            name.Length.Should().BeInRange(99, 100);
+            name.Should().EndWith("… — 2026-06-01 (active)");
+            name.EnumerateRunes().Should().NotContain(System.Text.Rune.ReplacementChar);
+        }
+    }
+
+    [Theory]
+    [InlineData(nameof(ActivityModule.ActivityStrikeModule.RevokeStrikeAsync), typeof(ActiveStrikeIdAutocompleteHandler))]
+    [InlineData(nameof(ActivityModule.ActivityStrikeModule.UnrevokeStrikeAsync), typeof(RevokedStrikeIdAutocompleteHandler))]
+    public void StrikeId_EachCommandUsesThePickerForItsState(string method, Type handler)
+    {
+        var parameter = typeof(ActivityModule.ActivityStrikeModule).GetMethod(method)!.GetParameters().Single();
+
+        parameter.GetCustomAttribute<AutocompleteAttribute>()!.AutocompleteHandlerType.Should().Be(handler);
     }
 
     // ---- ExcuseId handler ----
 
+    private static ExcuseIdAutocompleteHandler.ExcuseOption Excuse(string nickname, DateTimeOffset from, DateTimeOffset to) =>
+        new(Guid.NewGuid(), nickname, from, to.AddDays(1).AddTicks(-1));
+
     [Fact]
-    public void ExcuseId_RendersNicknameAndRangeLabelWithIdValue()
+    public void ExcuseId_ShowsNicknameRangeAndState_ButPassesTheId()
     {
-        var id = Guid.NewGuid();
-        var option = new ExcuseIdAutocompleteHandler.ExcuseOption(
-            id,
-            "Alice",
-            new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero),
-            new DateTimeOffset(2026, 6, 7, 0, 0, 0, TimeSpan.Zero));
+        var excuse = Excuse("Alice", Day(6, 1), Day(6, 7));
 
-        var result = ExcuseIdAutocompleteHandler.BuildSuggestions([option], string.Empty).Single();
+        // Late on the last day, which still counts.
+        var result = ExcuseIdAutocompleteHandler
+            .BuildSuggestions([excuse], Day(6, 7).AddHours(23), string.Empty).Single();
 
-        result.Name.Should().Be("Alice — 2026-06-01→2026-06-07");
-        result.Value.Should().Be(id.ToString());
+        result.Name.Should().Be("Alice — 2026-06-01→2026-06-07 (current)");
+        result.Value.Should().Be(excuse.ExcuseId.ToString());
     }
 
     [Fact]
-    public void ExcuseId_FiltersByNicknameFragment()
+    public void ExcuseId_CurrentAndUpcomingComeBeforePastOnes_NewestFirst()
     {
-        var options = new List<ExcuseIdAutocompleteHandler.ExcuseOption>
-        {
-            new(Guid.NewGuid(), "Alice", new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 6, 7, 0, 0, 0, TimeSpan.Zero)),
-            new(Guid.NewGuid(), "Bob", new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 6, 7, 0, 0, 0, TimeSpan.Zero)),
-        };
+        ExcuseIdAutocompleteHandler.ExcuseOption[] excuses =
+        [
+            Excuse("Alice", Day(3, 1), Day(3, 7)),
+            Excuse("Bob", Day(5, 1), Day(6, 30)),
+            Excuse("Carol", Day(6, 1), Day(6, 5)),
+            Excuse("Dave", Day(7, 1), Day(7, 7)),
+        ];
 
-        var results = ExcuseIdAutocompleteHandler.BuildSuggestions(options, "ali").ToList();
+        var results = ExcuseIdAutocompleteHandler.BuildSuggestions(excuses, Day(6, 10), string.Empty);
 
-        results.Should().ContainSingle().Which.Value.Should().Be(options[0].ExcuseId.ToString());
+        results.Select(r => r.Name).Should().Equal(
+            "Dave — 2026-07-01→2026-07-07 (upcoming)",
+            "Bob — 2026-05-01→2026-06-30 (current)",
+            "Carol — 2026-06-01→2026-06-05 (past)",
+            "Alice — 2026-03-01→2026-03-07 (past)");
+    }
+
+    [Fact]
+    public void ExcuseId_TypingFindsAPastExcuseBeyondTheFirstTwentyFive()
+    {
+        var past = Excuse("Bob", Day(1, 1), Day(1, 7));
+        var excuses = Enumerable.Range(1, 30).Select(day => Excuse("Alice", Day(6, day), Day(6, day))).Append(past).ToList();
+
+        ExcuseIdAutocompleteHandler.BuildSuggestions(excuses, Day(6, 1), string.Empty).Should().HaveCount(25);
+        ExcuseIdAutocompleteHandler.BuildSuggestions(excuses, Day(6, 1), "bob past")
+            .Should().ContainSingle().Which.Value.Should().Be(past.ExcuseId.ToString());
     }
 }

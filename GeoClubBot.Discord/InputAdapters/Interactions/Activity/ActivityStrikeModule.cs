@@ -140,7 +140,7 @@ public partial class ActivityModule
 
         [SlashCommand("revoke", "Revoke a strike")]
         public async Task RevokeStrikeAsync(
-            [Autocomplete(typeof(StrikeIdAutocompleteHandler))][Summary(description: "The strike, as suggested")] string strikeId)
+            [Autocomplete(typeof(ActiveStrikeIdAutocompleteHandler))][Summary(description: "The strike, as suggested")] string strikeId)
         {
             if (!Guid.TryParse(strikeId, out var strikeIdGuid))
             {
@@ -211,7 +211,7 @@ public partial class ActivityModule
 
         [SlashCommand("unrevoke", "Undo a strike's revocation")]
         public async Task UnrevokeStrikeAsync(
-            [Autocomplete(typeof(StrikeIdAutocompleteHandler))][Summary(description: "The strike, as suggested")] string strikeId)
+            [Autocomplete(typeof(RevokedStrikeIdAutocompleteHandler))][Summary(description: "The strike, as suggested")] string strikeId)
         {
             if (!Guid.TryParse(strikeId, out var strikeIdGuid))
             {
