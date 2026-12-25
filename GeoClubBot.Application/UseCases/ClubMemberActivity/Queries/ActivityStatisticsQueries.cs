@@ -100,9 +100,11 @@ public sealed class ActivityStatisticsHandlers(
             .Select(e => e.Xp)
             .ToList();
 
+        // Gains between snapshots in chronological order, then sorted by size for the quartiles (#636).
         var pointDifferences = points
             .Skip(1)
             .Zip(points, (a, b) => a - b)
+            .Order()
             .ToList();
 
         // A single snapshot has no gains yet, and every new member has one after their first check.

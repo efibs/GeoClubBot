@@ -80,7 +80,7 @@ public sealed class ClubMemberActivityUseCaseIntegrationTests(PostgresFixture fi
         var nickname = NewNickname();
 
         // XP snapshots in ascending time order: 100, 110, 160, 200, 230
-        // → per-interval gains (newest-from-oldest): 10, 50, 40, 30.
+        // → per-interval gains: 10, 50, 40, 30, sorted 10, 30, 40, 50.
         var earliest = DateTimeOffset.UtcNow.AddDays(-50);
         await using (var seed = fixture.CreateDbContext())
         {
@@ -107,9 +107,9 @@ public sealed class ClubMemberActivityUseCaseIntegrationTests(PostgresFixture fi
         stats.Value.HistorySince.Should().BeCloseTo(earliest, TimeSpan.FromSeconds(1));
         stats.Value.AveragePoints.Should().Be(32.5);                           // (10+50+40+30)/4
         stats.Value.MinPoints.Should().Be(10);
-        stats.Value.FirstQuartilePoints.Should().Be(50);                       // gains[count/4] = gains[1]
-        stats.Value.MedianPoints.Should().Be(40);                              // gains[count/2] = gains[2]
-        stats.Value.ThirdQuartilePoints.Should().Be(30);                       // gains[count*3/4] = gains[3]
+        stats.Value.FirstQuartilePoints.Should().Be(30);                       // sorted[count/4] = sorted[1]
+        stats.Value.MedianPoints.Should().Be(40);                              // sorted[count/2] = sorted[2]
+        stats.Value.ThirdQuartilePoints.Should().Be(50);                       // sorted[count*3/4] = sorted[3]
         stats.Value.MaxPoints.Should().Be(50);
     }
 
