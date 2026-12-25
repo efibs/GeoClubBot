@@ -142,6 +142,35 @@ public sealed class EfAiQuizRepositoriesIntegrationTests(PostgresFixture fixture
     }
 
     [Fact]
+    public async Task Withhold_TakesTheQuestionsOfTheKinds_KeepsTheRating_AndNotesWhyOnce()
+    {
+        var country = $"country-{Guid.NewGuid():N}";
+        var picture = Item(country, AiQuizQuestionKind.Region, AiQuizDifficulty.Easy, version: 1);
+        var other = Item(country, AiQuizQuestionKind.Region, AiQuizDifficulty.Easy, version: 1);
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            dbContext.AiQuizItems.AddRange(picture, other);
+            await dbContext.SaveChangesAsync();
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var items = new EfAiQuizItemRepository(dbContext);
+            await items.WithholdAsync([picture.ChunkId], [AiQuizQuestionKind.Country, AiQuizQuestionKind.Region], "an inset map");
+            await items.WithholdAsync([picture.ChunkId], [AiQuizQuestionKind.Country, AiQuizQuestionKind.Region], "an inset map");
+        }
+
+        await using (var dbContext = fixture.CreateDbContext())
+        {
+            var items = new EfAiQuizItemRepository(dbContext);
+            (await items.DrawAsync(new QuizItemDraw([AiQuizQuestionKind.Region], [AiQuizDifficulty.Easy], 1, [country]), 10))
+                .Should().ContainSingle().Which.ChunkId.Should().Be(other.ChunkId);
+            (await items.ReadContentHashesAsync([picture.ChunkId], 1)).Should().ContainKey(picture.ChunkId);
+            dbContext.AiQuizItems.Single(item => item.ChunkId == picture.ChunkId).Withheld.Should().Equal("an inset map");
+        }
+    }
+
+    [Fact]
     public async Task ReadAskable_FindsThePicturesOfThisRatingWithAQuestion()
     {
         var country = $"country-{Guid.NewGuid():N}";

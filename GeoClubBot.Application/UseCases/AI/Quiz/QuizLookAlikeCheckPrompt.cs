@@ -24,7 +24,7 @@ public static class QuizLookAlikeCheckPrompt
         A to D, each from a different country. Players will be asked which one is from a given country, so the
         four must show the same kind of thing (all bollards, all utility poles, all road signs, all licence
         plates…), and no photo may give its country away by itself: no country name, flag, country outline or
-        map, and no place name written on it. Reply only in the form asked.
+        map (a small one set into a corner counts), and no place name written on it. Reply only in the form asked.
         """;
 
     public static IReadOnlyList<AiChatMessage> BuildMessages(string image, IReadOnlyList<string> countries)

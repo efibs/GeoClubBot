@@ -1114,6 +1114,26 @@ report shows the map flag, the writing, the lesson and what was withheld. Rating
 (`AiQuizItems`/`AiQuizItemQuestions`), keyed by chunk id with a hash of the picture and its words: a guide
 re-indexed with other words is rated again, and `AI:Quiz:Rating:Version` re-rates everything.
 
+**Inset maps** (#625). PlonkIt sets a small map into most of its regional pictures, with the region shaded
+or pinned. Such a picture is a photo, not a map, and the inset carries no writing, so every check above
+passed it and *"Where in Rwanda was this picture taken?"* showed the answer. Two checks now find it:
+
+1. **By the margin** (`IInsetMapDetector` → `SkiaInsetMapDetector`, no request): these maps stick out past
+   the photo, and the rest of that side is transparent. The picture is a photo solid up to one side, and a
+   strip past it that is partly drawn on. On 995 of production's WebP pictures (2026-12-25) it found 616 of
+   617; of 6,818 PNGs it took 32, among them maps and a few logos, which make poor questions anyway.
+2. **By the model**, for a map lying wholly inside the photo: the *Inset map* line of its reply.
+
+Either withholds the country and the regional question and keeps the clue question, which the map does not
+answer. A picture found by its margin still costs its one request, since only the model can write the clue
+question, but it is asked for that alone, and `QuizPictureDraw` puts such pictures **last**, so a night's
+share goes to the others first. Nothing is rated on the spot from one unless a clue question is wanted.
+
+Pictures rated before are checked by their margin when drawn: their country and regional questions are
+deleted for good (`IAiQuizItemRepository.WithholdAsync`) and the draw repeated, so the rating version did
+not have to rise. One of those with a map wholly inside the photo stays until it is reported (🚩).
+Practice drops such a question from the member's queue, and *which one is from X* never uses such a picture.
+
 **How to tell** (#583). For each question it judges fair the model also writes one short line on how to
 tell the right answer from the picture (*"bottle-shaped guy-wire guards → far northern Honshu"*), from the
 guide's words only, or "no". The guide's words are often long and cut off, or say more than the picture

@@ -43,6 +43,9 @@ public sealed record QuizRating(IReadOnlyList<RatedQuizQuestion> Questions, bool
     /// <summary>The model saw a map, which is never asked.</summary>
     public bool IsMap { get; init; }
 
+    /// <summary>The model saw a small map set into the photo (#625), which marks where it was taken.</summary>
+    public bool HasInsetMap { get; init; }
+
     /// <summary>The words the model copied off the picture; null when it saw none.</summary>
     public string? PictureText { get; init; }
 
@@ -77,6 +80,12 @@ public sealed record QuizRating(IReadOnlyList<RatedQuizQuestion> Questions, bool
 /// asked as "Which country?" when its lesson is where in Japan. So the model now says whether the picture
 /// is a map, copies out its writing, and says what the guide's words teach; the bot checks the writing
 /// itself (<see cref="QuizPictureText"/>) and asks only what the lesson is about.
+///
+/// A photo with a small map set into it slipped through all of that (#625): it is no map, and a shaded
+/// region or a pin names nothing. PlonkIt marks its regional clues that way, so "Where in Rwanda?" was
+/// asked with the answer coloured in. Most stick out past the photo, which the bot sees by itself
+/// (<see cref="IInsetMapDetector"/>); the model then writes only the clue question. For the others, lying
+/// inside the photo, the model is asked on a line of its own.
 /// </summary>
 public static partial class QuizRatingPrompt
 {
@@ -89,6 +98,12 @@ public static partial class QuizRatingPrompt
     /// </summary>
     public const int MaxOptionLength = 70;
 
+    /// <summary>The questions a map set into the photo answers (#625); what is typical of the country it does not tell.</summary>
+    public static readonly IReadOnlyList<AiQuizQuestionKind> ToldByAnInsetMap = [AiQuizQuestionKind.Country, AiQuizQuestionKind.Region];
+
+    /// <summary>Why they were not kept, as an admin's review shows it.</summary>
+    public const string InsetMapReason = "an inset map shows the place";
+
     public const string SystemPrompt = """
         You write multiple-choice questions for a GeoGuessr quiz. The player sees ONE picture from a
         community guide and four answers to pick from. The player does NOT see the guide's words: you are
@@ -96,7 +111,11 @@ public static partial class QuizRatingPrompt
 
         First, look at the picture alone:
         - Map: is it a map, or mostly one (a country or region outline, a coverage or distribution map,
-          areas or lines drawn on a map)? A map is never asked.
+          areas or lines drawn on a map)? A map is never asked. A photo with a small map in a corner is
+          "no" here and "yes" on the next line.
+        - Inset map: is a small map or outline of a country or region set into the photo or laid over its
+          edge, often in a corner, with or without an area shaded or a pin on it? Look at all four corners
+          and edges. It shows the player where the photo was taken, even with no name on it.
         - Text: copy out every word and number written anywhere on the picture, exactly as written:
           labels, captions, notes beside arrows, signs, place and road names, watermarks. Write "none"
           only when there is no writing at all.
@@ -120,7 +139,7 @@ public static partial class QuizRatingPrompt
            words).
         2. Region: "Where in <country> is this?" Only when the lesson is region: the guide's words tie
            the picture to one part of the country. Answer "no" when the clue holds for the whole country,
-           and when the picture names the region or a place in it.
+           and when the picture names the region or a place in it, or marks it on an inset map.
         3. Clue: "What in this picture is typical of <country>?" Fair when the thing the guide points to
            can be seen in the picture. Answer "no" when it cannot be seen, or the picture writes it out.
            The right answer is a thing to recognise, never text printed in the picture (a road number,
@@ -154,7 +173,8 @@ public static partial class QuizRatingPrompt
     /// <summary>The messages for one picture: the task, then what the guide says of it and the picture itself.</summary>
     /// <param name="countryName">The country the guide files the picture under, as a reader would name it.</param>
     /// <param name="image">The picture as the model receives it: inline when the relay holds a copy, by URL otherwise.</param>
-    public static IReadOnlyList<AiChatMessage> BuildMessages(KnowledgeHit hit, string countryName, string image)
+    /// <param name="insetMapFound">The bot saw a map set over the photo's edge (#625): only the clue question is asked for.</param>
+    public static IReadOnlyList<AiChatMessage> BuildMessages(KnowledgeHit hit, string countryName, string image, bool insetMapFound = false)
     {
         ArgumentNullException.ThrowIfNull(hit);
         ArgumentException.ThrowIfNullOrWhiteSpace(countryName);
@@ -185,22 +205,41 @@ public static partial class QuizRatingPrompt
         }
 
         text.AppendLine();
+        if (insetMapFound)
+        {
+            text.AppendLine("A small map set into this photo shows where it was taken, so only the Clue question can be asked: "
+                            + "leave the Country and Region questions out, and write no Clue about the map itself.");
+        }
+
         text.AppendLine("Answer in exactly this form, one line each, nothing else:");
         text.AppendLine("Map: yes or no");
+        if (!insetMapFound)
+        {
+            text.AppendLine("Inset map: yes or no (is a small map or outline set into the photo or over its edge?)");
+        }
+
         text.AppendLine("Text: every word written on the picture, separated by ; (or none)");
-        text.AppendLine("Country shown: yes or no (is the country's name, flag, outline or domain in the picture?)");
-        text.AppendLine("Region shown: yes or no (is a region or town named in the picture?)");
+        if (!insetMapFound)
+        {
+            text.AppendLine("Country shown: yes or no (is the country's name, flag, outline or domain in the picture?)");
+            text.AppendLine("Region shown: yes or no (is a region or town named in the picture?)");
+        }
+
         text.AppendLine("Topic: one from the list");
         text.AppendLine("Lesson: country, region or neither");
-        text.AppendLine("Country: easy, medium, hard or no");
-        text.AppendLine("Country wrong: three countries, separated by ;");
-        text.AppendLine("Country tell: how to tell the country from the picture, one short line (or no)");
-        text.AppendLine("Country why not: wrong answer: what would point to it, separated by ; (or no)");
-        text.AppendLine("Region: easy, medium, hard or no");
-        text.AppendLine("Region answer: the part of the country the picture is from");
-        text.AppendLine("Region wrong: three other parts of the country, separated by ;");
-        text.AppendLine("Region tell: how to tell that part of the country from the picture, one short line (or no)");
-        text.AppendLine("Region why not: wrong answer: what would point to it, separated by ; (or no)");
+        if (!insetMapFound)
+        {
+            text.AppendLine("Country: easy, medium, hard or no");
+            text.AppendLine("Country wrong: three countries, separated by ;");
+            text.AppendLine("Country tell: how to tell the country from the picture, one short line (or no)");
+            text.AppendLine("Country why not: wrong answer: what would point to it, separated by ; (or no)");
+            text.AppendLine("Region: easy, medium, hard or no");
+            text.AppendLine("Region answer: the part of the country the picture is from");
+            text.AppendLine("Region wrong: three other parts of the country, separated by ;");
+            text.AppendLine("Region tell: how to tell that part of the country from the picture, one short line (or no)");
+            text.AppendLine("Region why not: wrong answer: what would point to it, separated by ; (or no)");
+        }
+
         text.AppendLine("Clue: easy, medium, hard or no");
         text.AppendLine("Clue answer: the thing in the picture that is typical, in a few words");
         text.AppendLine("Clue wrong: three other things, separated by ;");
@@ -220,12 +259,14 @@ public static partial class QuizRatingPrompt
     /// question the model judged fair but wrote badly is left out; the picture's other questions stand.
     ///
     /// Then what the picture may be asked (#538): nothing of a map, nor of a picture whose writing names a
-    /// place (<see cref="QuizPictureText"/>); "Which country?" only when the lesson is the country, "Where
+    /// place (<see cref="QuizPictureText"/>); only the clue of a photo with a map set into it (#625), which
+    /// shows the country and marks the region; "Which country?" only when the lesson is the country, "Where
     /// in it?" only when it is a region, and nothing when the guide's words tell no place at all.
     /// </summary>
     /// <param name="countryCode">The ISO code of the country the picture is filed under, the country question's answer.</param>
     /// <param name="places">The towns and regions the picture's writing is checked against; empty when they cannot be read.</param>
-    public static QuizRating Parse(string? reply, string countryCode, PlaceIndex places)
+    /// <param name="insetMapFound">The bot saw a map set over the photo's edge (#625), whatever the model says of one.</param>
+    public static QuizRating Parse(string? reply, string countryCode, PlaceIndex places, bool insetMapFound = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(countryCode);
         ArgumentNullException.ThrowIfNull(places);
@@ -247,6 +288,7 @@ public static partial class QuizRatingPrompt
         var countryShown = IsYes(fields.GetValueOrDefault("Country shown"));
         var regionShown = IsYes(fields.GetValueOrDefault("Region shown"));
         var isMap = IsYes(fields.GetValueOrDefault("Map"));
+        var hasInsetMap = insetMapFound || IsYes(fields.GetValueOrDefault("Inset map"));
         var text = ReadText(fields.GetValueOrDefault("Text"));
         var lesson = ReadLesson(fields.GetValueOrDefault("Lesson"));
 
@@ -306,6 +348,13 @@ public static partial class QuizRatingPrompt
                 question.Kind == AiQuizQuestionKind.Clue && QuizPictureText.SpellsOut(text, question.Answer, wholeName: false));
         }
 
+        if (hasInsetMap)
+        {
+            // Said even when there was nothing to remove: a model told of the map writes no such question.
+            questions.RemoveAll(question => ToldByAnInsetMap.Contains(question.Kind));
+            withheld.Add(InsetMapReason);
+        }
+
         // What the guide's words teach decides what is asked: "Which country?" of a guy-wire the guide
         // places in northern Honshu tests nothing it says. A reply without a lesson prefers the region.
         var regional = lesson == QuizLesson.Region
@@ -326,6 +375,7 @@ public static partial class QuizRatingPrompt
         return new QuizRating(questions, true)
         {
             IsMap = isMap,
+            HasInsetMap = hasInsetMap,
             Topic = AiQuizTopics.Parse(fields.GetValueOrDefault("Topic")) ?? AiQuizTopic.Other,
             PictureText = text,
             Lesson = lesson,
@@ -381,7 +431,7 @@ public static partial class QuizRatingPrompt
     // Stryker disable once all : lookup data
     private static readonly HashSet<string> Labels = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Map", "Text", "Topic", "Country shown", "Region shown", "Lesson", "Country", "Country wrong", "Region",
+        "Map", "Inset map", "Text", "Topic", "Country shown", "Region shown", "Lesson", "Country", "Country wrong", "Region",
         "Region answer", "Region wrong", "Clue", "Clue answer", "Clue wrong", "Country tell", "Region tell", "Clue tell",
         "Country why not", "Region why not", "Clue why not"
     };

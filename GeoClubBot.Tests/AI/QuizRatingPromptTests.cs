@@ -102,6 +102,59 @@ public sealed class QuizRatingPromptTests
         rating.Withheld.Should().Equal("a map");
     }
 
+    [Theory]
+    [InlineData("country")]
+    [InlineData("region")]
+    public void Parse_AsksOnlyTheClue_OfAPhotoWithAMapSetIntoIt(string lesson)
+    {
+        // As PlonkIt's Rwanda picture was asked: a photo, no writing, the region coloured in on a small map (#625).
+        var rating = Parse(FullReply.Replace("Map: no", "Map: no\nInset map: yes, bottom right, an area shaded")
+            .Replace("Lesson: country", $"Lesson: {lesson}"));
+
+        rating.IsMap.Should().BeFalse();
+        rating.HasInsetMap.Should().BeTrue();
+        rating.Questions.Should().BeEquivalentTo(new[] { Clue });
+        rating.Withheld.Should().Equal("an inset map shows the place");
+    }
+
+    [Fact]
+    public void Parse_AsksOnlyTheClue_WhenTheBotFoundTheMap_WhateverTheModelSaid()
+    {
+        var rating = QuizRatingPrompt.Parse(
+            FullReply.Replace("Map: no", "Map: no\nInset map: no").Replace("Lesson: country", "Lesson: region"), "EE", Places, insetMapFound: true);
+
+        rating.Questions.Should().BeEquivalentTo(new[] { Clue });
+        rating.Withheld.Should().Equal("an inset map shows the place");
+    }
+
+    [Fact]
+    public void BuildMessages_AsksForTheClueAlone_WhenTheBotFoundTheMap()
+    {
+        var form = QuizRatingPrompt.BuildMessages(QuizRounds.Picture("Volcanoes in the northwest."), "Rwanda", "data:image/png;base64,AAAA", insetMapFound: true)[1]
+            .ToPlainText();
+
+        form.Should().Contain("Clue answer:").And.Contain("Lesson:").And.Contain("Topic:");
+        form.Should().NotContain("Region answer:").And.NotContain("Country wrong:").And.NotContain("Inset map:");
+    }
+
+    [Fact]
+    public void Parse_KeepsTheRegion_WhenNoMapIsSetIntoThePhoto()
+    {
+        var rating = Parse(FullReply.Replace("Map: no", "Map: no\nInset map: no").Replace("Lesson: country", "Lesson: region"));
+
+        rating.HasInsetMap.Should().BeFalse();
+        rating.Questions.Select(question => question.Kind).Should().Equal(AiQuizQuestionKind.Region, AiQuizQuestionKind.Clue);
+    }
+
+    [Fact]
+    public void BuildMessages_AsksForAMapSetIntoThePhoto_OnALineTheReplyIsReadBy()
+    {
+        var messages = QuizRatingPrompt.BuildMessages(QuizRounds.Picture("Volcanoes in the northwest."), "Rwanda", "data:image/png;base64,AAAA");
+
+        messages[1].ToPlainText().Should().Contain("Inset map: yes or no");
+        messages[0].ToPlainText().Should().Contain("Look at all four corners");
+    }
+
     [Fact]
     public void Parse_AsksNothing_WhenTheWritingNamesATownOfTheCountry_WhateverTheModelSaid()
     {
