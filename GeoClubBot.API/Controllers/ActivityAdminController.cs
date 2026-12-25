@@ -186,14 +186,12 @@ public partial class ActivityAdminController(
         var statistics = await mediator
             .Send(new ClubStatisticsQuery(), cancellationToken)
             .ConfigureAwait(false);
-        if (statistics is null)
+        if (statistics.IsFailure)
         {
-            return this.ToProblemDetails(Error.NotFound(
-                "activity.club_statistics_not_found",
-                "There is no recorded history for the club yet."));
+            return this.ToProblemDetails(statistics.Error);
         }
 
-        return Ok(ActivityAdminDtoAssembler.AssembleClubStatistics(statistics));
+        return Ok(ActivityAdminDtoAssembler.AssembleClubStatistics(statistics.Value));
     }
 
     /// <summary>Open account-linking requests — deliberately without their one-time passwords.</summary>

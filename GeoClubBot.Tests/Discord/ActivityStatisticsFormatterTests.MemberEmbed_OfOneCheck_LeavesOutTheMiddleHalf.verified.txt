@@ -1,0 +1,7 @@
+﻿Title: 📊 Alpha's statistics
+Description: All XP gained per weekly check (not only rule XP) in their current club, over 1 weekly check since Mar 4, 2026.
+Average: 80 XP
+Median: 80 XP
+Best week: 80 XP
+Lowest week: 80 XP
+Footer: Median: half of the weeks are above it, half below.

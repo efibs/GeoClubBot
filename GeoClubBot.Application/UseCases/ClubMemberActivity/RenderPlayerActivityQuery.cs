@@ -26,7 +26,7 @@ public sealed record PlayerHistoryPlot(string Nickname, MemoryStream Plot) : IDi
 public static class PlayerHistoryErrors
 {
     public static readonly Error UnknownPlayer =
-        Error.NotFound("player_history.unknown_player", "That player is not known to the bot. Please pick one of the suggested members.");
+        Error.NotFound("player_history.unknown_player", "That member is not known to the bot. Please pick one of the suggested members.");
 
     public static readonly Error UnknownClub =
         Error.NotFound("player_history.unknown_club", "That club is not tracked by the bot. Please pick one of the suggested clubs.");
@@ -37,11 +37,11 @@ public static class PlayerHistoryErrors
     /// </summary>
     public static Error NotInAClub(string nickname) =>
         Error.NotFound("player_history.not_in_a_club",
-            $"The player '{nickname}' is not in a club at the moment. To see their history in a club they were in, pick that club in the club option.");
+            $"'{nickname}' is not in a club at the moment. To see their history in a club they were in, pick that club in the club option.");
 
     public static Error NotEnoughHistory(string nickname) =>
         Error.NotFound("player_history.not_enough_history",
-            $"There is not enough history of the player '{nickname}' in that club yet: each bar is the XP between two weekly activity checks, and the week in which they joined is not shown.");
+            $"There is not enough history of '{nickname}' in that club yet: each bar is the XP between two weekly checks, and the week in which they joined is not shown.");
 }
 
 public sealed class RenderPlayerActivityHandler(

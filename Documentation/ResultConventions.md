@@ -22,9 +22,9 @@ Use `T?` only when `null` (or an empty list) represents a **legitimately optiona
   `ClubMissionBoardWeek?`; every caller simply does without the board
 - "This club's average XP rollup is empty" — `List<T>` with zero items already
   communicates that without needing a wrapper
-- Static-shape queries that just project storage (`ClubStatistics?` where `null`
-  means "main club row absent"). Borderline; lean toward `Result<T>` if a caller
-  would ever need to distinguish "doesn't exist" from "exists but empty"
+
+Return `Result<T>` as soon as a caller needs to distinguish "doesn't exist" from "exists but
+empty", as `ClubStatisticsQuery` does.
 
 If you find yourself writing `if (result is null) return GenericError;` at the call
 site, you've probably picked the wrong shape — that's the case `Result<T>` is for.

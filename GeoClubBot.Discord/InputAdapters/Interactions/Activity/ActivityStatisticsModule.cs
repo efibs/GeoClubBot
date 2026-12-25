@@ -1,6 +1,5 @@
-using System.Globalization;
-using System.Text;
 using Discord.Interactions;
+using GeoClubBot.Discord.InputAdapters.Interactions.Activity;
 using GeoClubBot.Discord.InputAdapters.Interactions.Autocomplete;
 using GeoClubBot.Discord.InputAdapters.Interactions.Base;
 using GeoClubBot.Discord.Services;
@@ -16,75 +15,59 @@ public partial class ActivityModule
         ISender mediator,
         ILogger<ActivityStatisticsModule> logger) : ClubBotInteractionModule(mediator, logger)
     {
-        [SlashCommand("player", "A member's activity statistics")]
-        public async Task ReadPlayerStatisticsAsync(
-            [Autocomplete(typeof(MemberAutocompleteHandler))][Summary(description: "The member, as suggested")] string member)
-        {
-            var result = await Mediator.Send(new PlayerStatisticsQuery(member)).ConfigureAwait(false);
+        // What the weekly report averages by default, too (ActivityChecker:AverageXpHistoryDepth).
+        private const int DefaultChecks = 4;
 
-            if (result.IsFailure)
-            {
-                await RespondAsync(result.Error.Message, ephemeral: true).ConfigureAwait(false);
-                return;
-            }
+        [SlashCommand("player", "A member's average, median, best and lowest XP per weekly check")]
+        public Task ReadPlayerStatisticsAsync(
+            [Autocomplete(typeof(MemberAutocompleteHandler))][Summary(description: "The member, as suggested")] string member) =>
+            ExecuteAsync(
+                async ct =>
+                {
+                    var result = await Mediator.Send(new PlayerStatisticsQuery(member), ct).ConfigureAwait(false);
 
-            var stats = result.Value;
+                    if (result.IsFailure)
+                    {
+                        await FollowupFailureAsync(result.Error).ConfigureAwait(false);
+                        return;
+                    }
 
-            var builder = new StringBuilder("# Activity statistics of player ");
-            builder.AppendLine(stats.Nickname);
-            builder.Append("History since: ");
-            builder.AppendLine(stats.HistorySince.ToString("d"));
-            builder.Append("Num history entries: ");
-            builder.AppendLine(stats.NumHistoryEntries.ToString());
-            builder.Append("Average points: ");
-            builder.AppendLine(stats.AveragePoints.ToString(CultureInfo.InvariantCulture));
-            builder.Append("Min points: ");
-            builder.AppendLine(stats.MinPoints.ToString());
-            builder.Append("1. Quartile points: ");
-            builder.AppendLine(stats.FirstQuartilePoints.ToString());
-            builder.Append("Median points: ");
-            builder.AppendLine(stats.MedianPoints.ToString());
-            builder.Append("3. Quartile points: ");
-            builder.AppendLine(stats.ThirdQuartilePoints.ToString());
-            builder.Append("Max points: ");
-            builder.AppendLine(stats.MaxPoints.ToString());
+                    await FollowupAsync(embed: ActivityStatisticsFormatter.BuildMemberEmbed(result.Value).Build(), ephemeral: true)
+                        .ConfigureAwait(false);
+                },
+                ephemeral: true,
+                failureMessage: "Failed to read the statistics. Please try again later.");
 
-            await RespondAsync(builder.ToString(), ephemeral: true).ConfigureAwait(false);
-        }
+        [SlashCommand("club", "How a club's members compare in their average XP per weekly check")]
+        public Task ReadClubStatisticsAsync(
+            [Autocomplete(typeof(ClubAutocompleteHandler))][Summary(description: "The club; the main club if left out")] string? club = null) =>
+            ExecuteAsync(
+                async ct =>
+                {
+                    if (!ClubOption.TryParse(club, out var clubId))
+                    {
+                        await FollowupErrorAsync(ClubOption.UnknownClubMessage).ConfigureAwait(false);
+                        return;
+                    }
 
-        [SlashCommand("club", "The club's activity statistics")]
-        public async Task ReadClubStatisticsAsync()
-        {
-            var stats = await Mediator.Send(new ClubStatisticsQuery()).ConfigureAwait(false);
+                    var result = await Mediator.Send(new ClubStatisticsQuery(clubId), ct).ConfigureAwait(false);
 
-            if (stats == null)
-            {
-                await RespondAsync($"The club is not synced yet.", ephemeral: true).ConfigureAwait(false);
-                return;
-            }
+                    if (result.IsFailure)
+                    {
+                        await FollowupFailureAsync(result.Error).ConfigureAwait(false);
+                        return;
+                    }
 
-            var builder = new StringBuilder("# Activity statistics of club ");
-            builder.AppendLine(stats.ClubName);
-            builder.Append("Average average points: ");
-            builder.AppendLine(stats.AverageAveragePoints.ToString(CultureInfo.InvariantCulture));
-            builder.Append("Min average points: ");
-            builder.AppendLine(stats.MinAveragePoints.ToString(CultureInfo.InvariantCulture));
-            builder.Append("1. Quartile average points: ");
-            builder.AppendLine(stats.FirstQuartileAveragePoints.ToString(CultureInfo.InvariantCulture));
-            builder.Append("Median average points: ");
-            builder.AppendLine(stats.MedianAveragePoints.ToString(CultureInfo.InvariantCulture));
-            builder.Append("3. Quartile average points: ");
-            builder.AppendLine(stats.ThirdQuartileAveragePoints.ToString(CultureInfo.InvariantCulture));
-            builder.Append("Max average points: ");
-            builder.AppendLine(stats.MaxAveragePoints.ToString(CultureInfo.InvariantCulture));
-
-            await RespondAsync(builder.ToString(), ephemeral: true).ConfigureAwait(false);
-        }
+                    await FollowupAsync(embed: ActivityStatisticsFormatter.BuildClubEmbed(result.Value).Build(), ephemeral: true)
+                        .ConfigureAwait(false);
+                },
+                ephemeral: true,
+                failureMessage: "Failed to read the statistics. Please try again later.");
 
         [SlashCommand("player-history", "A chart of a member's XP over the weekly checks")]
         public Task ReadPlayerHistoryAsync(
             [Autocomplete(typeof(MemberAutocompleteHandler))][Summary(description: "The member, as suggested")] string member,
-            [MinValue(1)][Summary(description: "How many checks to show at most")] int maxNumEntries,
+            [MinValue(1)][Summary(description: "How many weekly checks to show at most")] int checks = DefaultChecks,
             [Autocomplete(typeof(ClubAutocompleteHandler))][Summary(description: "The club; the member's current club if left out")] string? club = null) =>
             ExecuteAsync(
                 async ct =>
@@ -96,7 +79,7 @@ public partial class ActivityModule
                     }
 
                     var result = await Mediator
-                        .Send(new RenderPlayerActivityQuery(member, maxNumEntries, clubId), ct)
+                        .Send(new RenderPlayerActivityQuery(member, checks, clubId), ct)
                         .ConfigureAwait(false);
 
                     if (result.IsFailure)
@@ -106,16 +89,16 @@ public partial class ActivityModule
                     }
 
                     using var history = result.Value;
-                    await FollowupWithFileAsync(history.Plot, $"{history.Nickname} history.png", $"Here is the history plot for the player '{history.Nickname}':",
+                    await FollowupWithFileAsync(history.Plot, $"{history.Nickname} history.png", ActivityStatisticsFormatter.DescribeHistory(history.Nickname, checks),
                         ephemeral: true).ConfigureAwait(false);
                 },
                 ephemeral: true,
-                failureMessage: "Failed to generate history plot. Please try again later. If the problem persists, please contact an admin.");
+                failureMessage: "Failed to draw the chart. Please try again later. If the problem persists, please contact an admin.");
 
-        [SlashCommand("average-leaderboard", "Members ranked by their average rule XP over the last checks")]
+        [SlashCommand("average-leaderboard", "Members ranked by their average rule XP over the last weekly checks")]
         public Task ReadAverageLeaderboardAsync(
             [Autocomplete(typeof(ClubAutocompleteHandler))][Summary(description: "The club; the main club if left out")] string? club = null,
-            [MinValue(1)][Summary(description: "How many checks the average covers")] int periods = 4) =>
+            [MinValue(1)][Summary(description: "How many weekly checks the average covers")] int checks = DefaultChecks) =>
             ExecuteAsync(
                 async ct =>
                 {
@@ -126,7 +109,7 @@ public partial class ActivityModule
                     }
 
                     var (leaderboard, resolvedClubName) = await Mediator
-                        .Send(new GetActivityLeaderboardQuery(clubId, periods), ct)
+                        .Send(new GetActivityLeaderboardQuery(clubId, checks), ct)
                         .ConfigureAwait(false);
 
                     if (resolvedClubName is null)
@@ -137,15 +120,14 @@ public partial class ActivityModule
 
                     if (leaderboard!.Count == 0)
                     {
-                        await FollowupAsync("There were no member activities found.", ephemeral: true).ConfigureAwait(false);
+                        await FollowupAsync(ActivityStatisticsFormatter.DescribeEmptyLeaderboard(resolvedClubName, checks), ephemeral: true).ConfigureAwait(false);
                         return;
                     }
 
-                    await Context.Interaction.SendPrivateListAsync(new ListSection(
-                        $"## Top members of {resolvedClubName} by average XP (last {periods} intervals):",
-                        [.. leaderboard.Select((m, i) => $"{i + 1}. {m.Nickname} — {m.AverageXp:F1}XP")])).ConfigureAwait(false);
+                    await Context.Interaction.SendPrivateListAsync(
+                        ActivityStatisticsFormatter.BuildLeaderboard(resolvedClubName, leaderboard, checks)).ConfigureAwait(false);
                 },
                 ephemeral: true,
-                failureMessage: "Failed to fetch average leaderboard. Please try again later.");
+                failureMessage: "Failed to read the leaderboard. Please try again later.");
     }
 }
