@@ -1,4 +1,5 @@
 using Discord.Interactions;
+using GeoClubBot.Discord.InputAdapters.Interactions.Activity;
 using GeoClubBot.Discord.InputAdapters.Interactions.Autocomplete;
 using GeoClubBot.Discord.InputAdapters.Interactions.Base;
 using GeoClubBot.Discord.InputAdapters.Interactions.Help;
@@ -33,7 +34,7 @@ public partial class ActivityModule
 
             if (from >= to)
             {
-                await RespondAsync($"Excuse could not be added: The given from date lies after the given to date.",
+                await RespondAsync("The excuse was not added: its first day lies after its last day.",
                     ephemeral: true).ConfigureAwait(false);
                 return;
             }
@@ -45,21 +46,18 @@ public partial class ActivityModule
                 return;
             }
 
-            var memberNickname = user.Nickname;
             var result = await Mediator
                 .Send(new AddExcuseCommand(user.UserId, from, to))
                 .ConfigureAwait(false);
 
             if (result.IsFailure)
             {
-                await RespondAsync($"Excuse could not be added for player '{memberNickname}': {FriendlyMessageFor(result.Error)}",
+                await RespondAsync($"The excuse could not be added: {FriendlyMessageFor(result.Error)}",
                     ephemeral: true).ConfigureAwait(false);
             }
             else
             {
-                await RespondAsync(
-                    $"Excuse with id {result.Value} for the time range **{from:D}** to **{to:D}** was added to player " +
-                    $"**{memberNickname}**.").ConfigureAwait(false);
+                await RespondAsync(StrikeAndExcuseMessages.ExcuseAdded(user.Nickname, from, to)).ConfigureAwait(false);
             }
         }
 
@@ -73,7 +71,7 @@ public partial class ActivityModule
         {
             if (!Guid.TryParse(excuseId, out var excuseIdGuid))
             {
-                await RespondAsync($"Invalid GUID '{excuseId}'. Please enter a valid GUID.", ephemeral: true).ConfigureAwait(false);
+                await RespondAsync(StrikeAndExcuseMessages.PickAnExcuse, ephemeral: true).ConfigureAwait(false);
                 return;
             }
 
@@ -85,7 +83,7 @@ public partial class ActivityModule
 
             if (from >= to)
             {
-                await RespondAsync($"Excuse could not be updated: The given from date lies after the given to date.",
+                await RespondAsync("The excuse was not changed: its first day lies after its last day.",
                     ephemeral: true).ConfigureAwait(false);
                 return;
             }
@@ -100,10 +98,7 @@ public partial class ActivityModule
                 return;
             }
 
-            var updatedExcuse = result.Value;
-            await RespondAsync(
-                $"Excuse with id {excuseIdGuid} was updated to the time range **{updatedExcuse.From:D}** to **{updatedExcuse.To:D}**.")
-                .ConfigureAwait(false);
+            await RespondAsync(StrikeAndExcuseMessages.ExcuseUpdated(result.Value)).ConfigureAwait(false);
         }
 
         [SlashCommand("remove", "Remove an excuse")]
@@ -112,7 +107,7 @@ public partial class ActivityModule
         {
             if (!Guid.TryParse(excuseId, out var excuseIdGuid))
             {
-                await RespondAsync($"Invalid GUID '{excuseId}'. Please enter a valid GUID.", ephemeral: true).ConfigureAwait(false);
+                await RespondAsync(StrikeAndExcuseMessages.PickAnExcuse, ephemeral: true).ConfigureAwait(false);
                 return;
             }
 
@@ -120,8 +115,8 @@ public partial class ActivityModule
 
             await RespondAsync(
                 result.IsSuccess
-                    ? $"Excuse with id {excuseId} successfully removed"
-                    : $"There is no excuse with id {excuseId}",
+                    ? StrikeAndExcuseMessages.ExcuseRemoved(result.Value)
+                    : FriendlyMessageFor(result.Error),
                 ephemeral: result.IsFailure).ConfigureAwait(false);
         }
 
@@ -141,13 +136,13 @@ public partial class ActivityModule
 
             if (excuses.Count == 0)
             {
-                await RespondAsync($"The player {memberNickname} has no excuses.", ephemeral: true).ConfigureAwait(false);
+                await RespondAsync(StrikeAndExcuseMessages.NoExcuses(memberNickname), ephemeral: true).ConfigureAwait(false);
             }
             else
             {
-                await Context.Interaction.SendPrivateListAsync(new ListSection(
-                    $"The player {memberNickname} has the following excuses:",
-                    [.. excuses.Select(e => $"* {e}")])).ConfigureAwait(false);
+                await Context.Interaction.SendPrivateListAsync(
+                    StrikeAndExcuseMessages.MemberExcuses(memberNickname, excuses, DateTimeOffset.UtcNow))
+                    .ConfigureAwait(false);
             }
         }
 
@@ -158,13 +153,12 @@ public partial class ActivityModule
 
             if (excuses.Count == 0)
             {
-                await RespondAsync($"There are currently no excuses in the system.", ephemeral: true).ConfigureAwait(false);
+                await RespondAsync("There are no excuses.", ephemeral: true).ConfigureAwait(false);
             }
             else
             {
-                await Context.Interaction.SendPrivateListAsync(new ListSection(
-                    "The following excuses are currently entered in the system:",
-                    [.. excuses.Select(e => $"* {e.ToStringWithPlayerName()}")])).ConfigureAwait(false);
+                await Context.Interaction.SendPrivateListAsync(StrikeAndExcuseMessages.AllExcuses(excuses, DateTimeOffset.UtcNow))
+                    .ConfigureAwait(false);
             }
         }
 
@@ -187,17 +181,12 @@ public partial class ActivityModule
 
             if (excuses.Count == 0)
             {
-                await RespondAsync($"There are currently no relevant excuses in the system.", ephemeral: true).ConfigureAwait(false);
+                await RespondAsync("No excuse counts now or starts soon.", ephemeral: true).ConfigureAwait(false);
             }
             else
             {
-                await Context.Interaction.SendPrivateListAsync(
-                    new ListSection("## Here are the currently active excuses:",
-                        [.. excuses.Where(e => !e.IsUpcoming && !e.IsPrevious).Select(e => $"* {e}")]),
-                    new ListSection("## Here are the upcoming excuses:",
-                        [.. excuses.Where(e => e.IsUpcoming).Select(e => $"* {e}")]),
-                    new ListSection("## Here are the previously active excuses:",
-                        [.. excuses.Where(e => e.IsPrevious).Select(e => $"* {e}")])).ConfigureAwait(false);
+                await Context.Interaction.SendPrivateListAsync(StrikeAndExcuseMessages.RelevantExcuses(excuses))
+                    .ConfigureAwait(false);
             }
         }
     }

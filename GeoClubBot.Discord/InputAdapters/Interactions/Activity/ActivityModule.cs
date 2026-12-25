@@ -1,5 +1,6 @@
 using Discord;
 using Discord.Interactions;
+using GeoClubBot.Discord.InputAdapters.Interactions.Activity;
 using GeoClubBot.Discord.InputAdapters.Interactions.Base;
 using GeoClubBot.Discord.InputAdapters.Interactions.Help;
 using MediatR;
@@ -40,13 +41,6 @@ public partial class ActivityModule(
     {
         var lastCheckTime = await Mediator.Send(new GetLastCheckTimeQuery()).ConfigureAwait(false);
 
-        if (lastCheckTime.HasValue)
-        {
-            await RespondAsync($"The last check was {lastCheckTime:f} UTC.", ephemeral: true).ConfigureAwait(false);
-        }
-        else
-        {
-            await RespondAsync("There has not been any checks yet.", ephemeral: true).ConfigureAwait(false);
-        }
+        await RespondAsync(StrikeAndExcuseMessages.LastCheck(lastCheckTime), ephemeral: true).ConfigureAwait(false);
     }
 }

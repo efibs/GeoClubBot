@@ -160,7 +160,7 @@ The same view as `/my-activity last-days`, for anyone.
 
 **`/member-activity strike add`** — Give a member a strike by hand
 - `member` — The member, as suggested
-- `strike-date` — The strike's date, as YYYY-MM-DD
+- `strike-date` *(optional)* — The strike's date, as YYYY-MM-DD; today if left out
 
 **`/member-activity strike read`** — The strikes a member has now
 - `member` — The member, as suggested
@@ -187,10 +187,13 @@ Asks you to confirm first.
 - `member` — The member, as suggested
 - `max-num-entries` — How many checks to show at most
 - `club` *(optional)* — The club; the member's current club if left out
+-- Page 1/2
 
+# 🛡️ Activity checks
 **`/member-activity statistics average-leaderboard`** — Members ranked by their average rule XP over the last checks
 - `club` *(optional)* — The club; the main club if left out
 - `periods` *(optional, default 4)* — How many checks the average covers
+-- Page 2/2
 
 # 🏆 Club stats
 How the club is doing today, and this week's mission boards.

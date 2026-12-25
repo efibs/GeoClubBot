@@ -25,10 +25,11 @@ public partial class ActivityModule
         [SlashCommand("add", "Give a member a strike by hand")]
         public async Task CreateStrikeAsync(
             [Autocomplete(typeof(MemberAutocompleteHandler))][Summary(description: "The member, as suggested")] string member,
-            [Summary(description: "The strike's date, as YYYY-MM-DD")]
-            DateTime strikeDate)
+            [Summary(description: "The strike's date, as YYYY-MM-DD; today if left out")]
+            DateTime? strikeDate = null)
         {
-            strikeDate = DateTime.SpecifyKind(strikeDate, DateTimeKind.Utc);
+            var now = DateTimeOffset.UtcNow;
+            var date = StrikeDateOf(strikeDate, now);
 
             var user = await ReadPickedUserAsync(member).ConfigureAwait(false);
             if (user is null)
@@ -37,21 +38,19 @@ public partial class ActivityModule
                 return;
             }
 
-            var memberNickname = user.Nickname;
             var result = await Mediator
-                .Send(new AddStrikeCommand(user.UserId, strikeDate))
+                .Send(new AddStrikeCommand(user.UserId, date))
                 .ConfigureAwait(false);
 
             if (result.IsFailure)
             {
-                await RespondAsync($"Strike could not be added for player '{memberNickname}': {FriendlyMessageFor(result.Error)}",
+                await RespondAsync($"The strike could not be added: {FriendlyMessageFor(result.Error)}",
                     ephemeral: true).ConfigureAwait(false);
             }
             else
             {
-                var expirationTimeSpan = _strikeDecayTimeSpan;
                 await RespondAsync(
-                    $"Strike with id {result.Value} was added to player **{memberNickname}** (expires: {(strikeDate + expirationTimeSpan):d}).")
+                    StrikeAndExcuseMessages.StrikeAdded(user.Nickname, date, _strikeDecayTimeSpan, now))
                     .ConfigureAwait(false);
             }
         }
@@ -75,16 +74,13 @@ public partial class ActivityModule
 
             if (strikeStatus.Strikes.Count == 0)
             {
-                await RespondAsync($"The player {memberNickname} currently has no strikes.",
+                await RespondAsync(StrikeAndExcuseMessages.NoStrikes(memberNickname),
                     ephemeral: true).ConfigureAwait(false);
                 return;
             }
 
-            var expirationTimeSpan = _strikeDecayTimeSpan;
-            await Context.Interaction.SendPrivateListAsync(new ListSection(
-                $"The player {memberNickname} currently has {strikeStatus.NumActiveStrikes} active strikes:",
-                [.. strikeStatus.Strikes.Select(s =>
-                    $"- {s.Timestamp:d} - Revoked: {s.Revoked} (Id: {s.StrikeId}, expires: {(s.Timestamp + expirationTimeSpan):d})")]))
+            await Context.Interaction.SendPrivateListAsync(StrikeAndExcuseMessages.MemberStrikes(
+                    memberNickname, strikeStatus.Strikes, _strikeDecayTimeSpan, DateTimeOffset.UtcNow))
                 .ConfigureAwait(false);
         }
 
@@ -95,20 +91,14 @@ public partial class ActivityModule
 
             if (strikes.Count == 0)
             {
-                await RespondAsync("There are currently no strikes in the system.",
+                await RespondAsync("There are no strikes.",
                     ephemeral: true).ConfigureAwait(false);
                 return;
             }
 
-            var expirationTimeSpan =
-                _strikeDecayTimeSpan;
-
-            await Context.Interaction.SendPrivateListAsync(new ListSection(
-                "The strikes currently in the system are:",
-                [.. strikes
-                    .OrderBy(s => s.ClubMember!.User!.Nickname)
-                    .ThenBy(s => s.Timestamp)
-                    .Select(s => $"- {s.ToStringDetailed(expirationTimeSpan)}")])).ConfigureAwait(false);
+            await Context.Interaction.SendPrivateListAsync(
+                    StrikeAndExcuseMessages.AllStrikes(strikes, _strikeDecayTimeSpan, DateTimeOffset.UtcNow))
+                .ConfigureAwait(false);
         }
 
         [SlashCommand("read-relevant", "The strikes that still count")]
@@ -122,18 +112,14 @@ public partial class ActivityModule
 
                     if (strikes.Count == 0)
                     {
-                        await FollowupAsync("There are currently no relevant strikes in the system.",
+                        await FollowupAsync("No member has a strike that still counts.",
                                 ephemeral: true)
                             .ConfigureAwait(false);
                         return;
                     }
 
-                    await Context.Interaction.SendPrivateListAsync(new ListSection(
-                        "The currently relevant strikes are:",
-                        [.. strikes
-                            .OrderByDescending(s => s.NumActiveStrikes)
-                            .ThenBy(s => s.MemberNickname)
-                            .Select(s => $"- {s}")])).ConfigureAwait(false);
+                    await Context.Interaction.SendPrivateListAsync(StrikeAndExcuseMessages.RelevantStrikes(strikes))
+                        .ConfigureAwait(false);
                 },
                 ephemeral: true,
                 failureMessage: "Reading relevant strikes failed: Internal error. Try again later. If the problem persists, please contact an admin.");
@@ -144,7 +130,7 @@ public partial class ActivityModule
         {
             if (!Guid.TryParse(strikeId, out var strikeIdGuid))
             {
-                await RespondAsync($"Invalid GUID '{strikeId}'. Please enter a valid GUID.", ephemeral: true).ConfigureAwait(false);
+                await RespondAsync(StrikeAndExcuseMessages.PickAStrike, ephemeral: true).ConfigureAwait(false);
                 return;
             }
 
@@ -156,12 +142,7 @@ public partial class ActivityModule
                 return;
             }
 
-            var strike = result.Value;
-            var nickname = strike.ClubMember?.User.Nickname ?? "Unknown";
-            var expirationTimeSpan = _strikeDecayTimeSpan;
-            await RespondAsync(
-                $"Strike for player **{nickname}** from {strike.Timestamp:d} (expires: {(strike.Timestamp + expirationTimeSpan):d}, id: {strikeId}) was successfully revoked.")
-                .ConfigureAwait(false);
+            await RespondAsync(StrikeAndExcuseMessages.StrikeRevoked(result.Value)).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -215,7 +196,7 @@ public partial class ActivityModule
         {
             if (!Guid.TryParse(strikeId, out var strikeIdGuid))
             {
-                await RespondAsync($"Invalid GUID '{strikeId}'. Please enter a valid GUID.", ephemeral: true).ConfigureAwait(false);
+                await RespondAsync(StrikeAndExcuseMessages.PickAStrike, ephemeral: true).ConfigureAwait(false);
                 return;
             }
 
@@ -227,13 +208,14 @@ public partial class ActivityModule
                 return;
             }
 
-            var strike = result.Value;
-            var nickname = strike.ClubMember?.User.Nickname ?? "Unknown";
-            var expirationTimeSpan = _strikeDecayTimeSpan;
-            await RespondAsync(
-                $"Revocation of strike for player **{nickname}** from {strike.Timestamp:d} (expires: {(strike.Timestamp + expirationTimeSpan):d}, id: {strikeId}) was successfully removed.")
+            await RespondAsync(StrikeAndExcuseMessages.StrikeUnrevoked(
+                    result.Value, _strikeDecayTimeSpan, DateTimeOffset.UtcNow))
                 .ConfigureAwait(false);
         }
+
+        /// <summary>The typed date read as UTC, or the current UTC day.</summary>
+        internal static DateTimeOffset StrikeDateOf(DateTime? typed, DateTimeOffset now) =>
+            new(DateTime.SpecifyKind(typed ?? now.UtcDateTime.Date, DateTimeKind.Utc));
 
         [LoggerMessage(LogLevel.Error, "Failed to open the revoke-all-strikes modal.")]
         static partial void LogRevokeAllModalOpenFailed(ILogger logger, Exception ex);

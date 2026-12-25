@@ -1,5 +1,6 @@
 using Discord;
 using Discord.Interactions;
+using GeoClubBot.Discord.InputAdapters.Interactions.Activity;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using UseCases.UseCases.Excuses;
@@ -40,9 +41,6 @@ public class ExcuseIdAutocompleteHandler : AutocompleteHandler
                 .ThenByDescending(e => e.From)
                 .ThenBy(e => e.Nickname, StringComparer.OrdinalIgnoreCase)
                 .Select(e => new DatedEntrySuggestions.Entry(
-                    e.ExcuseId, e.Nickname, $"{e.From:yyyy-MM-dd}→{e.To:yyyy-MM-dd}", StateOf(e, now))),
+                    e.ExcuseId, e.Nickname, $"{e.From:yyyy-MM-dd}→{e.To:yyyy-MM-dd}", StrikeAndExcuseMessages.ExcuseState(e.From, e.To, now))),
             input);
-
-    private static string StateOf(ExcuseOption excuse, DateTimeOffset now) =>
-        excuse.To < now ? "past" : excuse.From > now ? "upcoming" : "current";
 }

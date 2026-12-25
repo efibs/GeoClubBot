@@ -114,7 +114,7 @@ public sealed class ExcusesUseCaseIntegrationTests(PostgresFixture fixture)
     [Fact]
     public async Task UpdateExcuse_PersistsNewTimeRange()
     {
-        var (_, excuse) = await SeedMemberWithExcuseAsync(
+        var (nickname, excuse) = await SeedMemberWithExcuseAsync(
             DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(2));
         var newFrom = DateTimeOffset.UtcNow.AddDays(10);
         var newTo = DateTimeOffset.UtcNow.AddDays(20);
@@ -123,6 +123,7 @@ public sealed class ExcusesUseCaseIntegrationTests(PostgresFixture fixture)
         var result = await host.SendAsync(new UpdateExcuseCommand(excuse.ExcuseId, newFrom, newTo));
 
         result.IsSuccess.Should().BeTrue();
+        result.Value.ClubMember!.User.Nickname.Should().Be(nickname, "the reply names the member");
 
         await using var read = fixture.CreateDbContext();
         var persisted = await new EfExcusesRepository(read).ReadExcuseAsync(excuse.ExcuseId);
@@ -149,13 +150,14 @@ public sealed class ExcusesUseCaseIntegrationTests(PostgresFixture fixture)
     [Fact]
     public async Task RemoveExcuse_DeletesItFromTheDatabase()
     {
-        var (_, excuse) = await SeedMemberWithExcuseAsync(
+        var (nickname, excuse) = await SeedMemberWithExcuseAsync(
             DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(2));
 
         using var host = CreateHost();
         var result = await host.SendAsync(new RemoveExcuseCommand(excuse.ExcuseId));
 
         result.IsSuccess.Should().BeTrue();
+        result.Value.ClubMember!.User.Nickname.Should().Be(nickname, "the reply names the member");
 
         await using var read = fixture.CreateDbContext();
         var persisted = await new EfExcusesRepository(read).ReadExcuseAsync(excuse.ExcuseId);
