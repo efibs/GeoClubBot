@@ -35,6 +35,35 @@ test('switches between the member tabs', async ({ page }) => {
   await expect(page.getByTestId('club-name')).toBeVisible();
 });
 
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 375, height: 700 }, hasTouch: true });
+
+  test('tapping a mission tile shows its details and a second tap hides them', async ({ page }) => {
+    await mockMe(page);
+    await mockDashboard(page);
+    await mockMemberTabs(page);
+    await page.goto('/');
+    await page.getByTestId('tab-missions').click();
+
+    const tile = page.getByRole('button', { name: /Claimed by you · help requested/ });
+    const details = page.getByTestId('tile-details');
+    await tile.tap();
+    await expect(details).toContainText('Win 2 Ranked Duels');
+    await expect(details).toContainText('0/2');
+    await expect(tile).toHaveAttribute('aria-expanded', 'true');
+
+    await tile.tap();
+    await expect(details).toHaveCount(0);
+
+    // The same by keyboard.
+    await tile.focus();
+    await page.keyboard.press('Enter');
+    await expect(details).toBeVisible();
+
+    await expect(page.getByTestId('free-missions').locator('.row')).toHaveCount(2);
+  });
+});
+
 test('the me tab shows the not-linked state for an unlinked viewer', async ({ page }) => {
   await mockMe(page, {
     discordUserId: '42',
