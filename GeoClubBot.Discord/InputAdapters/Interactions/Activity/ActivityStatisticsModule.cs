@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.Text;
 using Discord.Interactions;
-using Entities;
 using GeoClubBot.Discord.InputAdapters.Interactions.Autocomplete;
 using GeoClubBot.Discord.InputAdapters.Interactions.Base;
+using GeoClubBot.Discord.Services;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using UseCases.UseCases.ClubMemberActivity;
@@ -135,33 +135,17 @@ public partial class ActivityModule
                         return;
                     }
 
-                    var message = BuildLeaderboardMessage(leaderboard!, resolvedClubName, periods);
+                    if (leaderboard!.Count == 0)
+                    {
+                        await FollowupAsync("There were no member activities found.", ephemeral: true).ConfigureAwait(false);
+                        return;
+                    }
 
-                    await FollowupAsync(message, ephemeral: true)
-                        .ConfigureAwait(false);
+                    await Context.Interaction.SendPrivateListAsync(new ListSection(
+                        $"## Top members of {resolvedClubName} by average XP (last {periods} intervals):",
+                        [.. leaderboard.Select((m, i) => $"{i + 1}. {m.Nickname} — {m.AverageXp:F1}XP")])).ConfigureAwait(false);
                 },
                 ephemeral: true,
                 failureMessage: "Failed to fetch average leaderboard. Please try again later.");
-
-        private static string BuildLeaderboardMessage(List<ClubMemberAverageXp> leaderboard, string clubName, int historyDepth)
-        {
-            if (leaderboard.Count > 0)
-            {
-                var builder = new StringBuilder();
-
-                builder.Append($"## Top members of {clubName} by average XP (last {historyDepth} intervals):");
-                for (var i = 0; i < leaderboard.Count; i++)
-                {
-                    builder.AppendLine();
-                    builder.Append($"{i + 1}. {leaderboard[i].Nickname} — {leaderboard[i].AverageXp:F1}XP");
-                }
-
-                return builder.ToString();
-            }
-            else
-            {
-                return "There were no member activities found.";
-            }
-        }
     }
 }

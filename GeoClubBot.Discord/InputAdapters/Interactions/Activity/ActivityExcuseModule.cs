@@ -2,6 +2,7 @@ using Discord.Interactions;
 using GeoClubBot.Discord.InputAdapters.Interactions.Autocomplete;
 using GeoClubBot.Discord.InputAdapters.Interactions.Base;
 using GeoClubBot.Discord.InputAdapters.Interactions.Help;
+using GeoClubBot.Discord.Services;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using UseCases.UseCases.ClubMemberActivity;
@@ -144,10 +145,9 @@ public partial class ActivityModule
             }
             else
             {
-                var excusesString = string.Join("\n", excuses.Select(e => $"* {e}"));
-
-                await RespondAsync($"The player {memberNickname} has the following excuses:\n{excusesString}",
-                    ephemeral: true).ConfigureAwait(false);
+                await Context.Interaction.SendPrivateListAsync(new ListSection(
+                    $"The player {memberNickname} has the following excuses:",
+                    [.. excuses.Select(e => $"* {e}")])).ConfigureAwait(false);
             }
         }
 
@@ -162,10 +162,9 @@ public partial class ActivityModule
             }
             else
             {
-                var excusesString = string.Join("\n", excuses.Select(e => $"* {e.ToStringWithPlayerName()}"));
-
-                await RespondAsync($"The following excuses are currently entered in the system:\n{excusesString}",
-                    ephemeral: true).ConfigureAwait(false);
+                await Context.Interaction.SendPrivateListAsync(new ListSection(
+                    "The following excuses are currently entered in the system:",
+                    [.. excuses.Select(e => $"* {e.ToStringWithPlayerName()}")])).ConfigureAwait(false);
             }
         }
 
@@ -192,41 +191,13 @@ public partial class ActivityModule
             }
             else
             {
-                var activeExcuses = excuses
-                    .Where(e => !e.IsUpcoming && !e.IsPrevious).ToList();
-                var upcomingExcuses = excuses
-                    .Where(e => e.IsUpcoming).ToList();
-                var previousExcuses = excuses
-                    .Where(e => e.IsPrevious).ToList();
-
-                var activeExcusesString = string.Join("\n", activeExcuses.Select(e => $"* {e}"));
-                var upcomingExcusesString = string.Join("\n", upcomingExcuses.Select(e => $"* {e}"));
-                var previousExcusesString = string.Join("\n", previousExcuses.Select(e => $"* {e}"));
-
-                var responseString = string.Empty;
-
-                if (activeExcuses.Count > 0)
-                {
-                    responseString = "## Here are the currently active excuses:\n" +
-                                     activeExcusesString;
-                }
-
-                if (upcomingExcuses.Count > 0)
-                {
-                    responseString += "\n\n" +
-                                      "## Here are the upcoming excuses:\n" +
-                                      upcomingExcusesString;
-                }
-
-                if (previousExcuses.Count > 0)
-                {
-                    responseString += "\n\n" +
-                                      "## Here are the previously active excuses:\n" +
-                                      previousExcusesString;
-                }
-
-                await RespondAsync(responseString,
-                    ephemeral: true).ConfigureAwait(false);
+                await Context.Interaction.SendPrivateListAsync(
+                    new ListSection("## Here are the currently active excuses:",
+                        [.. excuses.Where(e => !e.IsUpcoming && !e.IsPrevious).Select(e => $"* {e}")]),
+                    new ListSection("## Here are the upcoming excuses:",
+                        [.. excuses.Where(e => e.IsUpcoming).Select(e => $"* {e}")]),
+                    new ListSection("## Here are the previously active excuses:",
+                        [.. excuses.Where(e => e.IsPrevious).Select(e => $"* {e}")])).ConfigureAwait(false);
             }
         }
     }

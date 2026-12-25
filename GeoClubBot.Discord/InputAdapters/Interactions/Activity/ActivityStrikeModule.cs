@@ -5,6 +5,7 @@ using GeoClubBot.Discord.InputAdapters.Interactions.Activity;
 using GeoClubBot.Discord.InputAdapters.Interactions.Autocomplete;
 using GeoClubBot.Discord.InputAdapters.Interactions.Base;
 using GeoClubBot.Discord.InputAdapters.Interactions.Help;
+using GeoClubBot.Discord.Services;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -80,12 +81,11 @@ public partial class ActivityModule
             }
 
             var expirationTimeSpan = _strikeDecayTimeSpan;
-            var strikesListString = string.Join("\n", strikeStatus.Strikes.Select(s =>
-                $"- {s.Timestamp:d} - Revoked: {s.Revoked} (Id: {s.StrikeId}, expires: {(s.Timestamp + expirationTimeSpan):d})"));
-
-            await RespondAsync(
-                $"The player {memberNickname} currently has {strikeStatus.NumActiveStrikes} active strikes:\n{strikesListString}",
-                ephemeral: true).ConfigureAwait(false);
+            await Context.Interaction.SendPrivateListAsync(new ListSection(
+                $"The player {memberNickname} currently has {strikeStatus.NumActiveStrikes} active strikes:",
+                [.. strikeStatus.Strikes.Select(s =>
+                    $"- {s.Timestamp:d} - Revoked: {s.Revoked} (Id: {s.StrikeId}, expires: {(s.Timestamp + expirationTimeSpan):d})")]))
+                .ConfigureAwait(false);
         }
 
         [SlashCommand("read-all", "Every strike, expired and revoked ones included")]
@@ -103,27 +103,12 @@ public partial class ActivityModule
             var expirationTimeSpan =
                 _strikeDecayTimeSpan;
 
-            var strikesListString = string.Join("\n", strikes
-                .OrderBy(s => s.ClubMember!.User!.Nickname)
-                .ThenBy(s => s.Timestamp)
-                .Select(s => $"- {s.ToStringDetailed(expirationTimeSpan)}"));
-
-            if (strikesListString.Length > 1500)
-            {
-                var stream = new MemoryStream();
-                var writer = new StreamWriter(stream);
-                await writer.WriteAsync(strikesListString).ConfigureAwait(false);
-                await writer.FlushAsync().ConfigureAwait(false);
-                stream.Position = 0;
-
-                await RespondWithFileAsync(stream, fileName: "strikes.txt",
-                    text: "The strikes currently in the system are:", ephemeral: true).ConfigureAwait(false);
-            }
-            else
-            {
-                await RespondAsync($"The strikes currently in the system are: \n{strikesListString}",
-                    ephemeral: true).ConfigureAwait(false);
-            }
+            await Context.Interaction.SendPrivateListAsync(new ListSection(
+                "The strikes currently in the system are:",
+                [.. strikes
+                    .OrderBy(s => s.ClubMember!.User!.Nickname)
+                    .ThenBy(s => s.Timestamp)
+                    .Select(s => $"- {s.ToStringDetailed(expirationTimeSpan)}")])).ConfigureAwait(false);
         }
 
         [SlashCommand("read-relevant", "The strikes that still count")]
@@ -143,28 +128,12 @@ public partial class ActivityModule
                         return;
                     }
 
-                    var strikesListString = string.Join("\n", strikes
-                        .OrderByDescending(s => s.NumActiveStrikes)
-                        .ThenBy(s => s.MemberNickname)
-                        .Select(s => $"- {s}"));
-
-                    if (strikesListString.Length > 1500)
-                    {
-                        var stream = new MemoryStream();
-                        var writer = new StreamWriter(stream);
-                        await writer.WriteAsync(strikesListString).ConfigureAwait(false);
-                        await writer.FlushAsync().ConfigureAwait(false);
-                        stream.Position = 0;
-
-                        await FollowupWithFileAsync(stream, fileName: "strikes.txt",
-                            text: "The currently relevant strikes are:", ephemeral: true).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await FollowupAsync($"The currently relevant strikes are: \n{strikesListString}",
-                                ephemeral: true)
-                            .ConfigureAwait(false);
-                    }
+                    await Context.Interaction.SendPrivateListAsync(new ListSection(
+                        "The currently relevant strikes are:",
+                        [.. strikes
+                            .OrderByDescending(s => s.NumActiveStrikes)
+                            .ThenBy(s => s.MemberNickname)
+                            .Select(s => $"- {s}")])).ConfigureAwait(false);
                 },
                 ephemeral: true,
                 failureMessage: "Reading relevant strikes failed: Internal error. Try again later. If the problem persists, please contact an admin.");
