@@ -1,10 +1,11 @@
 using System.Globalization;
 using System.Text;
+using Entities;
 using UseCases.UseCases.CountryChallenges.Rendering;
 
 namespace UseCases.UseCases.Strikes;
 
-/// <summary>What members are told about their own strikes, in the private message and in <c>/my-activity strikes</c>.</summary>
+/// <summary>What members are told about their own strikes, in the message about a new one and in <c>/my-activity strikes</c>.</summary>
 public static class StrikeTexts
 {
     /// <summary>
@@ -20,20 +21,20 @@ public static class StrikeTexts
             ? Invariant($"{Strikes(numStrikes)}, only {maxNumStrikes} allowed")
             : Invariant($"{numStrikes} of {Strikes(maxNumStrikes)}");
 
-    /// <param name="missed">The requirements missed, e.g. <c>streak 4/6 · club missions 1/2</c>.</param>
+    /// <param name="missed">The requirements missed, which are the reason given for the strike.</param>
     /// <param name="individualTargetReason">Why the member's own targets were lower, if they were.</param>
     public static string MissedWeeklyCheck(
-        string clubName, string? missed, string? individualTargetReason,
+        string clubName, IReadOnlyList<ActivityRequirementResult> missed, string? individualTargetReason,
         int numStrikes, int maxNumStrikes, DateTimeOffset expiresAt)
     {
         var reason = new StringBuilder(
             $"⚠️ You got a strike in the weekly check of **{CountryChallengeMessages.EscapeMarkdown(clubName)}**.");
-        if (missed is not null)
+        if (missed.Count > 0)
         {
-            reason.Append($"\nYou missed: {missed}");
+            reason.Append($"\n**Reason:** you missed {Join([.. missed.Select(Describe)])}.");
             if (!string.IsNullOrWhiteSpace(individualTargetReason))
             {
-                reason.Append($" (individual target: {individualTargetReason})");
+                reason.Append($" Your targets were lower this time: {individualTargetReason}.");
             }
         }
 
@@ -67,6 +68,19 @@ public static class StrikeTexts
                "Type `/my-activity strikes` in the server to see your strikes and excuses. " +
                "If you think this is a mistake, please contact an admin.";
     }
+
+    private static string Describe(ActivityRequirementResult result) => result.Kind switch
+    {
+        ClubXpActivityKind.DailyChallengeOrDuel => Invariant($"the daily streak ({result.Actual} of {result.Target} {(result.Target == 1 ? "day" : "days")})"),
+        _ => Invariant($"the {result.Label} ({result.Actual} of {result.Target})")
+    };
+
+    private static string Join(IReadOnlyList<string> parts) => parts switch
+    {
+        [var only] => only,
+        [var first, var second] => $"both {first} and {second}",
+        _ => $"{string.Join(", ", parts.Take(parts.Count - 1))} and {parts[^1]}"
+    };
 
     private static string Strikes(int number) => Invariant($"{number} strike{(number == 1 ? "" : "s")}");
 

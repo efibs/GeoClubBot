@@ -98,7 +98,7 @@ public class MyActivityModule(
             failureMessage: "Failed to retrieve your activity (internal error). Please try again later. If the issue persists, please contact an admin.");
 
     [SlashCommand("strikes", "Your active strikes, when they expire, and your excuses")]
-    [HelpDetail("Only you see the answer. I also message you privately when you get a strike. Needs your account linked.")]
+    [HelpDetail("Only you see the answer. When you get a strike, I tell you in your private channel, or by direct message if you have none. Needs your account linked.")]
     public Task Strikes() =>
         ExecuteAsync(
             async ct =>

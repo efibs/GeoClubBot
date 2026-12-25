@@ -127,7 +127,7 @@ Needs your account linked.
 It counts back from today instead of from the last weekly check, so no requirements. GeoGuessr's feed reaches back about two weeks. Needs your account linked.
 
 **`/my-activity strikes`** — Your active strikes, when they expire, and your excuses
-Only you see the answer. I also message you privately when you get a strike. Needs your account linked.
+Only you see the answer. When you get a strike, I tell you in your private channel, or by direct message if you have none. Needs your account linked.
 
 # 🛡️ Weekly checks
 Members' activity, the weekly check's strikes and excuses, and activity statistics.
