@@ -9,6 +9,7 @@ using UseCases.OutputPorts.Notifications;
 using UseCases.OutputPorts.Repositories;
 using UseCases.UseCases.ClubMemberActivity.ActivityCheckPhases;
 using UseCases.UseCases.ClubMemberActivity.Rules;
+using UseCases.UseCases.Strikes;
 using Utilities;
 
 namespace UseCases.UseCases.ClubMemberActivity;
@@ -21,6 +22,7 @@ public sealed partial class CheckGeoGuessrPlayerActivityHandler(
     ActivityStatusCalculator statusCalculator,
     ActivityAverageXpRollupStep averageXpStep,
     MissionCompletionReportStep missionCompletionStep,
+    NewStrikeNotifier newStrikeNotifier,
     IExcusesRepository excuses,
     IHistoryRepository history,
     IClubRepository clubs,
@@ -106,32 +108,43 @@ public sealed partial class CheckGeoGuessrPlayerActivityHandler(
         // failure while messaging Discord, instead of being replayed on the next check.
         await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        var averageXpTopN = clubEntry.GetAverageXpTopN(defaults);
-        var averageXpBottomN = clubEntry.GetAverageXpBottomN(defaults);
-
-        // Clubs are checked in parallel but share one report channel. Hold the publish gate across
-        // the whole send region so all of this club's messages land contiguously, before any other
-        // club's messages start.
-        await using (await publishGate.AcquireAsync(cancellationToken).ConfigureAwait(false))
+        try
         {
-            await activityStatusMessageSender
-                .SendActivityStatusUpdateMessageAsync(newStatuses, clubName, rules.Describe(), maxNumStrikes, cancellationToken)
+            var averageXpTopN = clubEntry.GetAverageXpTopN(defaults);
+            var averageXpBottomN = clubEntry.GetAverageXpBottomN(defaults);
+
+            // Clubs are checked in parallel but share one report channel. Hold the publish gate across
+            // the whole send region so all of this club's messages land contiguously, before any other
+            // club's messages start.
+            await using (await publishGate.AcquireAsync(cancellationToken).ConfigureAwait(false))
+            {
+                await activityStatusMessageSender
+                    .SendActivityStatusUpdateMessageAsync(newStatuses, clubName, rules.Describe(), maxNumStrikes, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (averageXpTopN.HasValue || averageXpBottomN.HasValue)
+                {
+                    await averageXpStep.ExecuteAsync(
+                            clubId, clubName, averageXpTopN, averageXpBottomN,
+                            clubEntry.GetAverageXpHistoryDepth(defaults), cancellationToken)
+                        .ConfigureAwait(false);
+                }
+
+                if (clubEntry.GetMissionCompletionSlowestN(defaults) is { } slowestN)
+                {
+                    await missionCompletionStep
+                        .ExecuteAsync(clubId, members, now, slowestN, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            // The strikes are saved, so their members are told even when the report could not be posted.
+            // Outside the gate, so other clubs' reports do not wait for it.
+            await newStrikeNotifier
+                .NotifyAfterCheckAsync(newStatuses, clubName, maxNumStrikes, now, cancellationToken)
                 .ConfigureAwait(false);
-
-            if (averageXpTopN.HasValue || averageXpBottomN.HasValue)
-            {
-                await averageXpStep.ExecuteAsync(
-                        clubId, clubName, averageXpTopN, averageXpBottomN,
-                        clubEntry.GetAverageXpHistoryDepth(defaults), cancellationToken)
-                    .ConfigureAwait(false);
-            }
-
-            if (clubEntry.GetMissionCompletionSlowestN(defaults) is { } slowestN)
-            {
-                await missionCompletionStep
-                    .ExecuteAsync(clubId, members, now, slowestN, cancellationToken)
-                    .ConfigureAwait(false);
-            }
         }
 
         LogPlayerActivityCheckDone(logger, clubId);

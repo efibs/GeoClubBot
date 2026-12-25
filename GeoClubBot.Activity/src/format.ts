@@ -135,6 +135,25 @@ export function formatDate(iso: string): string {
 }
 
 /**
+ * The calendar day an excuse starts or ends on. Admins enter those as UTC days, so in local time the
+ * end of the last day would read as the day after.
+ */
+export function formatExcuseDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** E.g. `1 of 2 strikes`, or `3 strikes, only 2 allowed` once over the limit (as the bot says it). */
+export function formatStrikeCount(count: number, max: number): string {
+  const strikes = (n: number) => `${n} ${n === 1 ? 'strike' : 'strikes'}`;
+  return count > max ? `${strikes(count)}, only ${max} allowed` : `${count} of ${strikes(max)}`;
+}
+
+/**
  * The local calendar date ("yyyy-MM-dd") of an ISO timestamp, for `<input type="date">`. Uses the
  * same local time zone as {@link formatDate}, so a value edited in a form matches the one displayed
  * in the list — unlike `iso.slice(0, 10)`, which reads the UTC date and is a day off for instants

@@ -4,6 +4,8 @@ using FluentAssertions;
 using Infrastructure.OutputAdapters.Repositories;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using NSubstitute;
+using UseCases.OutputPorts.Discord;
 using UseCases.UseCases.Strikes;
 using Utilities;
 using Xunit;
@@ -50,7 +52,7 @@ public sealed class StrikesUseCaseIntegrationTests(PostgresFixture fixture)
             }));
         });
 
-    private async Task<(Guid clubId, string userId, string nickname)> SeedMemberAsync()
+    private async Task<(Guid clubId, string userId, string nickname)> SeedMemberAsync(ulong? discordUserId = null)
     {
         var clubId = Guid.NewGuid();
         var userId = NewUserId();
@@ -58,7 +60,7 @@ public sealed class StrikesUseCaseIntegrationTests(PostgresFixture fixture)
 
         await using var seed = fixture.CreateDbContext();
         seed.Add(Club.Create(clubId, $"club-{clubId:N}", 1));
-        var user = GeoGuessrUser.Create(userId, nickname);
+        var user = GeoGuessrUser.Create(userId, nickname, discordUserId);
         seed.Add(user);
         seed.Add(ClubMember.Create(user, clubId, xp: 0, joinedAt: DateTimeOffset.UtcNow.AddMonths(-1)));
         await seed.SaveChangesAsync();
@@ -95,6 +97,59 @@ public sealed class StrikesUseCaseIntegrationTests(PostgresFixture fixture)
         result.IsFailure.Should().BeTrue();
         result.Error.Type.Should().Be(ErrorType.NotFound);
         result.Error.Code.Should().Be("club_member.not_found");
+    }
+
+    [Fact]
+    public async Task AddStrike_TellsTheLinkedMember_CountingTheNewStrike()
+    {
+        var discordUserId = (ulong)Random.Shared.NextInt64(1, long.MaxValue);
+        var (_, userId, _) = await SeedMemberAsync(discordUserId);
+        await using (var seed = fixture.CreateDbContext())
+        {
+            var revoked = ClubMemberStrike.Create(userId, DateTimeOffset.UtcNow.AddDays(-3));
+            revoked.Revoke();
+            seed.AddRange(
+                ClubMemberStrike.Create(userId, DateTimeOffset.UtcNow.AddDays(-2)),
+                revoked,
+                // Expired (30 days), but not deleted yet.
+                ClubMemberStrike.Create(userId, DateTimeOffset.UtcNow.AddDays(-40)));
+            await seed.SaveChangesAsync();
+        }
+
+        using var host = CreateHost();
+        (await host.SendAsync(new AddStrikeCommand(userId, DateTimeOffset.UtcNow))).IsSuccess.Should().BeTrue();
+
+        await host.Mock<IDiscordDirectMessageAccess>().Received(1).SendDirectMessageAsync(
+            discordUserId, Arg.Is<string>(m => m!.Contains("An admin") && m.Contains("2 of 3 strikes")), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetMemberStrikesAndExcuses_ShowsOnlyThatMembersCurrentOnes()
+    {
+        var (_, userId, _) = await SeedMemberAsync();
+        var (_, otherUserId, _) = await SeedMemberAsync();
+        var now = DateTimeOffset.UtcNow;
+        await using (var seed = fixture.CreateDbContext())
+        {
+            seed.AddRange(
+                ClubMemberStrike.Create(userId, now.AddDays(-2)),
+                ClubMemberStrike.Create(otherUserId, now.AddDays(-2)),
+                ClubMemberExcuse.Create(userId, now.AddDays(-9), now.AddDays(-1)),
+                ClubMemberExcuse.Create(userId, now.AddDays(5), now.AddDays(6)),
+                ClubMemberExcuse.Create(userId, now.AddDays(-1), now.AddDays(1)),
+                ClubMemberExcuse.Create(otherUserId, now.AddDays(-1), now.AddDays(1)));
+            await seed.SaveChangesAsync();
+        }
+
+        using var host = CreateHost();
+        var own = await host.SendAsync(new GetMemberStrikesAndExcusesQuery(userId));
+
+        own.MaxNumStrikes.Should().Be(3);
+        own.ActiveStrikes.Should().ContainSingle()
+            .Which.ExpiresAt.Should().BeCloseTo(now.AddDays(28), TimeSpan.FromSeconds(1));
+        own.Excuses.Should().HaveCount(2);
+        own.Excuses[0].From.Should().BeCloseTo(now.AddDays(-1), TimeSpan.FromSeconds(1));
+        own.Excuses[1].From.Should().BeCloseTo(now.AddDays(5), TimeSpan.FromSeconds(1));
     }
 
     // ---- Revoke / Unrevoke ------------------------------------------------

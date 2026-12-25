@@ -6,6 +6,7 @@ using UseCases.UseCases.ClubMemberActivity.ActivityCheckPhases;
 using UseCases.UseCases.ClubMemberActivity.Rules;
 using UseCases.UseCases.ClubMembers;
 using UseCases.UseCases.MemberPrivateChannels;
+using UseCases.UseCases.Strikes;
 
 namespace GeoClubBot.DependencyInjection.Modules;
 
@@ -36,6 +37,9 @@ public static class ClubMembersModule
         services.AddTransient<ActivityStatusCalculator>();
         services.AddTransient<ActivityAverageXpRollupStep>();
         services.AddTransient<MissionCompletionReportStep>();
+
+        // Shared by the weekly check and the strikes admins add; not a MediatR handler either.
+        services.AddTransient<NewStrikeNotifier>();
 
         // The private-channel handlers share the category placement logic; it is not a MediatR handler.
         services.AddScoped<MemberPrivateChannelManager>();

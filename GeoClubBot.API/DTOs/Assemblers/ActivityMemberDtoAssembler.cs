@@ -3,6 +3,7 @@ using Entities;
 using UseCases.OutputPorts.GeoGuessr;
 using UseCases.UseCases.DailyMissionReminder;
 using UseCases.UseCases.MissionBoard;
+using UseCases.UseCases.Strikes;
 
 namespace GeoClubBot.DTOs.Assemblers;
 
@@ -40,6 +41,11 @@ public static class ActivityMemberDtoAssembler
                 completion.AbandonedCount,
                 completion.OpenClaimAge?.TotalHours)
             : null);
+
+    public static MyStrikesDto AssembleMyStrikes(MemberStrikesAndExcuses own) => new(
+        own.MaxNumStrikes,
+        own.ActiveStrikes.Select(s => new MyStrikeDto(s.GivenAt, s.ExpiresAt)).ToList(),
+        own.Excuses.Select(e => new MyExcuseDto(e.From, e.To)).ToList());
 
     public static MissionBoardDto AssembleMissionBoard(ClubMissionBoardView view, string? viewerUserId)
     {

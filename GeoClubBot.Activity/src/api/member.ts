@@ -4,6 +4,7 @@ import type {
   LinkRequestDto,
   MeDto,
   MissionBoardDto,
+  MyStrikesDto,
   ProfileDto,
   ReminderDto,
   TodaysXpDto,
@@ -23,6 +24,11 @@ export function fetchMyActivity(daysBack = 7): Promise<WeekActivityDto> {
 /** The viewer's activity since the last weekly check, with progress towards the club's requirements. */
 export function fetchMyCurrentActivity(): Promise<WeekActivityDto> {
   return request<WeekActivityDto>('/me/activity/current');
+}
+
+/** The viewer's own active strikes and excuses (404s while unlinked). */
+export function fetchMyStrikes(): Promise<MyStrikesDto> {
+  return request<MyStrikesDto>('/me/strikes');
 }
 
 /** The viewer's GeoGuessr profile (404s while unlinked). */

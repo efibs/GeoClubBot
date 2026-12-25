@@ -132,6 +132,14 @@ export interface RankedDto {
   peakRating: number | null;
 }
 
+// The viewer's own active strikes (the next to expire first) and current or upcoming excuses.
+export interface MyStrikesDto {
+  // How many strikes the viewer's club allows.
+  maxNumStrikes: number;
+  strikes: { givenAt: string; expiresAt: string }[];
+  excuses: { from: string; to: string }[];
+}
+
 export interface ProfileDto {
   nickname: string;
   countryCode: string;
