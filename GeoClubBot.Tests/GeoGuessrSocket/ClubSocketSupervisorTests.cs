@@ -2,7 +2,6 @@ using Configuration;
 using FluentAssertions;
 using Infrastructure.InputAdapters.GeoGuessrSocket;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Time.Testing;
 using UseCases.UseCases.ClubEvents;
 using Xunit;
 
@@ -12,7 +11,7 @@ public sealed class ClubSocketSupervisorTests : IAsyncLifetime
 {
     private static readonly Guid ClubId = Guid.Parse("d0c6b623-8df6-4654-860d-a4757cf78cf4");
 
-    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 7, 12, 0, 0, TimeSpan.Zero));
+    private readonly FakeClock _clock = new(new DateTimeOffset(2026, 11, 7, 12, 0, 0, TimeSpan.Zero));
     private readonly ScriptedConnector _connector = new();
     private readonly RecordingSink _sink = new();
     private readonly ClubChatChannels _chats = new();
@@ -81,7 +80,9 @@ public sealed class ClubSocketSupervisorTests : IAsyncLifetime
         Start();
         await _clock.EventuallyAsync(() => session.Sent.Count == 1, TimeSpan.FromSeconds(5));
 
-        await _clock.EventuallyAsync(() => session.Sent.Count >= 3, TimeSpan.FromSeconds(40));
+        // One at a time: ticks nobody has waited for yet are merged into one.
+        await _clock.EventuallyAsync(() => session.Sent.Count == 2, TimeSpan.FromSeconds(15));
+        await _clock.EventuallyAsync(() => session.Sent.Count == 3, TimeSpan.FromSeconds(15));
 
         session.Sent.Skip(1).Should().AllBe(OutboundFrames.HeartBeat);
     }
@@ -110,13 +111,11 @@ public sealed class ClubSocketSupervisorTests : IAsyncLifetime
         await _clock.EventuallyAsync(() => first.Sent.Count == 1, TimeSpan.FromSeconds(5));
 
         first.Close(4100, "superseded");
-        // The yield only starts once the supervisor has noticed the close; advancing before then
-        // shifts its timer past the window below on a slow runner.
-        await _clock.EventuallyAsync(() => first.Disposed, TimeSpan.FromSeconds(5), TimeSpan.Zero);
+        await _clock.TimerStartedAsync(TimeSpan.FromMinutes(15));
         await _clock.AdvanceSlowlyAsync(TimeSpan.FromMinutes(14), TimeSpan.FromSeconds(10));
         _connector.Attempts.Should().Be(1);
 
-        await _clock.EventuallyAsync(() => _connector.Attempts == 2, TimeSpan.FromMinutes(2), TimeSpan.FromSeconds(1));
+        await _clock.EventuallyAsync(() => _connector.Attempts == 2, TimeSpan.FromMinutes(2));
     }
 
     [Fact]
@@ -130,9 +129,10 @@ public sealed class ClubSocketSupervisorTests : IAsyncLifetime
         session.Feed(Frame("SubscribeDenied"));
         await _clock.EventuallyAsync(() => session.Disposed, TimeSpan.FromSeconds(5));
 
+        await _clock.TimerStartedAsync(TimeSpan.FromMinutes(30));
         await _clock.AdvanceSlowlyAsync(TimeSpan.FromMinutes(29), TimeSpan.FromSeconds(10));
         _connector.Attempts.Should().Be(1);
-        await _clock.EventuallyAsync(() => _connector.Attempts == 2, TimeSpan.FromMinutes(2), TimeSpan.FromSeconds(1));
+        await _clock.EventuallyAsync(() => _connector.Attempts == 2, TimeSpan.FromMinutes(2));
     }
 
     [Fact]
@@ -180,24 +180,27 @@ public sealed class ClubSocketSupervisorTests : IAsyncLifetime
     public async Task ARejectedToken_WaitsBeforeTheNextAttempt()
     {
         _connector.Throw(new SocketHandshakeException(401, null));
+        _connector.Session();
         Start();
         await _clock.EventuallyAsync(() => _connector.Attempts == 1, TimeSpan.FromSeconds(5));
 
+        await _clock.TimerStartedAsync(TimeSpan.FromMinutes(30));
         await _clock.AdvanceSlowlyAsync(TimeSpan.FromMinutes(29), TimeSpan.FromSeconds(10));
         _connector.Attempts.Should().Be(1);
-        await _clock.EventuallyAsync(() => _connector.Attempts == 2, TimeSpan.FromMinutes(2), TimeSpan.FromSeconds(1));
+        await _clock.EventuallyAsync(() => _connector.Attempts == 2, TimeSpan.FromMinutes(2));
     }
 
     [Fact]
     public async Task WhileTheSocketIsDown_TheClubIsRefreshedEveryPollingInterval()
     {
-        // Nothing scripted: every attempt fails.
+        // The rejected token keeps the socket down for 30 minutes, so no reconnect moves the clock between two polls.
+        _connector.Throw(new SocketHandshakeException(401, null));
         Start(new GeoGuessrSocketConfiguration { PollWhileDisconnected = TimeSpan.FromMinutes(10) });
 
         await _clock.AdvanceSlowlyAsync(TimeSpan.FromMinutes(9), TimeSpan.FromSeconds(5));
         Refreshes(ClubRefreshReason.Disconnected).Should().Be(0);
 
-        await _clock.EventuallyAsync(() => Refreshes(ClubRefreshReason.Disconnected) == 2, TimeSpan.FromMinutes(12), TimeSpan.FromSeconds(5));
+        await _clock.EventuallyAsync(() => Refreshes(ClubRefreshReason.Disconnected) == 2, TimeSpan.FromMinutes(12));
     }
 
     [Fact]
@@ -205,7 +208,7 @@ public sealed class ClubSocketSupervisorTests : IAsyncLifetime
     {
         Start(club: new GeoGuessrClubEntry { ClubId = ClubId, NcfaToken = "x", SocketPollWhileDisconnected = TimeSpan.FromMinutes(5) });
 
-        await _clock.EventuallyAsync(() => Refreshes(ClubRefreshReason.Disconnected) == 1, TimeSpan.FromMinutes(6), TimeSpan.FromSeconds(5));
+        await _clock.EventuallyAsync(() => Refreshes(ClubRefreshReason.Disconnected) == 1, TimeSpan.FromMinutes(6));
     }
 
     [Fact]

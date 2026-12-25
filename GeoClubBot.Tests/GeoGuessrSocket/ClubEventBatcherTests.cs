@@ -7,7 +7,6 @@ using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using UseCases.UseCases.ClubEvents;
@@ -19,8 +18,9 @@ public sealed class ClubEventBatcherTests : IAsyncLifetime
 {
     private static readonly Guid ClubA = Guid.NewGuid();
     private static readonly Guid ClubB = Guid.NewGuid();
+    private static readonly TimeSpan BatchWindow = TimeSpan.FromSeconds(10);
 
-    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 7, 12, 0, 0, TimeSpan.Zero));
+    private readonly FakeClock _clock = new(new DateTimeOffset(2026, 11, 7, 12, 0, 0, TimeSpan.Zero));
     private readonly ISender _sender = Substitute.For<ISender>();
     private readonly ConcurrentQueue<IReadOnlyList<ClubPushEvent>> _batches = new();
     private readonly CancellationTokenSource _stop = new();
@@ -36,7 +36,7 @@ public sealed class ClubEventBatcherTests : IAsyncLifetime
         });
         _batcher = new ClubEventBatcher(
             TestScopes.Serving(services => services.AddSingleton(_sender)),
-            Options.Create(new GeoGuessrSocketConfiguration { BatchWindow = TimeSpan.FromSeconds(10) }),
+            Options.Create(new GeoGuessrSocketConfiguration { BatchWindow = BatchWindow }),
             _clock, NullLogger<ClubEventBatcher>.Instance);
         _run = _batcher.RunAsync(_stop.Token);
         return Task.CompletedTask;
@@ -55,11 +55,12 @@ public sealed class ClubEventBatcherTests : IAsyncLifetime
     public async Task EventsWithinTheWindow_AreAppliedTogether_NumberedInArrivalOrder()
     {
         _batcher.Publish(Board(ClubA));
+        await _clock.TimerStartedAsync(BatchWindow);
         await _clock.AdvanceSlowlyAsync(TimeSpan.FromSeconds(5));
         _batcher.Publish(Board(ClubB));
         _batches.Should().BeEmpty();
 
-        await _clock.EventuallyAsync(() => !_batches.IsEmpty, TimeSpan.FromSeconds(6), TimeSpan.FromMilliseconds(500));
+        await _clock.EventuallyAsync(() => !_batches.IsEmpty, TimeSpan.FromSeconds(5));
 
         var batch = _batches.Should().ContainSingle().Subject;
         batch.Select(e => e.ClubId).Should().Equal(ClubA, ClubB);
@@ -70,14 +71,15 @@ public sealed class ClubEventBatcherTests : IAsyncLifetime
     public async Task TheWindow_DoesNotSlide()
     {
         _batcher.Publish(Board(ClubA));
-        for (var i = 0; i < 4; i++)
+        await _clock.TimerStartedAsync(BatchWindow);
+        for (var i = 0; i < 3; i++)
         {
             await _clock.AdvanceSlowlyAsync(TimeSpan.FromSeconds(3));
             _batcher.Publish(Board(ClubB));
         }
 
-        // 12 s in: the first batch went at 10 s, despite the steady trickle.
-        await _clock.EventuallyAsync(() => !_batches.IsEmpty, TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(200));
+        // 9 s in: the first batch goes at 10 s, despite the steady trickle.
+        await _clock.EventuallyAsync(() => !_batches.IsEmpty, TimeSpan.FromSeconds(1));
         _batches.First().Should().HaveCount(4);
     }
 
@@ -92,7 +94,7 @@ public sealed class ClubEventBatcherTests : IAsyncLifetime
 
         _batcher.Publish(Board(ClubA));
         _batcher.Publish(Board(ClubB));
-        await _clock.EventuallyAsync(() => _batches.Count == 2, TimeSpan.FromSeconds(25), TimeSpan.FromMilliseconds(500));
+        await _clock.EventuallyAsync(() => _batches.Count == 2, TimeSpan.FromSeconds(25));
 
         _batches.Last().Should().AllBeOfType<ClubRefreshRequested>()
             .And.AllSatisfy(e => ((ClubRefreshRequested)e).Reason.Should().Be(ClubRefreshReason.BatchRetry));
@@ -115,7 +117,7 @@ public sealed class ClubEventBatcherTests : IAsyncLifetime
 
         _batcher.Publish(Board(ClubA));
 
-        await _clock.EventuallyAsync(() => _batches.Count == 1, TimeSpan.FromSeconds(25), TimeSpan.FromMilliseconds(500));
+        await _clock.EventuallyAsync(() => _batches.Count == 1, TimeSpan.FromSeconds(25));
         _batches.Single().Should().ContainSingle().Which.Should().BeOfType<ClubRefreshRequested>();
         _run!.IsCompleted.Should().BeFalse();
     }
