@@ -25,6 +25,7 @@ const noClubDashboard = {
   challenges: [
     {
       difficulty: 'Hard',
+      playUrl: null,
       players: [{ rank: 1, nickname: 'Ada', totalScore: '24000 points', totalDistance: '12km' }],
     },
   ],
@@ -42,6 +43,10 @@ test('renders the three panels and highlights the viewer', async ({ page }) => {
     'average rule XP per weekly check',
   );
   await expect(page.getByTestId('challenge-panel')).toContainText('Hard');
+  await expect(page.getByRole('link', { name: 'Play the Hard challenge' })).toHaveAttribute(
+    'href',
+    'https://www.geoguessr.com/challenge/hard-token',
+  );
   await expect(page.getByTestId('streaks-panel')).toContainText('best 30 days');
   await expect(page.getByTestId('viewer-row')).toContainText('You');
 });

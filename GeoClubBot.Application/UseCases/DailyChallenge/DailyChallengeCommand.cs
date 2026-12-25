@@ -453,8 +453,8 @@ public sealed partial class DailyChallengeHandler(
             builder.Append(nextChallenge.Difficulty);
             builder.Append(" (");
             builder.Append(nextChallenge.Description);
-            builder.Append(")](https://www.geoguessr.com/challenge/");
-            builder.Append(nextChallenge.ChallengeId);
+            builder.Append(")](");
+            builder.Append(GeoGuessrLinks.Challenge(nextChallenge.ChallengeId));
             builder.Append(")");
         }
 

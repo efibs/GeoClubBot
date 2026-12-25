@@ -23,6 +23,7 @@ export const baseDashboard = {
   challenges: [
     {
       difficulty: 'Hard',
+      playUrl: 'https://www.geoguessr.com/challenge/hard-token',
       players: [{ rank: 1, nickname: 'Ada', totalScore: '24000 points', totalDistance: '12km' }],
     },
   ],
