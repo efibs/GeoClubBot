@@ -3,7 +3,8 @@ namespace Entities;
 public class DailyMissionReminder : BaseEntity
 {
     // A user can have several reminders, so the identity is a surrogate key rather than the
-    // Discord user id (which is now just an indexed foreign-key-style column).
+    // Discord user id (which is now just an indexed foreign-key-style column). New ones are version 7
+    // GUIDs, which sort by when they were made: that tells which reminder was added last.
     public Guid Id { get; private set; }
 
     public ulong DiscordUserId { get; private set; }
@@ -30,7 +31,7 @@ public class DailyMissionReminder : BaseEntity
     {
         return new DailyMissionReminder
         {
-            Id = Guid.NewGuid(),
+            Id = Guid.CreateVersion7(),
             DiscordUserId = discordUserId,
             LocalTime = localTime,
             TimeZoneId = timeZoneId,

@@ -65,6 +65,36 @@ public static class ReminderSchedule
         }
     }
 
+    /// <summary>When a reminder fires next: its first occurrence after <paramref name="now"/> that was not sent already.</summary>
+    public static ReminderOccurrence NextOccurrence(DomainDailyMissionReminder reminder, DateTimeOffset now)
+    {
+        var zone = ZoneOf(reminder.TimeZoneId);
+
+        // Yesterday's may still be ahead when the clocks skipped over midnight.
+        for (var date = LocalDateOf(now, zone).AddDays(-1); ; date = date.AddDays(1))
+        {
+            var occurrence = OccurrenceOn(date, reminder.LocalTime, zone);
+            if (occurrence.At > now && IsUnsent(reminder, occurrence))
+            {
+                return occurrence;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The day the reminder was last sent for, as a day in another time zone, so that moving a reminder to
+    /// that zone neither sends today's again nor skips a day.
+    /// </summary>
+    public static DateOnly? LastSentDateIn(DomainDailyMissionReminder reminder, string? newTimeZoneId)
+    {
+        var oldZone = ZoneOf(reminder.TimeZoneId);
+        var newZone = ZoneOf(newTimeZoneId);
+
+        return reminder.LastSentLocalDate is { } lastSent && oldZone.Id != newZone.Id
+            ? LocalDateOf(OccurrenceOn(lastSent, reminder.LocalTime, oldZone).At, newZone)
+            : reminder.LastSentLocalDate;
+    }
+
     private static ReminderOccurrence OccurrenceOn(DateOnly localDate, TimeOnly localTime, TimeZoneInfo zone)
     {
         var asIfUtc = new DateTimeOffset(localDate.ToDateTime(localTime), TimeSpan.Zero);
