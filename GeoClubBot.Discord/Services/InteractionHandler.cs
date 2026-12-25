@@ -131,16 +131,7 @@ public partial class InteractionHandler
 
         try
         {
-            if (interaction.HasResponded)
-            {
-                await interaction.FollowupAsync(message, ephemeral: true, allowedMentions: AllowedMentions.None)
-                    .ConfigureAwait(false);
-            }
-            else
-            {
-                await interaction.RespondAsync(message, ephemeral: true, allowedMentions: AllowedMentions.None)
-                    .ConfigureAwait(false);
-            }
+            await PrivateErrorReply.SendAsync(interaction, message, _logger).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

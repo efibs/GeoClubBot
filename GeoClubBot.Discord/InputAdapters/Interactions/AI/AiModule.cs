@@ -382,7 +382,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         var ai = serviceProvider.GetRequiredService<IOptions<AiConfiguration>>().Value;
         if (quiz.OnlyInAllowedChannels && ai.AllowedChannelIds.Count > 0 && !ai.AllowedChannelIds.Contains(Context.Channel.Id))
         {
-            await FollowupAsync("The quiz is only played in the channels the assistant answers in.", ephemeral: true).ConfigureAwait(false);
+            await FollowupErrorAsync("The quiz is only played in the channels the assistant answers in.").ConfigureAwait(false);
             return false;
         }
 

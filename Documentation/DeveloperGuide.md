@@ -110,7 +110,8 @@ A command is a thin Discord adapter that sends a MediatR request into the Applic
 3. **Module** — in `GeoClubBot.Discord/InputAdapters/Interactions/<Feature>/`:
    create or extend a class that `: ClubBotInteractionModule(mediator, logger)`,
    add a `[SlashCommand(...)]` method that calls `Mediator.Send(...)` inside the
-   `ExecuteAsync(...)` helper. *(Auto-discovered — no DI edit, no manual command
+   `ExecuteAsync(...)` helper, and sends its own errors with `FollowupErrorAsync` /
+   `FollowupFailureAsync` so that only the member sees them. *(Auto-discovered — no DI edit, no manual command
    registration.)*
 4. **Manual** — `/help` is read from the commands, so describe it there, not in a document:
    a clear `[SlashCommand]` description and a `[Summary(description: …)]` on every parameter
