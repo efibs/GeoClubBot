@@ -18,7 +18,7 @@ public class AiQuizItemEntityConfiguration : IEntityTypeConfiguration<AiQuizItem
         builder.Property(x => x.ModelId).HasMaxLength(256);
         builder.Property(x => x.RatedAtUtc).IsRequired();
         builder.Property(x => x.PictureText).HasMaxLength(AiQuizItem.MaxPictureTextLength);
-        builder.Property(x => x.Withheld).IsRequired();
+        builder.PrimitiveCollection(x => x.Withheld).IsRequired();
         builder.Property(x => x.Topic).HasConversion<string>().HasMaxLength(32);
 
         builder.HasMany(x => x.Questions)
@@ -45,9 +45,9 @@ public class AiQuizItemQuestionEntityConfiguration : IEntityTypeConfiguration<Ai
         builder.Property(x => x.Difficulty).HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(x => x.RatedDifficulty).HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(x => x.Answer).IsRequired().HasMaxLength(128);
-        builder.Property(x => x.Decoys).IsRequired();
+        builder.PrimitiveCollection(x => x.Decoys).IsRequired();
         builder.Property(x => x.HowToTell).HasMaxLength(AiQuizItemQuestion.MaxHowToTellLength);
-        builder.Property(x => x.DecoyNotes).IsRequired();
+        builder.PrimitiveCollection(x => x.DecoyNotes).IsRequired();
 
         builder.UsePropertyAccessMode(PropertyAccessMode.Field);
 
@@ -66,14 +66,14 @@ public class AiQuizRoundEntityConfiguration : IEntityTypeConfiguration<AiQuizRou
         builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(x => x.Difficulty).HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(x => x.AskedDifficulty).HasConversion<string>().HasMaxLength(16);
-        builder.Property(x => x.Options).IsRequired();
+        builder.PrimitiveCollection(x => x.Options).IsRequired();
         builder.Property(x => x.CorrectIndex).IsRequired();
         builder.Property(x => x.CountryName).HasMaxLength(128);
         builder.Property(x => x.Guide).IsRequired().HasMaxLength(512);
         builder.Property(x => x.Section).IsRequired().HasMaxLength(1024);
         builder.Property(x => x.Explanation).IsRequired().HasMaxLength(2048);
         builder.Property(x => x.HowToTell).HasMaxLength(AiQuizItemQuestion.MaxHowToTellLength);
-        builder.Property(x => x.OptionNotes).IsRequired();
+        builder.PrimitiveCollection(x => x.OptionNotes).IsRequired();
         builder.Property(x => x.SourceUrl).IsRequired().HasMaxLength(2048);
         builder.Property(x => x.ImageUrl).IsRequired().HasMaxLength(2048);
         builder.Property(x => x.AskedCountry).HasMaxLength(100);
