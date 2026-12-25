@@ -151,7 +151,7 @@ public sealed class DailyChallengeUseCaseIntegrationTests(PostgresFixture fixtur
 
             await host.Mock<IDiscordMessageAccess>()
                 .Received()
-                .SendMessageAsync(Arg.Is<string>(m => m!.Contains($"{hard}: ERROR")), TextChannelId, Arg.Any<CancellationToken>());
+                .SendMessageAsync(Arg.Is<string>(m => m!.Contains($"{hard}: not available today, yesterday's challenge stays open")), TextChannelId, Arg.Any<CancellationToken>());
         }
         finally
         {
@@ -191,7 +191,7 @@ public sealed class DailyChallengeUseCaseIntegrationTests(PostgresFixture fixtur
             await host.Mock<IDiscordMessageAccess>()
                 .Received()
                 .SendMessageAsync(
-                    Arg.Is<string>(m => m!.Contains("No new challenges could be created")),
+                    Arg.Is<string>(m => m!.Contains("No new challenges are available today. Yesterday's challenges stay open.")),
                     TextChannelId,
                     Arg.Any<CancellationToken>());
         }
