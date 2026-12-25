@@ -18,7 +18,11 @@ public sealed class NewStrikeNotifierTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
+    private static readonly ActivityRequirementResult Streak = new(ClubXpActivityKind.DailyChallengeOrDuel, 4, 6, 6);
+    private static readonly ActivityRequirementResult Missions = new(ClubXpActivityKind.BoardMission, 1, 2, 2);
+
     private readonly List<(ulong DiscordUserId, string Message)> _sent = [];
+    private readonly IDiscordMessageAccess _channels = Substitute.For<IDiscordMessageAccess>();
     private readonly IDiscordDirectMessageAccess _directMessages = Substitute.For<IDiscordDirectMessageAccess>();
     private readonly IClubMemberRepository _members = Substitute.For<IClubMemberRepository>();
     private readonly ISender _mediator = Substitute.For<ISender>();
@@ -87,6 +91,50 @@ public sealed class NewStrikeNotifierTests
     }
 
     [Fact]
+    public async Task AMemberWithAPrivateChannel_IsToldThere_AndOnlyTheyArePinged()
+    {
+        ArrangeMember(discordUserId: 7, channelId: 70);
+        ArrangeMember(discordUserId: 3, channelId: 30, userId: "user-3");
+
+        await CreateNotifier().NotifyAddedByAdminAsync(ClubMemberStrike.Create("u", Now), CancellationToken.None);
+        await NotifyAfterCheckAsync(Status(3, targetAchieved: false));
+
+        await AssertPostedAsync(channelId: 70, discordUserId: 7);
+        await AssertPostedAsync(channelId: 30, discordUserId: 3);
+        _sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AFailedPostInThePrivateChannel_FallsBackToADirectMessage()
+    {
+        ArrangeMember(discordUserId: 7, channelId: 70);
+        _channels.SendMessageAsync(default!, default, default(MessageMentions)!)
+            .ReturnsForAnyArgs<ulong>(_ => throw new InvalidOperationException("channel deleted"));
+
+        await CreateNotifier().NotifyAddedByAdminAsync(ClubMemberStrike.Create("u", Now), CancellationToken.None);
+
+        _sent.Should().ContainSingle().Which.DiscordUserId.Should().Be(7UL);
+    }
+
+    [Fact]
+    public async Task SomeoneInNoClub_GetsADirectMessage_NotOneInTheirArchivedChannel()
+    {
+        ArrangeMember(discordUserId: 7, channelId: 70, inClub: false);
+
+        await CreateNotifier().NotifyAddedByAdminAsync(ClubMemberStrike.Create("u", Now), CancellationToken.None);
+
+        _sent.Should().ContainSingle();
+        _channels.ReceivedCalls().Should().BeEmpty();
+    }
+
+    private Task AssertPostedAsync(ulong channelId, ulong discordUserId) =>
+        _channels.Received(1).SendMessageAsync(
+            Arg.Is<string>(m => m.StartsWith($"<@{discordUserId}>") && m.Contains("strike")),
+            channelId,
+            Arg.Is<MessageMentions>(m => m.UserIds.Single() == discordUserId && m.RoleIds.Count == 0 && !m.Everyone),
+            Arg.Any<CancellationToken>());
+
+    [Fact]
     public async Task AddedByAdmin_NeverThrows()
     {
         _members.ReadClubMemberByUserIdAsync(default!).ReturnsForAnyArgs<ClubMember?>(_ => throw new InvalidOperationException("db"));
@@ -98,14 +146,22 @@ public sealed class NewStrikeNotifierTests
 
     [Fact]
     public Task Texts() => VerifyXunit.Verifier.Verify(string.Join("\n\n----------\n\n",
-        StrikeTexts.MissedWeeklyCheck("My_Club", "streak 4/6 · club missions 1/2", null, 1, 2, Now.AddDays(60)),
-        StrikeTexts.MissedWeeklyCheck("Club", "club missions 0/1", "Excused", 3, 2, Now.AddDays(60)),
+        StrikeTexts.MissedWeeklyCheck("My_Club", [Streak], null, 1, 2, Now.AddDays(60)),
+        StrikeTexts.MissedWeeklyCheck("Club", [Streak, Missions], null, 2, 2, Now.AddDays(60)),
+        StrikeTexts.MissedWeeklyCheck("Club", [Streak, Missions, new(null, 160, 200, 200)], null, 2, 2, Now.AddDays(60)),
+        StrikeTexts.MissedWeeklyCheck("Club", [new(ClubXpActivityKind.BoardMission, 0, 1, 2)], "Excused", 3, 2, Now.AddDays(60)),
         StrikeTexts.AddedByAdmin(Now, 2, 2, Now.AddDays(60))));
 
-    private void ArrangeMember(ulong? discordUserId)
+    private void ArrangeMember(ulong? discordUserId, ulong? channelId = null, bool inClub = true, string userId = "u")
     {
-        _members.ReadClubMemberByUserIdAsync("u", Arg.Any<CancellationToken>())
-            .Returns(ClubMember.Create(GeoGuessrUser.Create("u", "Nick", discordUserId), Guid.NewGuid(), 0, Now));
+        var member = ClubMember.Create(GeoGuessrUser.Create(userId, "Nick", discordUserId), Guid.NewGuid(), 0, Now);
+        member.SetPrivateTextChannelId(channelId);
+        if (!inClub)
+        {
+            member.SyncFromApi(null, 0, Now);
+        }
+
+        _members.ReadClubMemberByUserIdAsync(userId, Arg.Any<CancellationToken>()).Returns(member);
         _mediator.Send(Arg.Any<GetMemberStrikesAndExcusesQuery>(), Arg.Any<CancellationToken>())
             .Returns(new MemberStrikesAndExcuses(2, [new ActiveStrike(Now, Now.AddDays(60))], []));
     }
@@ -114,7 +170,7 @@ public sealed class NewStrikeNotifierTests
         CreateNotifier().NotifyAfterCheckAsync(statuses, "Club", 2, Now, CancellationToken.None);
 
     private NewStrikeNotifier CreateNotifier() =>
-        new(_directMessages, _members, _mediator, new ActivityCheckerConfigurationBuilder().BuildOptions(),
+        new(_channels, _directMessages, _members, _mediator, new ActivityCheckerConfigurationBuilder().BuildOptions(),
             new FakeTimeProvider(Now), NullLogger<NewStrikeNotifier>.Instance);
 
     private static ClubMemberActivityStatus Status(ulong? discordUserId, bool targetAchieved) =>

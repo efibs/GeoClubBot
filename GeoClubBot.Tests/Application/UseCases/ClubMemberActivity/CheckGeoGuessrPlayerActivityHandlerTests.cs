@@ -328,7 +328,7 @@ public sealed class CheckGeoGuessrPlayerActivityHandlerTests
                 _missionClaims, _messageSender,
                 Options.Create(new MissionClaimTrackingConfiguration { Schedule = "0 0 * ? * * *" })),
             new NewStrikeNotifier(
-                _directMessages, _clubMembers, _mediator, Options.Create(_activityConfig), TimeProvider.System,
+                Substitute.For<IDiscordMessageAccess>(), _directMessages, _clubMembers, _mediator, Options.Create(_activityConfig), TimeProvider.System,
                 NullLogger<NewStrikeNotifier>.Instance),
             _excuses,
             _history,
