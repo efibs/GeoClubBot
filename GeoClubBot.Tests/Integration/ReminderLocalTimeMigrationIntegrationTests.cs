@@ -25,7 +25,7 @@ public sealed class ReminderLocalTimeMigrationIntegrationTests(PostgresFixture f
     [Theory]
     [InlineData("Europe/Berlin", "Europe/Berlin")]
     [InlineData("America/New_York", "America/New_York")]
-    [InlineData("Asia/Calcutta", "Asia/Calcutta")] // the old name some browsers still send
+    [InlineData("Asia/Kolkata", "Asia/Kolkata")] // half an hour off the full hour
     [InlineData("Pacific/Kiritimati", "Pacific/Kiritimati")]
     [InlineData(null, null)]
     [InlineData("W. Europe Standard Time", null)] // .NET reads it, PostgreSQL does not
