@@ -43,7 +43,7 @@ public partial class ReleaseNotesAdminModule(ISender mediator, ILogger<ReleaseNo
         ExecuteAsync(async ct =>
         {
             var result = await Mediator.Send(new DraftReleaseNotesCommand(Context.User.Id, from, to), ct).ConfigureAwait(false);
-            await FollowupAsync(result.IsFailure ? FailureText(result.Error) : DraftReply(result.Value), ephemeral: true,
+            await FollowupAsync(result.IsFailure ? FriendlyMessageFor(result.Error) : DraftReply(result.Value), ephemeral: true,
                     allowedMentions: AllowedMentions.None)
                 .ConfigureAwait(false);
         }, ephemeral: true, failureMessage: "The release notes could not be drafted. Please check the logs.");
@@ -61,7 +61,7 @@ public partial class ReleaseNotesAdminModule(ISender mediator, ILogger<ReleaseNo
             var result = await Mediator.Send(new PublishReleaseNotesCommand(notesId, Context.User.Id), ct).ConfigureAwait(false);
             await FollowupAsync(
                     result.IsFailure
-                        ? FailureText(result.Error)
+                        ? FriendlyMessageFor(result.Error)
                         : string.Create(CultureInfo.InvariantCulture, $"📣 Published in <#{result.Value.ChannelId}>."),
                     ephemeral: true,
                     allowedMentions: AllowedMentions.None)
@@ -81,7 +81,7 @@ public partial class ReleaseNotesAdminModule(ISender mediator, ILogger<ReleaseNo
             var result = await Mediator.Send(new DiscardReleaseNotesCommand(notesId, Context.User.Id), ct).ConfigureAwait(false);
             await FollowupAsync(
                     result.IsFailure
-                        ? FailureText(result.Error)
+                        ? FriendlyMessageFor(result.Error)
                         : "🗑️ Discarded. The next notes start after this version; `/release-notes-admin draft` can still redo them.",
                     ephemeral: true)
                 .ConfigureAwait(false);
@@ -99,7 +99,7 @@ public partial class ReleaseNotesAdminModule(ISender mediator, ILogger<ReleaseNo
 
             var result = await Mediator.Send(new RegenerateReleaseNotesCommand(notesId, Context.User.Id), ct).ConfigureAwait(false);
             await FollowupAsync(
-                    result.IsFailure ? FailureText(result.Error)
+                    result.IsFailure ? FriendlyMessageFor(result.Error)
                     : result.Value.Problem is { } problem ? $"The notes stay as they were: {problem}."
                     : "🔄 The AI wrote the notes again.",
                     ephemeral: true)
@@ -121,7 +121,7 @@ public partial class ReleaseNotesAdminModule(ISender mediator, ILogger<ReleaseNo
             var text = await Mediator.Send(new ReadReleaseNotesTextQuery(notesId, Context.User.Id)).ConfigureAwait(false);
             if (text.IsFailure)
             {
-                await RespondAsync(FailureText(text.Error), ephemeral: true).ConfigureAwait(false);
+                await RespondAsync(FriendlyMessageFor(text.Error), ephemeral: true).ConfigureAwait(false);
                 return;
             }
 
@@ -145,7 +145,7 @@ public partial class ReleaseNotesAdminModule(ISender mediator, ILogger<ReleaseNo
             }
 
             var result = await Mediator.Send(new EditReleaseNotesCommand(notesId, Context.User.Id, form.Text), ct).ConfigureAwait(false);
-            await FollowupAsync(result.IsFailure ? FailureText(result.Error) : "✏️ The draft shows your text now.", ephemeral: true)
+            await FollowupAsync(result.IsFailure ? FriendlyMessageFor(result.Error) : "✏️ The draft shows your text now.", ephemeral: true)
                 .ConfigureAwait(false);
         }, ephemeral: true, failureMessage: "Your text could not be saved. Please check the logs.");
 
@@ -187,10 +187,6 @@ public partial class ReleaseNotesAdminModule(ISender mediator, ILogger<ReleaseNo
 
     private static int? ParseId(string id) =>
         int.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
-
-    /// <summary>Unlike the general wording, says why: switched off, or not an admin.</summary>
-    private static string FailureText(Error error) =>
-        error.Type == ErrorType.Forbidden ? error.Message : FriendlyMessageFor(error);
 
     [LoggerMessage(LogLevel.Error, "Failed to open the release notes form for {Id}.")]
     static partial void LogEditFormFailed(ILogger logger, Exception ex, string id);

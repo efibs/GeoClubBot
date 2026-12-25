@@ -46,7 +46,7 @@ public partial class ClubChatForwardingModule(ISender mediator, ILogger<ClubChat
 
             if (draft.IsFailure)
             {
-                await RespondAsync(FailureText(draft.Error), ephemeral: true).ConfigureAwait(false);
+                await RespondAsync(FriendlyMessageFor(draft.Error), ephemeral: true).ConfigureAwait(false);
                 return;
             }
 
@@ -83,7 +83,7 @@ public partial class ClubChatForwardingModule(ISender mediator, ILogger<ClubChat
 
             if (result.IsFailure)
             {
-                await FollowupAsync(FailureText(result.Error), ephemeral: true).ConfigureAwait(false);
+                await FollowupAsync(FriendlyMessageFor(result.Error), ephemeral: true).ConfigureAwait(false);
                 return;
             }
 
@@ -184,10 +184,6 @@ public partial class ClubChatForwardingModule(ISender mediator, ILogger<ClubChat
         { } user => user.GlobalName ?? user.Username,
         _ => "unknown",
     };
-
-    /// <summary>Unlike the general wording, says why a forward was refused: off, or not an admin.</summary>
-    private static string FailureText(Utilities.Error error) =>
-        error.Type == Utilities.ErrorType.Forbidden ? error.Message : FriendlyMessageFor(error);
 
     private static string Truncate(string text, int length) => text.Length <= length ? text : text[..(length - 1)] + "…";
 

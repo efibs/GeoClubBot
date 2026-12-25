@@ -79,7 +79,8 @@ Three helpers in the Discord layer already exist for this — use them instead o
 new mapping code:
 
 - `ClubBotInteractionModule.FollowupFailureAsync(Error error)`
-  follows up with the friendly text derived from the error's `Type`, seen by the member only
+  follows up with the error's own `Message` (a general text for `Unexpected` errors or an empty message), seen by
+  the member only. So write messages, refusals (`Forbidden`) included, for members: no ids, codes or internals
 - `ClubBotInteractionModule.FollowupErrorAsync(string message)` does the same with your own text. In a command
   that answers publicly, `FollowupAsync(..., ephemeral: true)` would show the error to the whole channel
 - `ClubBotInteractionModule.FriendlyMessageFor(Error error)` is the same mapper as a
