@@ -19,6 +19,7 @@ using UseCases.UseCases.DailyMissionReminder;
 using UseCases.UseCases.GeoGuessrAccountLinking;
 using UseCases.UseCases.MissionBoard;
 using UseCases.UseCases.RankedSystem;
+using UseCases.UseCases.Strikes;
 using Utilities;
 
 namespace GeoClubBot.Controllers;
@@ -233,6 +234,29 @@ public class ActivityController(
             .ConfigureAwait(false);
 
         return Ok(ActivityMemberDtoAssembler.AssembleWeekActivity(activity));
+    }
+
+    /// <summary>
+    /// The viewer's own active strikes and their current and upcoming excuses. Whose they are comes from the
+    /// token alone, so nobody can ask for someone else's.
+    /// </summary>
+    [HttpGet("me/strikes")]
+    public async Task<ActionResult<MyStrikesDto>> GetMyStrikes(
+        ActivityViewerResolver viewerResolver,
+        ISender mediator,
+        CancellationToken cancellationToken)
+    {
+        var viewer = await viewerResolver.ResolveAsync(User, cancellationToken).ConfigureAwait(false);
+        if (viewer is null)
+        {
+            return this.ToProblemDetails(NotLinkedError);
+        }
+
+        var own = await mediator
+            .Send(new GetMemberStrikesAndExcusesQuery(viewer.UserId), cancellationToken)
+            .ConfigureAwait(false);
+
+        return Ok(ActivityMemberDtoAssembler.AssembleMyStrikes(own));
     }
 
     /// <summary>The viewer's GeoGuessr profile plus ranked stats (fetched live from GeoGuessr).</summary>

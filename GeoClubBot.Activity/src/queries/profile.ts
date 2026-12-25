@@ -1,6 +1,12 @@
 import { type Ref } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
-import { ApiError, fetchMyActivity, fetchMyCurrentActivity, fetchMyProfile } from '../api';
+import {
+  ApiError,
+  fetchMyActivity,
+  fetchMyCurrentActivity,
+  fetchMyProfile,
+  fetchMyStrikes,
+} from '../api';
 import { refreshIntervalMs } from '../config';
 import { queryKeys } from './keys';
 
@@ -43,6 +49,16 @@ export function useMyCurrentActivityQuery(enabled: Ref<boolean>) {
   return useQuery({
     queryKey: queryKeys.myCurrentActivity,
     queryFn: () => orNullOn404(fetchMyCurrentActivity),
+    enabled,
+    refetchInterval: refreshIntervalMs,
+  });
+}
+
+/** The viewer's own active strikes and their current and upcoming excuses. */
+export function useMyStrikesQuery(enabled: Ref<boolean>) {
+  return useQuery({
+    queryKey: queryKeys.myStrikes,
+    queryFn: () => orNullOn404(fetchMyStrikes),
     enabled,
     refetchInterval: refreshIntervalMs,
   });

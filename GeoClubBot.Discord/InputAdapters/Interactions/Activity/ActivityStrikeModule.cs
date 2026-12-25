@@ -23,37 +23,38 @@ public partial class ActivityModule
         private readonly TimeSpan _strikeDecayTimeSpan = activityCheckerOptions.Value.StrikeDecayTimeSpan;
 
         [SlashCommand("add", "Give a member a strike by hand")]
-        public async Task CreateStrikeAsync(
+        public Task CreateStrikeAsync(
             [Autocomplete(typeof(MemberAutocompleteHandler))][Summary(description: "The member, as suggested")] string member,
             [Summary(description: "The strike's date, as YYYY-MM-DD; today if left out")]
-            DateTime? strikeDate = null)
-        {
-            var now = DateTimeOffset.UtcNow;
-            var date = StrikeDateOf(strikeDate, now);
-
-            var user = await ReadPickedUserAsync(member).ConfigureAwait(false);
-            if (user is null)
+            DateTime? strikeDate = null) =>
+            // Deferred, because the member is messaged before this answers.
+            ExecuteAsync(async ct =>
             {
-                await RespondAsync(UnknownMemberMessage, ephemeral: true).ConfigureAwait(false);
-                return;
-            }
+                var now = DateTimeOffset.UtcNow;
+                var date = StrikeDateOf(strikeDate, now);
 
-            var result = await Mediator
-                .Send(new AddStrikeCommand(user.UserId, date))
-                .ConfigureAwait(false);
+                var user = await ReadPickedUserAsync(member, ct).ConfigureAwait(false);
+                if (user is null)
+                {
+                    await FollowupErrorAsync(UnknownMemberMessage).ConfigureAwait(false);
+                    return;
+                }
 
-            if (result.IsFailure)
-            {
-                await RespondAsync($"The strike could not be added: {FriendlyMessageFor(result.Error)}",
-                    ephemeral: true).ConfigureAwait(false);
-            }
-            else
-            {
-                await RespondAsync(
-                    StrikeAndExcuseMessages.StrikeAdded(user.Nickname, date, _strikeDecayTimeSpan, now))
+                var result = await Mediator
+                    .Send(new AddStrikeCommand(user.UserId, date), ct)
                     .ConfigureAwait(false);
-            }
-        }
+
+                if (result.IsFailure)
+                {
+                    await FollowupErrorAsync($"The strike could not be added: {FriendlyMessageFor(result.Error)}")
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                await FollowupAsync(
+                        StrikeAndExcuseMessages.StrikeAdded(user.Nickname, date, _strikeDecayTimeSpan, now))
+                    .ConfigureAwait(false);
+            });
 
         [SlashCommand("read", "The strikes a member has now")]
         public async Task ReadStrikesAsync(

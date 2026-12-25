@@ -5,11 +5,13 @@ using Discord.Interactions.Builders;
 using Entities;
 using GeoClubBot.Discord.InputAdapters.Interactions.Base;
 using GeoClubBot.Discord.InputAdapters.Interactions.Help;
+using GeoClubBot.Discord.Services;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UseCases.UseCases.ClubMemberActivity;
 using UseCases.UseCases.GeoGuessrAccountLinking;
+using UseCases.UseCases.Strikes;
 
 namespace GeoClubBot.Discord.InputAdapters.Interactions.Activity;
 
@@ -86,6 +88,33 @@ public class MyActivityModule(
             },
             ephemeral: true,
             failureMessage: "Failed to retrieve your activity (internal error). Please try again later. If the issue persists, please contact an admin.");
+
+    [SlashCommand("strikes", "Your active strikes, when they expire, and your excuses")]
+    [HelpDetail("Only you see the answer. I also message you privately when you get a strike. Needs your account linked.")]
+    public Task Strikes() =>
+        ExecuteAsync(
+            async ct =>
+            {
+                var geoGuessrUser = await Mediator
+                    .Send(new GetLinkedGeoGuessrUserQuery(Context.User.Id), ct)
+                    .ConfigureAwait(false);
+
+                if (geoGuessrUser.IsFailure)
+                {
+                    await SendNotLinkedAsync().ConfigureAwait(false);
+                    return;
+                }
+
+                var own = await Mediator
+                    .Send(new GetMemberStrikesAndExcusesQuery(geoGuessrUser.Value.UserId), ct)
+                    .ConfigureAwait(false);
+
+                await Context.Interaction
+                    .SendPrivateListAsync(OwnStrikesFormatter.Render(own, DateTimeOffset.UtcNow))
+                    .ConfigureAwait(false);
+            },
+            ephemeral: true,
+            failureMessage: "Failed to retrieve your strikes (internal error). Please try again later. If the issue persists, please contact an admin.");
 
     private Task SendNotLinkedAsync() =>
         FollowupAsync("You have not yet linked your GeoGuessr account to this Discord account.\n\n" +

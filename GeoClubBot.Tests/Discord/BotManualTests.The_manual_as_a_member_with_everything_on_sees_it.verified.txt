@@ -88,6 +88,9 @@ Needs your account linked.
 - `days` *(optional, default 7)* — How many days back to include, up to 14
 A rolling window instead of the check week, so no requirements. GeoGuessr's feed reaches back about two weeks. Needs your account linked.
 
+**`/my-activity strikes`** — Your active strikes, when they expire, and your excuses
+Only you see the answer. I also message you privately when you get a strike. Needs your account linked.
+
 # 🏆 Club stats
 How the club is doing today, and this week's mission boards.
 

@@ -320,6 +320,9 @@ API + Discord (controllers, slash command modules)
   difference for older snapshots. Kind names in config are validated at start-up.
   The report mentions (and may ping) only linked members who got a strike in this check; the formatter
   splits it with `ListMessages` and names the allowed ids per message.
+- **Strike messages** (#635): `NewStrikeNotifier` DMs a linked member about a new strike (weekly check, `AddStrikeCommand`),
+  always after an explicit `SaveChangesAsync` and never throwing; `GetMemberStrikesAndExcusesQuery` is what members see of
+  themselves (`/my-activity strikes`, `GET me/strikes`).
 - **Result type**: Use cases return `Result<T>` / `Error` (`Utilities/Result.cs`) instead of throwing for expected failures. `Error.Type` (`ErrorType.NotFound`, `Validation`, `Conflict`, `Forbidden`, `Unauthorized`, `Unexpected`) is mapped to HTTP status codes by the `ResultExtensions` middleware in `GeoClubBot.API/Middleware/`.
 - **AI assistant** (optional, `AI:Active`): retrieval first, then optional tool calls. The question goes
   out with its retrieved excerpts and three tools declared — `search_guides`, `read_guide`,

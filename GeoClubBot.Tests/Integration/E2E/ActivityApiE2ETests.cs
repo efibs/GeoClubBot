@@ -86,6 +86,52 @@ public sealed class ActivityApiE2ETests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GET_my_strikes_requires_authentication()
+    {
+        var response = await _client.GetAsync("/api/v1/activity/me/strikes");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task GET_my_strikes_returns_404_for_an_unlinked_viewer()
+    {
+        var response = await _client.SendAsync(AuthorizedGet("/api/v1/activity/me/strikes", ValidToken));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task GET_my_strikes_returns_the_viewers_own_only()
+    {
+        await SeedClubAsync(_mainClubId, "Main Club");
+        await SeedMemberAsync(_viewerUserId, "ViewerNick", _viewerDiscordId, _mainClubId);
+        var otherUserId = Guid.NewGuid().ToString("N")[..24];
+        await SeedMemberAsync(otherUserId, "Other", (ulong)Random.Shared.NextInt64(1, long.MaxValue), _mainClubId);
+        var now = DateTimeOffset.UtcNow;
+        await using (var db = _fixture.CreateDbContext())
+        {
+            db.AddRange(
+                ClubMemberStrike.Create(_viewerUserId, now.AddDays(-1)),
+                ClubMemberStrike.Create(otherUserId, now.AddDays(-2)),
+                ClubMemberExcuse.Create(_viewerUserId, now, now.AddDays(3)),
+                ClubMemberExcuse.Create(otherUserId, now, now.AddDays(4)));
+            await db.SaveChangesAsync();
+        }
+
+        // Asking for someone else changes nothing.
+        var response = await _client.SendAsync(
+            AuthorizedGet($"/api/v1/activity/me/strikes?userId={otherUserId}", ValidToken));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var dto = await response.Content.ReadFromJsonAsync<MyStrikesDto>();
+        dto!.Strikes.Should().ContainSingle().Which.GivenAt.Should().BeCloseTo(now.AddDays(-1), TimeSpan.FromSeconds(1));
+        dto.Strikes[0].ExpiresAt.Should().BeAfter(dto.Strikes[0].GivenAt);
+        dto.Excuses.Should().ContainSingle().Which.To.Should().BeCloseTo(now.AddDays(3), TimeSpan.FromSeconds(1));
+        dto.MaxNumStrikes.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
     public async Task GET_config_returns_the_public_discord_client_id()
     {
         // Anonymous: the frontend fetches the (public) client id at runtime before the OAuth handshake,

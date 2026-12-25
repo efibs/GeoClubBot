@@ -25,6 +25,8 @@ test('switches between the member tabs', async ({ page }) => {
   await expect(page.getByTestId('my-week-panel')).toContainText('missions');
   await expect(page.getByTestId('my-week-panel').locator('.requirement.met')).toHaveCount(1);
   await expect(page.getByTestId('my-activity-panel')).toContainText('4,200 XP');
+  await expect(page.getByTestId('my-strikes-panel')).toContainText('1 of 2 strikes');
+  await expect(page.getByTestId('my-strikes-panel')).toContainText('Jul 1, 2026 → Jul 10, 2026');
   // The seven days of baseWeekActivity: the streak kept on 5, missions on 2.
   const dayStrip = page.getByTestId('day-strip');
   await expect(dayStrip.locator('.day-cell')).toHaveCount(7);

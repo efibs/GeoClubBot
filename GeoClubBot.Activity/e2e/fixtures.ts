@@ -233,6 +233,15 @@ export async function mockMemberTabs(page: Page): Promise<void> {
   await page.route('**/api/v1/activity/me/profile', (route) =>
     route.fulfill({ json: baseProfile }),
   );
+  await page.route('**/api/v1/activity/me/strikes', (route) =>
+    route.fulfill({
+      json: {
+        maxNumStrikes: 2,
+        strikes: [{ givenAt: '2026-06-20T12:00:00Z', expiresAt: '2026-12-15T12:00:00Z' }],
+        excuses: [{ from: '2026-07-01T00:00:00Z', to: '2026-07-10T23:59:59Z' }],
+      },
+    }),
+  );
   await page.route('**/api/v1/activity/me/activity**', (route) =>
     route.fulfill({ json: baseWeekActivity }),
   );

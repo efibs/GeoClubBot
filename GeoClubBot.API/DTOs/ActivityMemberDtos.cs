@@ -67,6 +67,18 @@ public record DayActivityDto(DateOnly Date, bool ChallengeDone, int BoardMission
 /// <summary>One weekly requirement, e.g. <c>streak 4/6</c>. <see cref="Label"/> is lower-case and short.</summary>
 public record RequirementDto(string Label, int Actual, int Target, bool Met);
 
+/// <summary>
+/// The viewer's own active strikes, with how many their club allows, and their current and upcoming excuses.
+/// </summary>
+public record MyStrikesDto(
+    int MaxNumStrikes,
+    IReadOnlyList<MyStrikeDto> Strikes,
+    IReadOnlyList<MyExcuseDto> Excuses);
+
+public record MyStrikeDto(DateTimeOffset GivenAt, DateTimeOffset ExpiresAt);
+
+public record MyExcuseDto(DateTimeOffset From, DateTimeOffset To);
+
 /// <summary>The viewer's GeoGuessr profile, with ranked stats when the player has any.</summary>
 public record ProfileDto(
     string Nickname,

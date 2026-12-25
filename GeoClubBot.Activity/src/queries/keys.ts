@@ -10,6 +10,7 @@ export const queryKeys = {
   profile: ['profile'] as const,
   myActivity: ['my-activity'] as const,
   myCurrentActivity: ['my-current-activity'] as const,
+  myStrikes: ['my-strikes'] as const,
   reminders: ['reminders'] as const,
   admin: {
     lastCheckTime: ['admin', 'last-check-time'] as const,
