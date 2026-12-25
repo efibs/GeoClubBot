@@ -29,7 +29,7 @@ public sealed class StartAccountLinkingHandler(IAccountLinkingRequestRepository 
         {
             return Error.Conflict(
                 "account_linking.in_progress",
-                "An account-linking request is already in progress for this Discord user.");
+                "You already have an open linking request. Cancel it first to start over.");
         }
 
         var oneTimePassword = OneTimePasswordGenerator.Next();

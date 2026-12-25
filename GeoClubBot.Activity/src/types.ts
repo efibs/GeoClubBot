@@ -56,6 +56,12 @@ export interface LinkRequestDto {
   oneTimePassword: string;
 }
 
+// An admin the viewer may send their one-time password to, inside GeoGuessr.
+export interface LinkingAdminDto {
+  name: string;
+  profileUrl: string;
+}
+
 export interface MeDto {
   // Discord ids are serialized as strings (snowflakes exceed the safe JS integer range).
   discordUserId: string;
@@ -64,6 +70,8 @@ export interface MeDto {
   linked: LinkedAccountDto | null;
   club: ClubDto | null;
   openLinkRequest: LinkRequestDto | null;
+  // Empty when none are configured: the member is then told to message "a club admin".
+  linkingAdmins: LinkingAdminDto[];
 }
 
 // --- Member tabs — mirror GeoClubBot.API/DTOs/ActivityMemberDtos.cs ---

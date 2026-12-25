@@ -1,8 +1,9 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.RegularExpressions;
 
 namespace Configuration;
 
-public class GeoGuessrAccountLinkingConfiguration
+public partial class GeoGuessrAccountLinkingConfiguration : IValidatableObject
 {
     public const string SectionName = "GeoGuessrAccountLinking";
 
@@ -11,6 +12,12 @@ public class GeoGuessrAccountLinkingConfiguration
 
     [Required]
     public required ulong HasLinkedRoleId { get; set; }
+
+    /// <summary>
+    /// The admins members may send their one-time password to, named with a link to their GeoGuessr profile
+    /// (#639). Empty: members are told to message "an admin".
+    /// </summary>
+    public List<AccountLinkingAdmin> Admins { get; set; } = [];
 
     /// <summary>
     /// Whether the start-up sync is followed by a sweep that unlinks linked members who left the server
@@ -41,4 +48,38 @@ public class GeoGuessrAccountLinkingConfiguration
     public string ExpirySchedule { get; set; } = "0 0 4 ? * * *";
 
     public TimeSpan RequestLifetime => TimeSpan.FromDays(RequestLifetimeDays);
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        for (var i = 0; i < Admins.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(Admins[i].Name))
+            {
+                yield return new ValidationResult(
+                    $"{SectionName}:{nameof(Admins)}:{i}:{nameof(AccountLinkingAdmin.Name)} must not be empty.",
+                    [nameof(Admins)]);
+            }
+
+            if (!GeoGuessrUserIdRegex().IsMatch(Admins[i].GeoGuessrUserId ?? string.Empty))
+            {
+                yield return new ValidationResult(
+                    $"{SectionName}:{nameof(Admins)}:{i}:{nameof(AccountLinkingAdmin.GeoGuessrUserId)} must be the 24 " +
+                    "characters (0-9, a-f) at the end of the admin's GeoGuessr profile link.",
+                    [nameof(Admins)]);
+            }
+        }
+    }
+
+    [GeneratedRegex(@"^[0-9a-f]{24}\z")]
+    private static partial Regex GeoGuessrUserIdRegex();
+}
+
+/// <summary>An admin members may send their one-time password to, inside GeoGuessr.</summary>
+public class AccountLinkingAdmin
+{
+    /// <summary>The name members see.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>The end of their GeoGuessr profile link.</summary>
+    public string GeoGuessrUserId { get; set; } = string.Empty;
 }

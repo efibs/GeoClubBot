@@ -62,11 +62,14 @@ export function deleteReminder(id: string): Promise<void> {
   return request<void>(`/me/reminders/${id}`, { method: 'DELETE' });
 }
 
-/** Starts the account-linking flow; the response carries the viewer's one-time password. */
-export function startLinkRequest(geoGuessrUserId: string): Promise<LinkRequestDto> {
+/**
+ * Starts the account-linking flow; the response carries the viewer's one-time password. The backend
+ * reads the user id out of whatever form of profile link (or bare id) the viewer typed.
+ */
+export function startLinkRequest(profileLink: string): Promise<LinkRequestDto> {
   return request<LinkRequestDto>('/me/link-request', {
     method: 'POST',
-    body: JSON.stringify({ geoGuessrUserId }),
+    body: JSON.stringify({ geoGuessrUserId: profileLink }),
   });
 }
 

@@ -149,6 +149,7 @@ public class ActivityController(
         ActivityViewerResolver viewerResolver,
         IClubRepository clubRepository,
         IAuthorizationService authorizationService,
+        IOptions<GeoGuessrAccountLinkingConfiguration> linkingConfig,
         ISender mediator,
         CancellationToken cancellationToken)
     {
@@ -183,7 +184,9 @@ public class ActivityController(
             club is null ? null : ClubDtoAssembler.AssembleDto(club),
             openRequest.IsSuccess
                 ? new LinkRequestDto(openRequest.Value.GeoGuessrUserId, openRequest.Value.OneTimePassword)
-                : null);
+                : null,
+            [.. linkingConfig.Value.Admins
+                .Select(admin => new LinkingAdminDto(admin.Name, GeoGuessrProfileLink.For(admin.GeoGuessrUserId)))]);
 
         return Ok(dto);
     }
@@ -428,7 +431,11 @@ public class ActivityController(
             return Unauthorized();
         }
 
-        var geoGuessrUserId = request.GeoGuessrUserId.Trim();
+        if (!GeoGuessrProfileLink.TryParseUserId(request.GeoGuessrUserId, out var geoGuessrUserId))
+        {
+            return this.ToProblemDetails(Error.Validation(
+                "account_linking.invalid_profile_link", GeoGuessrProfileLink.InvalidMessage));
+        }
 
         // Pre-checks mirroring GeoGuessrAccountLinkPublicModule: neither side may already be
         // linked, and only one open request per user.

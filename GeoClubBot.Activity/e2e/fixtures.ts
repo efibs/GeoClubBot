@@ -7,6 +7,7 @@ export const memberMe = {
   linked: { geoGuessrUserId: 'gg-1', nickname: 'You' },
   club: { name: 'Globetrotters', level: 12 },
   openLinkRequest: null,
+  linkingAdmins: [],
 };
 
 /** The same viewer with the admin flag — used to exercise the admin tab/area. */

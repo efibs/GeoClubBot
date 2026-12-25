@@ -11,6 +11,20 @@ export interface AuthResult {
 const STEP_TIMEOUT_MS = 15_000;
 const AUTHORIZE_TIMEOUT_MS = 20_000;
 
+let discordSdk: DiscordSDK | null = null;
+
+/**
+ * Opens a page outside the activity. Discord blocks plain links in its iframe, so inside Discord the
+ * client is asked to open it; in bypass mode it is an ordinary new tab.
+ */
+export async function openExternalLink(url: string): Promise<void> {
+  if (discordSdk) {
+    await discordSdk.commands.openExternalLink({ url });
+  } else {
+    window.open(url, '_blank', 'noopener');
+  }
+}
+
 /** Rejects with a descriptive error if the wrapped promise hasn't settled in time. */
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return Promise.race([
@@ -48,6 +62,7 @@ export async function initializeDiscord(onStep?: (step: string) => void): Promis
   }
 
   const sdk = new DiscordSDK(clientId);
+  discordSdk = sdk;
 
   onStep?.('Connecting to Discord…');
   console.info('[activity] sdk.ready()…');

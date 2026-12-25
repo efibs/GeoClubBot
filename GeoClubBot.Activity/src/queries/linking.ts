@@ -10,7 +10,7 @@ import { queryKeys } from './keys';
 export function useStartLinkMutation() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (geoGuessrUserId: string) => startLinkRequest(geoGuessrUserId),
+    mutationFn: (profileLink: string) => startLinkRequest(profileLink),
     onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.session }),
   });
 }
