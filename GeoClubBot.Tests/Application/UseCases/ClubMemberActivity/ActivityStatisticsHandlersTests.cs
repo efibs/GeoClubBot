@@ -190,12 +190,12 @@ public sealed class ActivityStatisticsHandlersTests
     public async Task Player_SummarisesTheGainsBetweenSnapshots()
     {
         MemberExists(ClubId);
-        // Gains: 40, 10, 20, 30 — sorted only by time, as the quartiles are taken from that order.
+        // Gains in time order: 40, 10, 20, 30. The quartiles are taken from them sorted by size (#636).
         PlayerHistoryIs(Entry("a", 3, 170), Entry("a", 0, 100), Entry("a", 4, 200), Entry("a", 1, 140), Entry("a", 2, 150));
 
         var stats = await CreateHandler().Handle(new PlayerStatisticsQuery(UserId), CancellationToken.None);
 
-        stats.Value.Should().Be(new PlayerStatistics(Nickname, Start, 4, 25, 10, 10, 20, 30, 40));
+        stats.Value.Should().Be(new PlayerStatistics(Nickname, Start, 4, 25, 10, 20, 30, 40, 40));
     }
 
     [Fact]
@@ -208,6 +208,6 @@ public sealed class ActivityStatisticsHandlersTests
 
         var stats = await CreateHandler().Handle(new PlayerStatisticsQuery(UserId), CancellationToken.None);
 
-        stats.Value.Should().Be(new PlayerStatistics(Nickname, Start.AddDays(70), 2, 80, 60, 100, 60, 60, 100));
+        stats.Value.Should().Be(new PlayerStatistics(Nickname, Start.AddDays(70), 2, 80, 60, 60, 100, 100, 100));
     }
 }
