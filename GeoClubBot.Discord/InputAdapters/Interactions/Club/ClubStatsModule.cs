@@ -36,7 +36,7 @@ public partial class ClubStatsModule(
             {
                 if (!ClubOption.TryParse(club, out var clubId))
                 {
-                    await FollowupAsync(ClubOption.UnknownClubMessage, ephemeral: true).ConfigureAwait(false);
+                    await FollowupErrorAsync(ClubOption.UnknownClubMessage).ConfigureAwait(false);
                     return;
                 }
 
@@ -46,7 +46,7 @@ public partial class ClubStatsModule(
 
                 if (result.ClubName is null)
                 {
-                    await FollowupAsync(ClubOption.UnknownClubMessage, ephemeral: true).ConfigureAwait(false);
+                    await FollowupErrorAsync(ClubOption.UnknownClubMessage).ConfigureAwait(false);
                     return;
                 }
 
@@ -75,7 +75,7 @@ public partial class ClubStatsModule(
             {
                 if (!ClubOption.TryParse(club, out var clubId))
                 {
-                    await FollowupAsync(ClubOption.UnknownClubMessage, ephemeral: true).ConfigureAwait(false);
+                    await FollowupErrorAsync(ClubOption.UnknownClubMessage).ConfigureAwait(false);
                     return;
                 }
 

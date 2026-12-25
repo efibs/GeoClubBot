@@ -1,3 +1,4 @@
+using Discord;
 using Discord.Interactions;
 using Entities;
 using FluentValidation;
@@ -26,6 +27,11 @@ public abstract partial class ClubBotInteractionModule(ISender mediator, ILogger
     /// Defers the current interaction, runs <paramref name="body"/>, and sends a friendly
     /// followup if it throws. Any exception is logged and swallowed so Discord callers
     /// always see a response.
+    /// <para>
+    /// Commands without <paramref name="ephemeral"/> answer publicly, but their failures reach only the
+    /// member. Errors the <paramref name="body"/> sends itself must go through
+    /// <see cref="FollowupErrorAsync"/> or <see cref="FollowupFailureAsync"/> for that.
+    /// </para>
     /// </summary>
     protected async Task ExecuteAsync(
         Func<CancellationToken, Task> body,
@@ -33,6 +39,7 @@ public abstract partial class ClubBotInteractionModule(ISender mediator, ILogger
         string? failureMessage = null)
     {
         await DeferAsync(ephemeral).ConfigureAwait(false);
+        _deferredPublicly = !ephemeral;
 
         try
         {
@@ -67,7 +74,7 @@ public abstract partial class ClubBotInteractionModule(ISender mediator, ILogger
     {
         try
         {
-            await FollowupAsync(message, ephemeral: true).ConfigureAwait(false);
+            await FollowupErrorAsync(message).ConfigureAwait(false);
         }
         catch (Exception followupEx)
         {
@@ -93,10 +100,26 @@ public abstract partial class ClubBotInteractionModule(ISender mediator, ILogger
 
     /// <summary>
     /// Sends a friendly followup for a Result&lt;T&gt;.Failure, derived from the error's
-    /// <see cref="ErrorType"/>. Use after a Mediator.Send(...) that returns a Result.
+    /// <see cref="ErrorType"/>. Use after a Mediator.Send(...) that returns a Result. Only the member
+    /// sees it, as with <see cref="FollowupErrorAsync"/>.
     /// </summary>
-    protected Task FollowupFailureAsync(Error error, bool ephemeral = true) =>
-        FollowupAsync(FriendlyMessageFor(error), ephemeral: ephemeral);
+    protected Task FollowupFailureAsync(Error error) => FollowupErrorAsync(FriendlyMessageFor(error));
+
+    /// <summary>
+    /// Sends an error, refusal or "nothing found" from the body of <see cref="ExecuteAsync"/> to the member
+    /// alone, also in a command that answers publicly. There, never use
+    /// <c>FollowupAsync(message, ephemeral: true)</c> for it: Discord ignores the flag on the first follow-up
+    /// after a public deferral and shows the message to the whole channel (<see cref="PrivateErrorReply"/>).
+    /// Safe after a public result was posted, and for buttons and forms: only the open "is thinking…"
+    /// placeholder is ever removed.
+    /// </summary>
+    protected Task FollowupErrorAsync(string message) =>
+        _deferredPublicly
+            ? PrivateErrorReply.SendAsync(Context.Interaction, message, Logger)
+            : FollowupAsync(message, ephemeral: true, allowedMentions: AllowedMentions.None);
+
+    // Whether there may be a public placeholder to remove; a private deferral saves asking Discord.
+    private bool _deferredPublicly;
 
     public static string FriendlyMessageFor(Error error) => error.Type switch
     {

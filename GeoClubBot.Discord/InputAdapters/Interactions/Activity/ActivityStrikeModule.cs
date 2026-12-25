@@ -188,7 +188,6 @@ public partial class ActivityModule
         [ModalInteraction(ComponentIds.RevokeAllStrikesModalId, true)]
         public async Task RevokeAllStrikesSubmittedAsync(RevokeAllStrikesModal modal)
         {
-            // Rejected before ExecuteAsync: its public defer would make this reply public too.
             if (!string.Equals(modal.ConfirmText.Trim(), "confirm", StringComparison.OrdinalIgnoreCase))
             {
                 await RespondAsync("No strikes were revoked. To revoke all strikes please enter 'confirm' into the text box.",

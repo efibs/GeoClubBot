@@ -75,11 +75,13 @@ Rules:
 
 ## Surfacing failures to the user
 
-Two helpers in the Discord layer already exist for this — use them instead of writing
+Three helpers in the Discord layer already exist for this — use them instead of writing
 new mapping code:
 
-- `ClubBotInteractionModule.FollowupFailureAsync(Error error, bool ephemeral = true)`
-  follows up with the friendly text derived from the error's `Type`
+- `ClubBotInteractionModule.FollowupFailureAsync(Error error)`
+  follows up with the friendly text derived from the error's `Type`, seen by the member only
+- `ClubBotInteractionModule.FollowupErrorAsync(string message)` does the same with your own text. In a command
+  that answers publicly, `FollowupAsync(..., ephemeral: true)` would show the error to the whole channel
 - `ClubBotInteractionModule.FriendlyMessageFor(Error error)` is the same mapper as a
   pure function — use it when you need to inline the text into a larger message
 

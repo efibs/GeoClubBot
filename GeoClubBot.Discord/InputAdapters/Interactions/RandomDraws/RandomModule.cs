@@ -392,7 +392,7 @@ public partial class RandomModule(
             if (embed is null)
             {
                 var problem = outcome as string ?? "That is too much to show in one message; draw fewer or shorter items.";
-                await FollowupAsync(problem, ephemeral: true, allowedMentions: AllowedMentions.None).ConfigureAwait(false);
+                await FollowupErrorAsync(problem).ConfigureAwait(false);
                 return;
             }
 
