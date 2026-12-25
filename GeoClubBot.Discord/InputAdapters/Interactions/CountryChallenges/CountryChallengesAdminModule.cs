@@ -2,6 +2,7 @@ using Constants;
 using Discord;
 using Discord.Interactions;
 using GeoClubBot.Discord.InputAdapters.Interactions.Base;
+using GeoClubBot.Discord.InputAdapters.Interactions.Confirmations;
 using GeoClubBot.Discord.InputAdapters.Interactions.Help;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -15,7 +16,8 @@ namespace GeoClubBot.Discord.InputAdapters.Interactions.CountryChallenges;
 [Group("country-challenges-admin", "Check and run the country challenges")]
 public partial class CountryChallengesAdminModule(
     ISender mediator,
-    ILogger<CountryChallengesAdminModule> logger) : ClubBotInteractionModule(mediator, logger)
+    ILogger<CountryChallengesAdminModule> logger,
+    IConfirmationPrompts confirmations) : ClubBotInteractionModule(mediator, logger)
 {
     [SlashCommand("preview", "Check the challenge file and show what would be posted on a day, without posting")]
     [HelpDetail("Nobody is pinged. How to set the challenges up: `Documentation/CountryChallengesGuide.md` in the bot's repository.")]
@@ -65,29 +67,47 @@ public partial class CountryChallengesAdminModule(
             failureMessage: "Running the country challenges failed. Please check the logs.");
 
     [SlashCommand("results-now", "Post the results of every challenge still waiting for them, even before they are due")]
-    [HelpDetail("Awards the points and roles too. A challenge nobody has played closes with \"No one participated\", so wait until the players are done.")]
+    [HelpDetail("Awards the points and roles too. A challenge nobody has played closes with \"No one participated\", so wait until the players are done. " + HelpDetailAttribute.AsksFirst)]
     public Task ResultsNowAsync() =>
         ExecuteAsync(
             async ct =>
             {
-                var result = await Mediator.Send(new EvaluateCountryChallengesNowCommand(), ct).ConfigureAwait(false);
-                if (result.IsFailure)
+                var pending = await Mediator.Send(new ReadPendingCountryChallengesQuery(), ct).ConfigureAwait(false);
+                if (pending.IsFailure)
                 {
-                    await SendAsync([FriendlyMessageFor(result.Error)]).ConfigureAwait(false);
+                    await SendAsync([FriendlyMessageFor(pending.Error)]).ConfigureAwait(false);
                     return;
                 }
 
-                await SendAsync(CountryChallengesFormatter.EvaluationReport(result.Value)).ConfigureAwait(false);
+                if (pending.Value.Count == 0)
+                {
+                    await SendAsync(CountryChallengesFormatter.EvaluationReport(CountryChallengeEvaluationOutcome.Nothing))
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                await confirmations.AskAsync(Context.Interaction, new ConfirmationQuestion(
+                    CountryChallengesFormatter.ResultsNowQuestion(pending.Value),
+                    async (sender, token) =>
+                    {
+                        var result = await sender.Send(new EvaluateCountryChallengesNowCommand(), token).ConfigureAwait(false);
+                        return result.IsSuccess
+                            ? new ConfirmationOutcome(CountryChallengesFormatter.EvaluationReport(result.Value))
+                            : ConfirmationOutcome.Private(FriendlyMessageFor(result.Error));
+                    },
+                    ResultsFailed)).ConfigureAwait(false);
             },
             ephemeral: true,
-            failureMessage: "Evaluating the country challenges failed. Please check the logs.");
+            failureMessage: ResultsFailed);
+
+    private const string ResultsFailed = "Evaluating the country challenges failed. Please check the logs.";
 
     /// <summary>
     /// Opens the import form. Not routed through <see cref="ClubBotInteractionModule.ExecuteAsync"/>, which
     /// defers first — a modal has to be the interaction's immediate response.
     /// </summary>
     [SlashCommand("import-standings", "Import the standings kept by hand before I tracked them")]
-    [HelpDetail("Opens a form: one player per line, nickname (or profile link) then points, like `Fibs 12`. Nothing is imported unless every line names exactly one player; importing again replaces the previous import.")]
+    [HelpDetail("Opens a form: one player per line, nickname (or profile link) then points, like `Fibs 12`. Nothing is imported unless every line names exactly one player; importing again replaces the previous import, after asking you to confirm.")]
     public async Task ImportStandingsAsync()
     {
         try
@@ -108,20 +128,38 @@ public partial class CountryChallengesAdminModule(
         ExecuteAsync(
             async ct =>
             {
-                var result = await Mediator
-                    .Send(new ImportCountryChallengeStandingsCommand(modal.Standings), ct)
-                    .ConfigureAwait(false);
-
-                if (result.IsFailure)
+                var imported = await Mediator.Send(new ReadImportedCountryChallengeStandingsQuery(), ct).ConfigureAwait(false);
+                if (imported.IsFailure)
                 {
-                    await SendAsync([FriendlyMessageFor(result.Error)]).ConfigureAwait(false);
+                    await SendAsync([FriendlyMessageFor(imported.Error)]).ConfigureAwait(false);
                     return;
                 }
 
-                await SendAsync(CountryChallengesFormatter.Import(result.Value)).ConfigureAwait(false);
+                var standings = modal.Standings;
+                if (imported.Value.PlayerCount == 0)
+                {
+                    await SendAsync((await ImportAsync(Mediator, standings, ct).ConfigureAwait(false)).Messages)
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                await confirmations.AskAsync(Context.Interaction, new ConfirmationQuestion(
+                    CountryChallengesFormatter.ReplaceImportQuestion(imported.Value),
+                    (sender, token) => ImportAsync(sender, standings, token),
+                    ImportFailed)).ConfigureAwait(false);
             },
             ephemeral: true,
-            failureMessage: "Importing the standings failed. Nothing was imported; please check the logs.");
+            failureMessage: ImportFailed);
+
+    private const string ImportFailed = "Importing the standings failed. Nothing was imported; please check the logs.";
+
+    private static async Task<ConfirmationOutcome> ImportAsync(ISender sender, string standings, CancellationToken ct)
+    {
+        var result = await sender.Send(new ImportCountryChallengeStandingsCommand(standings), ct).ConfigureAwait(false);
+        return new ConfirmationOutcome(result.IsSuccess
+            ? CountryChallengesFormatter.Import(result.Value)
+            : CountryChallengesFormatter.Split([FriendlyMessageFor(result.Error)]));
+    }
 
     /// <summary>
     /// Ephemeral, and pinging no one: a preview shows role mentions exactly as they will look, but must not

@@ -8,6 +8,7 @@ import {
   adminRemoveExcuse,
   adminUpdateExcuse,
 } from '../../api';
+import { confirm } from '../../composables/useConfirm';
 import { clearNotice, useNotice } from '../../composables/useNotice';
 import { queryPlugin, testQueryClient } from '../../test/query';
 
@@ -91,6 +92,17 @@ describe('AdminExcusesView', () => {
       .trigger('click');
     await submit('2099-08-01', '2099-08-05');
     expect(notice.value?.message).toBe('Changed the excuse of Bob to Aug 1, 2099 → Aug 5, 2099.');
+
+    vi.mocked(confirm).mockResolvedValueOnce(false);
+    await wrapper
+      .find('[data-testid="excuse-current"] [data-testid="excuse-remove"]')
+      .trigger('click');
+    await flushPromises();
+    expect(confirm).toHaveBeenCalledWith({
+      message: "Remove the excuse of Bob (Jul 1, 2020 → Jul 10, 2099)? This can't be undone.",
+      danger: true,
+    });
+    expect(adminRemoveExcuse).not.toHaveBeenCalled();
 
     await wrapper
       .find('[data-testid="excuse-current"] [data-testid="excuse-remove"]')

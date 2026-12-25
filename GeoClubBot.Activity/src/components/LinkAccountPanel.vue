@@ -6,6 +6,7 @@ import ActionButton from './ActionButton.vue';
 import ErrorBanner from './ErrorBanner.vue';
 import { useSession } from '../queries/session';
 import { useCancelLinkMutation, useStartLinkMutation } from '../queries/linking';
+import { confirm } from '../composables/useConfirm';
 import { copyText } from '../clipboard';
 import { openExternalLink } from '../discord';
 import { toErrorMessage } from '../api';
@@ -36,6 +37,17 @@ async function onStart(): Promise<void> {
 }
 
 async function onCancel(): Promise<void> {
+  if (
+    !(await confirm({
+      // "End", because the dialog's other button is called Cancel.
+      message:
+        `End your request to link the GeoGuessr account ${openLinkRequest.value?.geoGuessrUserId}? ` +
+        "This can't be undone: its password stops working, and you would have to start again.",
+      danger: true,
+    }))
+  ) {
+    return;
+  }
   start.reset();
   try {
     await cancel.mutateAsync();

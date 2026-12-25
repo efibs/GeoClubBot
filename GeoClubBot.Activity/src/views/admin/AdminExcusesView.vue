@@ -81,7 +81,7 @@ async function submit(): Promise<void> {
 
 async function remove(excuse: AdminExcuseDto): Promise<void> {
   const label = `the excuse of ${excuse.nickname} (${formatDate(excuse.from)} → ${formatDate(excuse.to)})`;
-  if (await confirm({ message: `Remove ${label}?`, danger: true })) {
+  if (await confirm({ message: `Remove ${label}? This can't be undone.`, danger: true })) {
     try {
       await excuses.remove(excuse.excuseId);
       showNotice(`Removed ${label}.`);

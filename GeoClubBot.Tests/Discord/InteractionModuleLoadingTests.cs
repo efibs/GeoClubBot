@@ -6,6 +6,7 @@ using Discord.Interactions;
 using Entities;
 using FluentAssertions;
 using GeoClubBot.Discord.InputAdapters.Interactions.AI;
+using GeoClubBot.Discord.InputAdapters.Interactions.Confirmations;
 using GeoClubBot.Discord.InputAdapters.Interactions.Help;
 using GeoClubBot.Tests.TestBuilders;
 using NSubstitute;
@@ -220,6 +221,22 @@ public sealed partial class InteractionModuleLoadingTests
         interaction.Data.CustomId.Returns(id);
 
         modules.Service.SearchComponentCommand(interaction).IsSuccess.Should().BeTrue($"the id '{id}' must reach a handler");
+    }
+
+    [Fact]
+    public async Task The_confirmation_buttons_reach_their_handlers()
+    {
+        using var modules = await LoadedInteractionModules.LoadAsync();
+
+        var ids = ButtonIdsOf(ConfirmationPrompts.Buttons(Guid.NewGuid().ToString("N"))).ToList();
+
+        ids.Should().HaveCount(2);
+        foreach (var id in ids)
+        {
+            var interaction = Substitute.For<IComponentInteraction>();
+            interaction.Data.CustomId.Returns(id);
+            modules.Service.SearchComponentCommand(interaction).IsSuccess.Should().BeTrue($"the id '{id}' must reach a handler");
+        }
     }
 
     private static ModuleInfo TopLevelGroup(ModuleInfo module)

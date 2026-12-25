@@ -16,6 +16,11 @@ public static class AccountLinkingMemberReplies
     public const string Canceled =
         "Your linking request is canceled, and its password no longer works. You can start a new one with `/gg-account link`.";
 
+    /// <summary>"End", because the question's other button is called Cancel.</summary>
+    public static string CancelQuestion(string geoGuessrUserId) =>
+        $"End your request to link the GeoGuessr account {Account(geoGuessrUserId)}? " +
+        "This can't be undone: its password stops working, and you would have to start again.";
+
     public const string NothingToCancel = "You have no open linking request, so there is nothing to cancel.";
 
     /// <param name="displayName">Their name on this server; <c>null</c> when they are not in the server cache.</param>

@@ -105,6 +105,9 @@ describe('AdminLinkingView', () => {
     await wrapper.find('[data-testid="linked-1"] [data-testid="unlink"]').trigger('click');
     await flushPromises();
     expect(adminUnlinkAccounts).not.toHaveBeenCalled();
+    expect(vi.mocked(confirm).mock.lastCall?.[0]).toMatchObject({
+      message: expect.stringMatching(/^Unlink Ann from the GeoGuessr account AnnGeo\?.*undone/),
+    });
 
     vi.mocked(adminFetchLinkedAccounts).mockResolvedValue([gone]);
     await wrapper.find('[data-testid="linked-1"] [data-testid="unlink"]').trigger('click');
@@ -144,6 +147,11 @@ describe('AdminLinkingView', () => {
 
     await wrapper.find('[data-testid="link-request-cancel"]').trigger('click');
     await flushPromises();
+    expect(vi.mocked(confirm).mock.lastCall?.[0]).toMatchObject({
+      message: expect.stringMatching(
+        /^End the request of Ann to link the GeoGuessr account AnnGeo\?.*undone/,
+      ),
+    });
     expect(adminCancelLinkRequest).toHaveBeenCalledWith('1', 'a1');
     expect(notice.value?.message).toBe('Cancelled the linking request of Ann.');
   });

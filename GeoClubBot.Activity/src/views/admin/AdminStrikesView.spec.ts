@@ -9,6 +9,7 @@ import {
   adminRevokeStrike,
   adminUnrevokeStrike,
 } from '../../api';
+import { confirm } from '../../composables/useConfirm';
 import { clearNotice, useNotice } from '../../composables/useNotice';
 import { queryPlugin, testQueryClient } from '../../test/query';
 
@@ -21,7 +22,7 @@ vi.mock('../../api', async (importOriginal) => ({
   adminRevokeStrike: vi.fn(),
   adminUnrevokeStrike: vi.fn(),
 }));
-vi.mock('../../composables/useConfirm', () => ({ confirm: vi.fn(() => Promise.resolve(true)) }));
+vi.mock('../../composables/useConfirm', () => ({ confirm: vi.fn(() => Promise.resolve(false)) }));
 
 function strike(strikeId: string, nickname: string, revoked = false) {
   return {
@@ -128,6 +129,9 @@ describe('AdminStrikesView', () => {
     await wrapper.find('[data-testid="strike-3"] [data-testid="strike-unrevoke"]').trigger('click');
     await flushPromises();
     expect(notice.value?.message).toBe('Restored the strike of Ada from Jul 4, 2026.');
+
+    // Each of these can be taken back, so none asks first (#657).
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it('shows only the error when a change fails, not the last success', async () => {

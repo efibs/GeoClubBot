@@ -3,6 +3,7 @@ using Constants;
 using Discord;
 using Discord.Interactions;
 using GeoClubBot.Discord.InputAdapters.Interactions.Base;
+using GeoClubBot.Discord.InputAdapters.Interactions.Confirmations;
 using GeoClubBot.Discord.InputAdapters.Interactions.Help;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -18,7 +19,8 @@ namespace GeoClubBot.Discord.InputAdapters.Interactions.AccountLinking;
 public partial class GeoGuessrAccountLinkPublicModule(
     ISender mediator,
     ILogger<GeoGuessrAccountLinkPublicModule> logger,
-    IOptions<GeoGuessrAccountLinkingConfiguration> accountLinkingOptions) : ClubBotInteractionModule(mediator, logger)
+    IOptions<GeoGuessrAccountLinkingConfiguration> accountLinkingOptions,
+    IConfirmationPrompts confirmations) : ClubBotInteractionModule(mediator, logger)
 {
     [SlashCommand("link", "Link your Discord account to your GeoGuessr account")]
     [HelpDetail("""
@@ -108,7 +110,7 @@ public partial class GeoGuessrAccountLinkPublicModule(
             failureMessage: "Linking your account failed because of an internal error. Please try again later. If it keeps failing, contact an admin.");
 
     [SlashCommand("cancel", "Cancel your own open request to link your account")]
-    [HelpDetail("For example to start over with another GeoGuessr account. An existing link stays; only an admin can undo it.")]
+    [HelpDetail("For example to start over with another GeoGuessr account. An existing link stays; only an admin can undo it. " + HelpDetailAttribute.AsksFirst)]
     public Task CancelOwnLinkingRequestAsync() =>
         ExecuteAsync(
             async ct =>
@@ -124,19 +126,30 @@ public partial class GeoGuessrAccountLinkPublicModule(
                     return;
                 }
 
-                var result = await Mediator
-                    .Send(new CancelAccountLinkingCommand(
-                        Context.User.Id, openRequest.Value.GeoGuessrUserId, AccountLinkingCanceledBy.Member), ct)
-                    .ConfigureAwait(false);
+                var discordUserId = Context.User.Id;
+                var geoGuessrUserId = openRequest.Value.GeoGuessrUserId;
+                await confirmations.AskAsync(Context.Interaction, new ConfirmationQuestion(
+                    AccountLinkingMemberReplies.CancelQuestion(geoGuessrUserId),
+                    async (sender, token) =>
+                    {
+                        var result = await sender
+                            .Send(new CancelAccountLinkingCommand(
+                                discordUserId, geoGuessrUserId, AccountLinkingCanceledBy.Member), token)
+                            .ConfigureAwait(false);
 
-                // It can only have ended in the meantime.
-                await ReplyPrivatelyAsync(result.IsSuccess
-                        ? AccountLinkingMemberReplies.Canceled
-                        : AccountLinkingMemberReplies.NothingToCancel)
-                    .ConfigureAwait(false);
+                        // It can only have ended in the meantime.
+                        return ConfirmationOutcome.Private(result.IsSuccess
+                            ? AccountLinkingMemberReplies.Canceled
+                            : AccountLinkingMemberReplies.NothingToCancel);
+                    },
+                    CancelFailed,
+                    IsOwnMatter: true)).ConfigureAwait(false);
             },
             ephemeral: true,
-            failureMessage: "Canceling your request failed because of an internal error. Please try again later. If it keeps failing, contact an admin.");
+            failureMessage: CancelFailed);
+
+    private const string CancelFailed =
+        "Canceling your request failed because of an internal error. Please try again later. If it keeps failing, contact an admin.";
 
     private Task ReplyPrivatelyAsync(string text) =>
         FollowupAsync(text, ephemeral: true, allowedMentions: AllowedMentions.None);

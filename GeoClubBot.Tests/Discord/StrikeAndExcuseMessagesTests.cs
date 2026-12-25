@@ -159,6 +159,11 @@ public sealed class StrikeAndExcuseMessagesTests
     private static ClubMemberStrike Strike(string nickname, DateTimeOffset at, bool revoked = false) =>
         OfMember(new StrikeBuilder().At(at).Revoked(revoked).Build(), nickname);
 
+    [Fact]
+    public void RemoveExcuseQuestion_NamesTheMember_AndTheDays() =>
+        StrikeAndExcuseMessages.RemoveExcuseQuestion(Excuse("Al_ice", Date(12, 24), Date(12, 26)))
+            .Should().Be($"Remove the excuse of **Al\\_ice**, from {Day(12, 24)} to {Day(12, 26)}? This can't be undone.");
+
     private static ClubMemberExcuse Excuse(string nickname, DateTimeOffset from, DateTimeOffset to) =>
         OfMember(ClubMemberExcuse.Create("user-1", from, to), nickname);
 

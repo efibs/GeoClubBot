@@ -147,17 +147,28 @@ public partial class ActivityModule
         }
 
         /// <summary>
-        /// Opens the confirmation modal. Not routed through <see cref="ClubBotInteractionModule.ExecuteAsync"/>,
-        /// which defers first — a modal has to be the interaction's immediate response.
+        /// Opens the confirmation modal: the one typed confirmation, since it reaches every member (#657). Not
+        /// routed through <see cref="ClubBotInteractionModule.ExecuteAsync"/>, which defers first — a modal has to
+        /// be the interaction's immediate response.
         /// </summary>
         [SlashCommand("revoke-all", "Revoke every strike that is not revoked yet")]
-        [HelpDetail("Asks you to confirm first.")]
+        [HelpDetail(HelpDetailAttribute.AsksFirst)]
         public async Task RevokeAllStrikesAsync()
         {
             try
             {
+                var strikes = await Mediator.Send(new ReadAllStrikesQuery()).ConfigureAwait(false);
+                var count = strikes.Count(strike => strike.IsActive);
+                if (count == 0)
+                {
+                    await RespondAsync(StrikeAndExcuseMessages.NoStrikesToRevoke, ephemeral: true).ConfigureAwait(false);
+                    return;
+                }
+
                 await Context.Interaction
-                    .RespondWithModalAsync<RevokeAllStrikesModal>(ComponentIds.RevokeAllStrikesModalId)
+                    .RespondWithModalAsync<RevokeAllStrikesModal>(
+                        ComponentIds.RevokeAllStrikesModalId,
+                        modifyModal: modal => modal.WithTitle(StrikeAndExcuseMessages.RevokeAllTitle(count)))
                     .ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -183,7 +194,7 @@ public partial class ActivityModule
                     var numRevoked = await Mediator.Send(new RevokeAllStrikesCommand(), ct).ConfigureAwait(false);
 
                     await FollowupAsync(numRevoked == 0
-                            ? "There were no active strikes to revoke."
+                            ? StrikeAndExcuseMessages.NoStrikesToRevoke
                             : $"Revoked **{numRevoked}** strike(s). Use `/member-activity strike unrevoke` to restore individual ones.")
                         .ConfigureAwait(false);
                 },

@@ -8,7 +8,6 @@ import ErrorBanner from '../../components/ErrorBanner.vue';
 import ListFilter from '../../components/ListFilter.vue';
 import { useAdminMembers, useAdminStrikes } from '../../queries/admin';
 import { formatDate, formatDateInputValue, todayAsDateInputValue } from '../../format';
-import { confirm } from '../../composables/useConfirm';
 import { useMemberList } from '../../composables/useMemberList';
 import { showNotice } from '../../composables/useNotice';
 import type { AdminStrikeDto } from '../../types';
@@ -26,12 +25,10 @@ const { filter, showHidden, shown, hideableCount, describeEmpty } = useMemberLis
 const newStrikeUserId = ref<string | null>(null);
 const newStrikeDate = ref(todayAsDateInputValue());
 
+// Nothing here asks first (#657): a strike can be revoked and restored again.
 async function addStrike(): Promise<void> {
   const member = members.value?.find((m) => m.userId === newStrikeUserId.value);
   if (!member || !newStrikeDate.value) {
-    return;
-  }
-  if (!(await confirm({ message: `Add a strike to ${member.nickname}?`, danger: true }))) {
     return;
   }
   try {
@@ -45,24 +42,20 @@ async function addStrike(): Promise<void> {
 }
 
 async function revoke(strike: AdminStrikeDto): Promise<void> {
-  if (await confirm({ message: `Revoke this strike of ${strike.nickname}?`, danger: true })) {
-    try {
-      await strikes.revoke(strike.strikeId);
-      showNotice(`Revoked the strike of ${strike.nickname} from ${formatDate(strike.timestamp)}.`);
-    } catch {
-      // Surfaced via strikes.error.
-    }
+  try {
+    await strikes.revoke(strike.strikeId);
+    showNotice(`Revoked the strike of ${strike.nickname} from ${formatDate(strike.timestamp)}.`);
+  } catch {
+    // Surfaced via strikes.error.
   }
 }
 
 async function unrevoke(strike: AdminStrikeDto): Promise<void> {
-  if (await confirm(`Restore this strike of ${strike.nickname}?`)) {
-    try {
-      await strikes.unrevoke(strike.strikeId);
-      showNotice(`Restored the strike of ${strike.nickname} from ${formatDate(strike.timestamp)}.`);
-    } catch {
-      // Surfaced via strikes.error.
-    }
+  try {
+    await strikes.unrevoke(strike.strikeId);
+    showNotice(`Restored the strike of ${strike.nickname} from ${formatDate(strike.timestamp)}.`);
+  } catch {
+    // Surfaced via strikes.error.
   }
 }
 </script>

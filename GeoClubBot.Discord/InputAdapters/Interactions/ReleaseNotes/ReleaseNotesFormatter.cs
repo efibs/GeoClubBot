@@ -5,6 +5,7 @@ using Configuration;
 using Constants;
 using Discord;
 using Entities;
+using UseCases.UseCases.ReleaseNotes;
 
 namespace GeoClubBot.Discord.InputAdapters.Interactions.ReleaseNotes;
 
@@ -54,6 +55,14 @@ public static partial class ReleaseNotesFormatter
 
         return new ReleaseNotesDraftMessage(StatusLine(notes, settings), embed, components);
     }
+
+    public static string DiscardQuestion(ReleaseNotesDraftInfo draft) =>
+        $"Discard the release notes for **{draft.FromVersion} → {draft.ToVersion}**? Members won't get them. " +
+        "This can't be undone; `/release-notes-admin draft` can only write new ones.";
+
+    public static string RegenerateQuestion(ReleaseNotesDraftInfo draft) =>
+        $"Have the AI write the release notes for **{draft.FromVersion} → {draft.ToVersion}** again? " +
+        "It replaces the text an admin edited. This can't be undone.";
 
     public static string Title(string template, string version) =>
         template.Replace(ReleaseNotesConfiguration.VersionPlaceholder, version, StringComparison.Ordinal);

@@ -23,6 +23,12 @@ internal static class StrikeAndExcuseMessages
     public static string StrikeRevoked(ClubMemberStrike strike) =>
         $"Strike revoked: the strike of {NameOf(strike.ClubMember)} from {Day(strike.Timestamp)} no longer counts.";
 
+    public const string NoStrikesToRevoke = "There were no active strikes to revoke.";
+
+    /// <summary>The title of the form that asks before every strike is revoked; Discord allows 45 characters.</summary>
+    public static string RevokeAllTitle(int count) =>
+        count == 1 ? "Revoke the only active strike?" : $"Revoke all {count} active strikes?";
+
     public static string StrikeUnrevoked(ClubMemberStrike strike, TimeSpan decay, DateTimeOffset now) =>
         $"Strike restored: the strike of {NameOf(strike.ClubMember)} from {Day(strike.Timestamp)} is no longer revoked " +
         $"({Expiry(strike.Timestamp, decay, now)}).";
@@ -54,6 +60,9 @@ internal static class StrikeAndExcuseMessages
 
     public static string ExcuseUpdated(ClubMemberExcuse excuse) =>
         $"Excuse changed: {NameOf(excuse.ClubMember)} is now excused {Period(excuse.From, excuse.To)}.";
+
+    public static string RemoveExcuseQuestion(ClubMemberExcuse excuse) =>
+        $"Remove the excuse of {NameOf(excuse.ClubMember)}, {Period(excuse.From, excuse.To)}? This can't be undone.";
 
     public static string ExcuseRemoved(ClubMemberExcuse excuse) =>
         $"Excuse removed: {NameOf(excuse.ClubMember)} is no longer excused {Period(excuse.From, excuse.To)}.";

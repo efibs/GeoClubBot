@@ -42,7 +42,9 @@ public sealed class ExcusesRepositoryIntegrationTests(PostgresFixture fixture)
         await using var read = fixture.CreateDbContext();
         var verify = new EfExcusesRepository(read);
         (await verify.ReadExcuseAsync(expired.ExcuseId)).Should().BeNull("its To is before the threshold");
-        (await verify.ReadExcuseAsync(stillActive.ExcuseId)).Should().NotBeNull("its To is after the threshold");
+        var kept = await verify.ReadExcuseAsync(stillActive.ExcuseId);
+        kept.Should().NotBeNull("its To is after the threshold");
+        kept.ClubMember?.User?.UserId.Should().Be(userId, "the question before removing an excuse names its member (#657)");
     }
 
     [Fact]

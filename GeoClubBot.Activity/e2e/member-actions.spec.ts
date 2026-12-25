@@ -113,5 +113,10 @@ test('walks through the account-linking flow', async ({ page }) => {
   await expect(page.getByTestId('link-whom')).toContainText('Example Admin');
 
   await page.getByTestId('link-cancel').click();
+  await page.getByTestId('confirm-cancel').click();
+  await expect(page.getByTestId('link-otp')).toBeVisible();
+
+  await page.getByTestId('link-cancel').click();
+  await page.getByTestId('confirm-accept').click();
   await expect(page.getByTestId('link-profile-input')).toBeVisible();
 });

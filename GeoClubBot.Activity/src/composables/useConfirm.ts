@@ -19,7 +19,7 @@ interface ConfirmState {
 const state = reactive<ConfirmState>({
   open: false,
   message: '',
-  confirmLabel: 'Confirm',
+  confirmLabel: 'Yes',
   cancelLabel: 'Cancel',
   danger: false,
 });
@@ -27,7 +27,8 @@ const state = reactive<ConfirmState>({
 let resolver: ((value: boolean) => void) | null = null;
 
 /**
- * Promise-based confirmation prompt that replaces `window.confirm()`.
+ * Promise-based confirmation prompt that replaces `window.confirm()`. As in the bot (#657), ask only
+ * before something that cannot be brought back, name exactly what goes and say that it can't be undone.
  *
  * The dashboard runs inside Discord's activity iframe, which is cross-origin and sandboxed.
  * Chromium silently ignores `window.confirm()` there (it just returns `false`), so every admin
@@ -40,7 +41,7 @@ export function confirm(options: string | ConfirmOptions): Promise<boolean> {
 
   const opts = typeof options === 'string' ? { message: options } : options;
   state.message = opts.message;
-  state.confirmLabel = opts.confirmLabel ?? 'Confirm';
+  state.confirmLabel = opts.confirmLabel ?? 'Yes';
   state.cancelLabel = opts.cancelLabel ?? 'Cancel';
   state.danger = opts.danger ?? false;
   state.open = true;

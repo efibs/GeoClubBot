@@ -93,6 +93,28 @@ public sealed class BotManualTests
         ai.Commands.Single(c => c.Name == "ai quiz").RequiredPermission.Should().BeNull();
     }
 
+    /// <summary>A command that starts or stops asking first (#657) changes this list and its [HelpDetail] together.</summary>
+    [Fact]
+    public async Task Exactly_the_commands_that_ask_first_say_so()
+    {
+        var commands = (await RealManualAsync()).Features.SelectMany(f => f.Commands);
+
+        commands.Where(c => c.Detail?.Contains("confirm first", StringComparison.Ordinal) == true
+                            || c.Detail?.Contains("asking you to confirm", StringComparison.Ordinal) == true)
+            .Select(c => c.Name)
+            .Should().BeEquivalentTo(
+                "member-activity strike revoke-all",
+                "member-activity excuse remove",
+                "gg-account cancel",
+                "gg-account-link-admin cancel",
+                "gg-account-link-admin unlink",
+                "gg-account-link-admin unlink-departed",
+                "daily-reminder remove",
+                "daily-reminder clear",
+                "country-challenges-admin results-now",
+                "country-challenges-admin import-standings");
+    }
+
     [Fact]
     public Task The_manual_as_an_admin_with_everything_on_sees_it() => Verify(Render(_ => true));
 

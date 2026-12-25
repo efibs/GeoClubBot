@@ -51,6 +51,9 @@ public sealed class HelpSectionAttribute(int order, string title, string text) :
 [AttributeUsage(AttributeTargets.Method, Inherited = false)]
 public sealed class HelpDetailAttribute(string text) : Attribute
 {
+    /// <summary>Marks a command that asks before it acts (#657); keep it on exactly those.</summary>
+    public const string AsksFirst = "Asks you to confirm first.";
+
     /// <summary>Discord markdown.</summary>
     public string Text { get; } = text;
 }

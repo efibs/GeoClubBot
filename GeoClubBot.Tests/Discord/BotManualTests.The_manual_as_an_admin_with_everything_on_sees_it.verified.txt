@@ -45,7 +45,7 @@ To get the link: GeoGuessr → **Profile** → the share button left of *EDIT AV
 I reply with a one-time password and whom to send it to, as a direct message **inside GeoGuessr** (not on Discord). Once an admin confirms it, I let you know.
 
 **`/gg-account cancel`** — Cancel your own open request to link your account
-For example to start over with another GeoGuessr account. An existing link stays; only an admin can undo it.
+For example to start over with another GeoGuessr account. An existing link stays; only an admin can undo it. Asks you to confirm first.
 
 ### 🛡️ Admins
 **`/gg-account-link-admin complete`** — Complete a member's account link with the one-time password they sent you
@@ -55,14 +55,16 @@ Usually quicker with the buttons on the request I post for admins.
 
 **`/gg-account-link-admin cancel`** — Cancel a member's pending account link
 - `discord-user` — The member who asked to link
+Asks you to confirm first.
 
 **`/gg-account-link-admin unlink`** — Undo the link between a member's Discord and GeoGuessr accounts
 - `discord-user` — The linked member
+Asks you to confirm first.
 
 **`/gg-account-link-admin unlink-departed`** — Unlink members who left the server while the bot was offline
 - `dry-run` *(optional, default on)* — Only report who would be unlinked
 - `ignore-limit` *(optional, default off)* — Go ahead even when more members look gone than the configured limit
-Also runs after every start-up. Cancels their pending requests too. Changes nothing when more members look gone than the configured limit, unless `ignore-limit` is set.
+Also runs after every start-up. Cancels their pending requests too. Changes nothing when more members look gone than the configured limit, unless `ignore-limit` is set. With `dry-run: False`, it names them and asks you to confirm first.
 
 # ⏰ Daily reminder
 A DM at times you choose, naming what you still owe today: your streak, a club mission.
@@ -92,8 +94,10 @@ Only what you fill in changes. If today's reminder was already sent, a new time 
 
 **`/daily-reminder remove`** — Remove one of your daily reminders
 - `reminder` — The reminder to remove, picked by its time
+Asks you to confirm first.
 
 **`/daily-reminder clear`** — Remove all of your daily reminders
+Asks you to confirm first.
 
 **`/daily-reminder list`** — List your daily reminders: times, time zones, messages and when each was last sent
 
@@ -150,6 +154,7 @@ Both days count. An excused member's targets shrink by the days excused.
 
 **`/member-activity excuse remove`** — Remove an excuse
 - `excuse-id` — The excuse, as suggested
+Asks you to confirm first.
 
 **`/member-activity excuse read`** — A member's excuses
 - `member` — The member, as suggested
@@ -261,10 +266,10 @@ Nobody is pinged. How to set the challenges up: `Documentation/CountryChallenges
 Due results, the leaderboard if due, and today's challenges. Safe to repeat, e.g. after I was offline at the scheduled time.
 
 **`/country-challenges-admin results-now`** — Post the results of every challenge still waiting for them, even before they are due
-Awards the points and roles too. A challenge nobody has played closes with "No one participated", so wait until the players are done.
+Awards the points and roles too. A challenge nobody has played closes with "No one participated", so wait until the players are done. Asks you to confirm first.
 
 **`/country-challenges-admin import-standings`** — Import the standings kept by hand before I tracked them
-Opens a form: one player per line, nickname (or profile link) then points, like `Fibs 12`. Nothing is imported unless every line names exactly one player; importing again replaces the previous import.
+Opens a form: one player per line, nickname (or profile link) then points, like `Fibs 12`. Nothing is imported unless every line names exactly one player; importing again replaces the previous import, after asking you to confirm.
 
 # 🎭 Self-roles
 Give yourself optional roles, such as notification opt-ins, without asking an admin.
@@ -501,7 +506,7 @@ What's new in each version of the bot, drafted by the AI and approved by an admi
 -# 🛡️ For admins only.
 
 ### How it works
-When a new version of the bot starts for the first time, I draft release notes for members from what changed since the last notes, and post the draft in the admins' channel. Nothing reaches members until an admin presses **Publish**. **Edit** changes the text, **Regenerate** has the AI write it again, **Discard** skips these notes for good.
+When a new version of the bot starts for the first time, I draft release notes for members from what changed since the last notes, and post the draft in the admins' channel. Nothing reaches members until an admin presses **Publish**. **Edit** changes the text, **Regenerate** has the AI write it again, **Discard** skips these notes for good. I ask you to confirm before I discard notes or replace a text an admin edited.
 
 **`/release-notes-admin draft`** — Draft release notes now, for the running version or the versions you name
 - `from` *(optional)* — The release to count from, e.g. 0.26.0 (default: where the last notes ended)

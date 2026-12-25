@@ -38,6 +38,8 @@ public class EfExcusesRepository(GeoClubBotDbContext dbContext) : IExcusesReposi
     {
         return await dbContext.ClubMemberExcuses
             .AsNoTracking()
+            .Include(e => e.ClubMember)
+            .ThenInclude(m => m!.User)
             .FirstOrDefaultAsync(e => e.ExcuseId == id, cancellationToken)
             .ConfigureAwait(false);
     }
