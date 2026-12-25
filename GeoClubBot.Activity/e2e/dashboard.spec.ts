@@ -163,7 +163,7 @@ test('switching the period refetches with the new history depth', async ({ page 
   await page.goto('/');
   await expect(page.getByTestId('club-name')).toBeVisible();
 
-  await page.getByRole('button', { name: '8 checks' }).click();
+  await page.getByRole('button', { name: '8 weekly checks' }).click();
 
   await expect.poll(() => lastDepth).toBe('8');
 });

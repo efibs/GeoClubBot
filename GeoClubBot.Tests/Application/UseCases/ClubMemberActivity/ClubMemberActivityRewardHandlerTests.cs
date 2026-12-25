@@ -75,7 +75,7 @@ public sealed class ClubMemberActivityRewardHandlerTests
 
         _posted.Should().Be(
             "# The new MVP's of the club are here! :partying_face:\n" +
-            $"The club members that achieved the most club XP since last time are:{Environment.NewLine}" +
+            $"The club members that earned the most rule XP since the last weekly check are:{Environment.NewLine}" +
             $"**#1:** With 100XP: A (Our new MVP) :clap: {Environment.NewLine}" +
             $"**#2:** With 50XP: B{Environment.NewLine}" +
             $"**#3:** With 30XP: C{Environment.NewLine}");
@@ -123,6 +123,7 @@ public sealed class ClubMemberActivityRewardHandlerTests
         await HandleAsync(Status("a", rawXp: 200, ruleXp: 20), Status("b", rawXp: 50, ruleXp: 50));
 
         _mvpUserIds.Should().Equal("a");
+        _posted.Should().Contain("earned the most XP since", "it is not rule XP that is shown");
     }
 
     [Fact]

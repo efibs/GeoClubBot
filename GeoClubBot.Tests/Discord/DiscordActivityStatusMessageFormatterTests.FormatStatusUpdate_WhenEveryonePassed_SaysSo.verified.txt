@@ -1,5 +1,5 @@
 ﻿# 📊 Weekly activity report – TestClub
-Requirements: **streak 6 · missions 2**
+Requirements: **streak 6 · club missions 2**
 ✅ Everyone met the requirements!
 
 [notifies: ]

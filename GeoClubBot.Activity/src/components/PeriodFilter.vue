@@ -10,7 +10,7 @@ defineEmits<{ 'update:modelValue': [value: number] }>();
 </script>
 
 <template>
-  <div class="period-filter" role="group" aria-label="Leaderboard period">
+  <div class="period-filter" role="group" aria-label="Weekly checks averaged">
     <button
       v-for="option in options"
       :key="option.value"

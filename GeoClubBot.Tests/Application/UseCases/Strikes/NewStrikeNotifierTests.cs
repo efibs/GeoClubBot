@@ -98,8 +98,8 @@ public sealed class NewStrikeNotifierTests
 
     [Fact]
     public Task Texts() => VerifyXunit.Verifier.Verify(string.Join("\n\n----------\n\n",
-        StrikeTexts.MissedWeeklyCheck("My_Club", "streak 4/6 · missions 1/2", null, 1, 2, Now.AddDays(60)),
-        StrikeTexts.MissedWeeklyCheck("Club", "missions 0/1", "Excused", 3, 2, Now.AddDays(60)),
+        StrikeTexts.MissedWeeklyCheck("My_Club", "streak 4/6 · club missions 1/2", null, 1, 2, Now.AddDays(60)),
+        StrikeTexts.MissedWeeklyCheck("Club", "club missions 0/1", "Excused", 3, 2, Now.AddDays(60)),
         StrikeTexts.AddedByAdmin(Now, 2, 2, Now.AddDays(60))));
 
     private void ArrangeMember(ulong? discordUserId)

@@ -55,7 +55,7 @@ public sealed partial class ClubMemberActivityRewardHandler(
             }
 
             var msgBuilder = new StringBuilder("# The new MVP's of the club are here! :partying_face:\n");
-            msgBuilder.AppendLine("The club members that achieved the most club XP since last time are:");
+            msgBuilder.AppendLine($"The club members that earned the most {(config.Value.UseRuleXp ? "rule XP" : "XP")} since the last weekly check are:");
 
             var place = 1;
             foreach (var group in leaderboard)

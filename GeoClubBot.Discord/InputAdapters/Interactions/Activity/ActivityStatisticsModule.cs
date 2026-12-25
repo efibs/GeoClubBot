@@ -18,7 +18,7 @@ public partial class ActivityModule
         // What the weekly report averages by default, too (ActivityChecker:AverageXpHistoryDepth).
         private const int DefaultChecks = 4;
 
-        [SlashCommand("player", "A member's average, median, best and lowest XP per weekly check")]
+        [SlashCommand("member", "A member's average, median, best and lowest XP per weekly check")]
         public Task ReadPlayerStatisticsAsync(
             [Autocomplete(typeof(MemberAutocompleteHandler))][Summary(description: "The member, as suggested")] string member) =>
             ExecuteAsync(
@@ -64,10 +64,10 @@ public partial class ActivityModule
                 ephemeral: true,
                 failureMessage: "Failed to read the statistics. Please try again later.");
 
-        [SlashCommand("player-history", "A chart of a member's XP over the weekly checks")]
+        [SlashCommand("member-history", "A chart of a member's XP over the weekly checks")]
         public Task ReadPlayerHistoryAsync(
             [Autocomplete(typeof(MemberAutocompleteHandler))][Summary(description: "The member, as suggested")] string member,
-            [MinValue(1)][Summary(description: "How many weekly checks to show at most")] int checks = DefaultChecks,
+            [MinValue(1)][Summary("weekly-checks", "How many weekly checks to show at most")] int checks = DefaultChecks,
             [Autocomplete(typeof(ClubAutocompleteHandler))][Summary(description: "The club; the member's current club if left out")] string? club = null) =>
             ExecuteAsync(
                 async ct =>
@@ -98,7 +98,7 @@ public partial class ActivityModule
         [SlashCommand("average-leaderboard", "Members ranked by their average rule XP over the last weekly checks")]
         public Task ReadAverageLeaderboardAsync(
             [Autocomplete(typeof(ClubAutocompleteHandler))][Summary(description: "The club; the main club if left out")] string? club = null,
-            [MinValue(1)][Summary(description: "How many weekly checks the average covers")] int checks = DefaultChecks) =>
+            [MinValue(1)][Summary("weekly-checks", "How many weekly checks the average covers")] int checks = DefaultChecks) =>
             ExecuteAsync(
                 async ct =>
                 {

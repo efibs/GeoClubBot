@@ -32,7 +32,7 @@ test('shows the admin area with strikes, excuses and linking sections', async ({
   await expect(page.getByTestId('admin-strikes-view')).toBeVisible();
   await expect(page.getByTestId('relevant-strikes-panel')).toContainText('Ada');
   await expect(page.getByTestId('all-strikes-panel')).toContainText('expires');
-  await expect(page.getByTestId('admin-last-check')).toContainText('Last activity check');
+  await expect(page.getByTestId('admin-last-check')).toContainText('Last weekly check');
 
   await page.getByTestId('admin-tab-excuses').click();
   await expect(page.getByTestId('excuses-panel')).toContainText('Ada');
@@ -185,6 +185,55 @@ test('looks a member up by the user id the picker resolves, not by the typed nam
   await page.getByTestId('lookup-submit').click();
   await expect(page.getByTestId('lookup-strikes-panel')).toContainText('Ada');
   expect(requested).toContain('/api/v1/activity/admin/members/ada-user-id/strikes');
+});
+
+test('the statistics say that they count all XP per weekly check', async ({ page }) => {
+  await mockMe(page, adminMe);
+  await mockDashboard(page);
+  await mockAdminArea(page);
+  await page.route('**/api/v1/activity/admin/club/statistics', (route) =>
+    route.fulfill({
+      json: {
+        clubName: 'Globetrotters',
+        averageAveragePoints: 210,
+        minAveragePoints: 40,
+        firstQuartileAveragePoints: 150,
+        medianAveragePoints: 200,
+        thirdQuartileAveragePoints: 260,
+        maxAveragePoints: 420,
+      },
+    }),
+  );
+  // Only the statistics of the lookup; a later route wins over an earlier one.
+  await page.route('**/api/v1/activity/admin/members/*/*', (route) =>
+    route.fulfill({ status: 404, json: { title: 'Not found' } }),
+  );
+  await page.route('**/api/v1/activity/admin/members/*/statistics', (route) =>
+    route.fulfill({
+      json: {
+        nickname: 'Ada',
+        numHistoryEntries: 12,
+        historySince: '2026-05-06T11:05:00Z',
+        averagePoints: 180,
+        minPoints: 60,
+        firstQuartilePoints: 120,
+        medianPoints: 170,
+        thirdQuartilePoints: 220,
+        maxPoints: 300,
+      },
+    }),
+  );
+
+  await page.goto('/');
+  await page.getByTestId('tab-admin').click();
+  await page.getByTestId('admin-tab-members').click();
+  const allXp = 'XP per weekly check (all XP, not only rule XP)';
+  await expect(page.getByTestId('club-stats-panel')).toContainText(allXp);
+
+  await page.getByTestId('lookup-input').fill('Ada');
+  await page.getByTestId('lookup-submit').click();
+  await expect(page.getByTestId('lookup-stats-panel')).toContainText(allXp);
+  await expect(page.getByTestId('lookup-stats-panel')).toContainText('12 since');
 });
 
 test('the complete form of a linking request fits on a phone', async ({ page }) => {

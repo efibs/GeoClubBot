@@ -23,7 +23,7 @@ public sealed record ActivityRules(
         new HashSet<ClubXpActivityKind>(),
         new Dictionary<ClubXpActivityKind, int>());
 
-    /// <summary>The requirements in short form, e.g. "streak 6 · missions 2"; "none" when there are none.</summary>
+    /// <summary>The requirements in short form, e.g. "streak 6 · club missions 2"; "none" when there are none.</summary>
     public string Describe()
     {
         var parts = MinCounts
@@ -33,7 +33,7 @@ public sealed record ActivityRules(
 
         if (MinRuleXp > 0)
         {
-            parts.Add($"{MinRuleXp}XP");
+            parts.Add($"rule XP {MinRuleXp}");
         }
 
         return parts.Count > 0 ? string.Join(" · ", parts) : "none";

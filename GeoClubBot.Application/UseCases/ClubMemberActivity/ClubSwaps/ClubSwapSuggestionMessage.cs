@@ -14,7 +14,7 @@ public static class ClubSwapSuggestionMessage
     {
         var builder = new StringBuilder($"**======= Swap suggestions - {mainClubName} =======**\n");
         builder.Append(CultureInfo.InvariantCulture,
-            $"-# Average rule XP over the last {historyDepth} week(s); a swap needs at least {bufferXp} XP more on average.\n");
+            $"-# Average rule XP over the last {(historyDepth == 1 ? "weekly check" : $"{historyDepth} weekly checks")}; a swap needs at least {bufferXp} rule XP more on average.\n");
 
         if (suggestions.Count == 0)
         {

@@ -50,7 +50,7 @@ internal static class ActivityProgressFormatter
 
         if (activity.MissionCompletion is { } completion)
         {
-            embed.AddField("⏱️ Mission completion", BuildMissionCompletionValue(completion));
+            embed.AddField("⏱️ Club mission completion", BuildMissionCompletionValue(completion));
         }
 
         embed.AddField("Progress", BuildProgressValue(activity.Days));

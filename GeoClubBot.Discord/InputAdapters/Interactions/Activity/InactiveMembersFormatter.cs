@@ -26,7 +26,7 @@ internal static class InactiveMembersFormatter
             return new EmbedBuilder()
                 .WithTitle(title)
                 .WithColor(AllActiveColor)
-                .WithDescription($"🎉 Everyone kept their streak and nobody has a claim left to use ({day}).")
+                .WithDescription($"🎉 Everyone kept their streak and nobody has a daily claim left to use ({day}).")
                 .WithFooter(footer);
         }
 
@@ -40,7 +40,7 @@ internal static class InactiveMembersFormatter
         {
             var free = report.FreeMissions?.ToString(Invariant) ?? "?";
             description.Append(BuildSection(
-                $"🎯 Haven't claimed a club mission this claim cycle ({free} still free)",
+                $"🎯 Haven't used their daily claim ({free} club missions still free)",
                 claimInactive, report.TotalMembers, day));
         }
         else

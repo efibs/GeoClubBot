@@ -124,7 +124,7 @@ export const baseCurrentActivity = {
   ruleXp: 120,
   requirements: [
     { label: 'streak', actual: 6, target: 6, met: true },
-    { label: 'missions', actual: 1, target: 2, met: false },
+    { label: 'club missions', actual: 1, target: 2, met: false },
   ],
 };
 

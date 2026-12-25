@@ -15,7 +15,7 @@ public interface IActivityStatusMessageFormatter
     /// Renders the outcome of a check: the members out of strikes, those with a new strike, and those
     /// who had an individual target. Linked members who got a strike are mentioned.
     /// </summary>
-    /// <param name="requirements">The club's requirements, e.g. "streak 6 · missions 2".</param>
+    /// <param name="requirements">The club's requirements, e.g. "streak 6 · club missions 2".</param>
     /// <param name="maxNumStrikes">How many strikes a member may have before they are out.</param>
     IReadOnlyList<ActivityReportMessage> FormatStatusUpdate(
         IReadOnlyList<ClubMemberActivityStatus> statuses, string clubName, string requirements, int maxNumStrikes);

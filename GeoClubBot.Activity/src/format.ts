@@ -10,8 +10,8 @@ export interface DepthOption {
 
 // The labels are built from the depth sent to the server, so they cannot drift apart.
 export const depthOptions: DepthOption[] = [4, 8, 14].map((value) => ({
-  label: `${value} checks`,
-  accessibleLabel: `Average over the last ${value} checks`,
+  label: `${value} weekly checks`,
+  accessibleLabel: `Average over the last ${value} weekly checks`,
   value,
 }));
 

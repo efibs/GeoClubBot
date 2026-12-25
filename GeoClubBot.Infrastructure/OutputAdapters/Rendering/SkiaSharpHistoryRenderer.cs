@@ -168,7 +168,7 @@ public class SkiaSharpHistoryRenderer : IHistoryRenderer
         var titleFont = SKTypeface.FromFamilyName("Arial", SKFontStyle.Bold);
         using var titleSkFont = new SKFont(titleFont, 18);
         // ReSharper disable once PossibleLossOfFraction
-        canvas.DrawText("XP History", width / 2 - 100, 30, SKTextAlign.Left, titleSkFont, textPaint);
+        canvas.DrawText("XP per weekly check", width / 2 - 100, 30, SKTextAlign.Left, titleSkFont, textPaint);
 
         using var axisFont = new SKFont(textFont);
         // ReSharper disable once PossibleLossOfFraction

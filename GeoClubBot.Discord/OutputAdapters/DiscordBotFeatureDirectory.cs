@@ -52,7 +52,7 @@ public sealed class DiscordBotFeatureDirectory(
         yield return (discordActivity.Value.Enabled,
             new BotFeatureSummary("Activity dashboard", "The activity dashboard opened inside Discord."));
         yield return (missionBoardAlerts.Value.Enabled,
-            new BotFeatureSummary("Mission board alerts", "Alerts about board missions that hold the club up."));
+            new BotFeatureSummary("Mission board alerts", "Alerts about club missions that hold the club up."));
         yield return (swapSuggestions.Value.Enabled,
             new BotFeatureSummary("Swap suggestions", "Suggested swaps between the clubs after the weekly check."));
     }
