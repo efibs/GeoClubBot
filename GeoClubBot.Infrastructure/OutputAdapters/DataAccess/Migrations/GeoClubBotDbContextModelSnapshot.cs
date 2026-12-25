@@ -17,7 +17,7 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225132657_StoreRemindersInLocalTime";
+    public override string LastMigrationId => "20261225180021_MapQuizListsAsPrimitiveCollections";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -361,7 +361,7 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Version")
                     .HasColumnType("integer");
 
-                b.Property<List<string>>("Withheld")
+                b.PrimitiveCollection<List<string>>("Withheld")
                     .IsRequired()
                     .HasColumnType("text[]");
 
@@ -386,11 +386,11 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(128)
                     .HasColumnType("character varying(128)");
 
-                b.Property<List<string>>("DecoyNotes")
+                b.PrimitiveCollection<List<string>>("DecoyNotes")
                     .IsRequired()
                     .HasColumnType("text[]");
 
-                b.Property<List<string>>("Decoys")
+                b.PrimitiveCollection<List<string>>("Decoys")
                     .IsRequired()
                     .HasColumnType("text[]");
 
@@ -603,11 +603,11 @@ partial class GeoClubBotDbContextModelSnapshot : ModelSnapshot
                 b.Property<decimal?>("MessageId")
                     .HasColumnType("numeric(20,0)");
 
-                b.Property<List<string>>("OptionNotes")
+                b.PrimitiveCollection<List<string>>("OptionNotes")
                     .IsRequired()
                     .HasColumnType("text[]");
 
-                b.Property<List<string>>("Options")
+                b.PrimitiveCollection<List<string>>("Options")
                     .IsRequired()
                     .HasColumnType("text[]");
 
