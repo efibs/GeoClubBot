@@ -23,11 +23,12 @@ internal sealed class LoadedInteractionModules : IDisposable
 
     public InteractionService Service { get; }
 
-    public static async Task<LoadedInteractionModules> LoadAsync()
+    /// <param name="options">Options values to load the modules with; every other options class has its defaults.</param>
+    public static async Task<LoadedInteractionModules> LoadAsync(params object[] options)
     {
         var client = new DiscordSocketClient();
         var service = new InteractionService(client);
-        await service.AddModulesAsync(typeof(INteractionsAssemblyMarker).Assembly, new SubstituteServiceProvider());
+        await service.AddModulesAsync(typeof(INteractionsAssemblyMarker).Assembly, new SubstituteServiceProvider(options));
         return new LoadedInteractionModules(client, service);
     }
 
@@ -41,7 +42,7 @@ internal sealed class LoadedInteractionModules : IDisposable
     /// A fake for every interface a module asks for; nothing here ever handles an interaction. Discord.Net
     /// resolves modules from a scope, so the provider is its own scope factory and scope.
     /// </summary>
-    private sealed class SubstituteServiceProvider : IServiceProvider, IServiceScopeFactory, IServiceScope
+    private sealed class SubstituteServiceProvider(object[] options) : IServiceProvider, IServiceScopeFactory, IServiceScope
     {
         public IServiceProvider ServiceProvider => this;
 
@@ -52,10 +53,11 @@ internal sealed class LoadedInteractionModules : IDisposable
                 return this;
             }
 
-            // Some modules read their options in the constructor, so these must hold a real (default) value.
+            // Some modules read their options in the constructor, so these must hold a real value.
             if (serviceType.IsGenericType && serviceType.GetGenericTypeDefinition() == typeof(IOptions<>))
             {
-                var value = Activator.CreateInstance(serviceType.GenericTypeArguments[0]);
+                var value = options.FirstOrDefault(serviceType.GenericTypeArguments[0].IsInstanceOfType)
+                    ?? Activator.CreateInstance(serviceType.GenericTypeArguments[0]);
                 return typeof(Options).GetMethod(nameof(Options.Create))!
                     .MakeGenericMethod(serviceType.GenericTypeArguments[0])
                     .Invoke(null, [value]);

@@ -1,10 +1,13 @@
+using Configuration;
 using Discord;
 using Discord.Interactions;
+using Discord.Interactions.Builders;
 using Entities;
 using GeoClubBot.Discord.InputAdapters.Interactions.Base;
 using GeoClubBot.Discord.InputAdapters.Interactions.Help;
 using MediatR;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using UseCases.UseCases.ClubMemberActivity;
 using UseCases.UseCases.GeoGuessrAccountLinking;
 
@@ -16,8 +19,12 @@ namespace GeoClubBot.Discord.InputAdapters.Interactions.Activity;
 [Group("my-activity", "Your streak, club missions and XP as a club member")]
 public class MyActivityModule(
     ISender mediator,
-    ILogger<MyActivityModule> logger) : ClubBotInteractionModule(mediator, logger)
+    ILogger<MyActivityModule> logger,
+    IOptions<ActivityViewsConfiguration> viewsConfig) : ClubBotInteractionModule(mediator, logger)
 {
+    public override void Construct(ModuleBuilder builder, InteractionService commandService) =>
+        LastDaysOption.Limit(builder, viewsConfig.Value.MaxDaysBack);
+
     [SlashCommand("current-week", "Your streak, club missions and requirements since the last weekly check")]
     [HelpDetail("""
         The week the next check judges (it runs right after GeoGuessr's weekly board reset):
@@ -55,8 +62,8 @@ public class MyActivityModule(
     [SlashCommand("last-days", "Your streak, club missions and XP over the last days")]
     [HelpDetail("A rolling window instead of the check week, so no requirements. GeoGuessr's feed reaches back about two weeks. Needs your account linked.")]
     public Task LastDays(
-        [Summary(description: "How many days back to include")]
-        [MinValue(1)] [MaxValue(60)] int days = 7) =>
+        [Summary(LastDaysOption.Name, LastDaysOption.Description)]
+        [MinValue(1)] int days = 7) =>
         ExecuteAsync(
             async ct =>
             {
