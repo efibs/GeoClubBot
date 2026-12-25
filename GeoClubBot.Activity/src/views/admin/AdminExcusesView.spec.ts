@@ -47,7 +47,57 @@ describe('AdminExcusesView', () => {
     vi.mocked(adminFetchMembers).mockResolvedValue([{ userId: 'ada-id', nickname: 'Ada' }]);
     vi.mocked(adminFetchExcuses).mockResolvedValue([past, current, upcoming]);
   });
-  afterEach(clearNotice);
+  afterEach(() => {
+    clearNotice();
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ['Pacific/Auckland', -13 * 60],
+    ['America/Los_Angeles', 8 * 60],
+  ])('shows and edits an excuse by its UTC days in %s', async (timeZone, offset) => {
+    vi.stubEnv('TZ', timeZone);
+    expect(new Date('2098-12-31T00:00:00Z').getTimezoneOffset()).toBe(offset);
+    // As the API sends it: both ends of whole UTC days.
+    const excuse = {
+      ...current,
+      from: '2098-12-30T00:00:00+00:00',
+      to: '2098-12-31T23:59:59.999999+00:00',
+    };
+    vi.mocked(adminFetchExcuses).mockResolvedValue([excuse]);
+    vi.mocked(adminUpdateExcuse).mockResolvedValue(excuse);
+    const wrapper = await mountView();
+    const row = wrapper.find('[data-testid="excuse-current"]');
+    expect(row.text()).toContain('Dec 30, 2098 → Dec 31, 2098');
+
+    // Saving an unchanged form changes nothing.
+    await row.find('[data-testid="excuse-edit"]').trigger('click');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+    expect(adminUpdateExcuse).toHaveBeenCalledWith('current', '2098-12-30', '2098-12-31');
+
+    await wrapper.find('[data-testid="excuse-remove"]').trigger('click');
+    await flushPromises();
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining('(Dec 30, 2098 → Dec 31, 2098)') as string,
+      }),
+    );
+  });
+
+  it('does not call an excuse past during its last day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T15:00:00Z') });
+    vi.mocked(adminAddExcuse).mockResolvedValue({ excuseId: 'new' });
+    const wrapper = await mountView();
+    await wrapper.find('[data-testid="excuse-nickname"]').setValue('Ada');
+    await wrapper.find('[data-testid="excuse-from"]').setValue('2026-12-31');
+    await wrapper.find('[data-testid="excuse-to"]').setValue('2026-12-31');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(notice.value?.message).toBe('Added an excuse for Ada: Dec 31, 2026 → Dec 31, 2026.');
+  });
 
   it('hides only past excuses until they are asked for', async () => {
     const wrapper = await mountView();

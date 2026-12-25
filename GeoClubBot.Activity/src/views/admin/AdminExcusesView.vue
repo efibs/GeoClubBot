@@ -7,7 +7,12 @@ import ActionButton from '../../components/ActionButton.vue';
 import ErrorBanner from '../../components/ErrorBanner.vue';
 import ListFilter from '../../components/ListFilter.vue';
 import { useAdminExcuses, useAdminMembers } from '../../queries/admin';
-import { formatDate, formatDateInputValue, toDateInputValue } from '../../format';
+import {
+  endOfExcuseDay,
+  formatDateInputValue,
+  formatExcuseDay,
+  toExcuseDayInputValue,
+} from '../../format';
 import { confirm } from '../../composables/useConfirm';
 import { useMemberList } from '../../composables/useMemberList';
 import { showNotice } from '../../composables/useNotice';
@@ -38,10 +43,9 @@ const to = ref('');
 function startEdit(excuse: AdminExcuseDto): void {
   editingId.value = excuse.excuseId;
   editingNickname.value = excuse.nickname;
-  // Use the local calendar date (like the list's formatDate), not the raw UTC prefix — an excuse
-  // stored at local midnight comes back as the previous day in UTC, so slice(0, 10) shifted it back.
-  from.value = toDateInputValue(excuse.from);
-  to.value = toDateInputValue(excuse.to);
+  // The UTC days, as in the list: read in local time, saving an unchanged form would move the excuse.
+  from.value = toExcuseDayInputValue(excuse.from);
+  to.value = toExcuseDayInputValue(excuse.to);
 }
 
 function resetForm(): void {
@@ -58,7 +62,10 @@ async function submit(): Promise<void> {
   }
   const range = `${formatDateInputValue(from.value)} → ${formatDateInputValue(to.value)}`;
   // Without this a past excuse would seem not to have been saved: the list leaves it out.
-  const hint = isPast(to.value) && !showHidden.value ? ' Past excuses are hidden in the list.' : '';
+  const hint =
+    isPast(endOfExcuseDay(to.value)) && !showHidden.value
+      ? ' Past excuses are hidden in the list.'
+      : '';
   try {
     if (editingId.value) {
       const nickname = editingNickname.value;
@@ -80,7 +87,7 @@ async function submit(): Promise<void> {
 }
 
 async function remove(excuse: AdminExcuseDto): Promise<void> {
-  const label = `the excuse of ${excuse.nickname} (${formatDate(excuse.from)} → ${formatDate(excuse.to)})`;
+  const label = `the excuse of ${excuse.nickname} (${formatExcuseDay(excuse.from)} → ${formatExcuseDay(excuse.to)})`;
   if (await confirm({ message: `Remove ${label}? This can't be undone.`, danger: true })) {
     try {
       await excuses.remove(excuse.excuseId);
@@ -170,7 +177,9 @@ async function remove(excuse: AdminExcuseDto): Promise<void> {
         >
           <span class="rank">🏖️</span>
           <span class="name">{{ excuse.nickname }}</span>
-          <span class="value">{{ formatDate(excuse.from) }} → {{ formatDate(excuse.to) }}</span>
+          <span class="value"
+            >{{ formatExcuseDay(excuse.from) }} → {{ formatExcuseDay(excuse.to) }}</span
+          >
           <span class="row-actions">
             <ActionButton
               small

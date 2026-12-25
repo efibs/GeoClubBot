@@ -47,6 +47,7 @@ Examples in use:
 | `account_linking.in_progress` | `StartAccountLinkingCommand` | `Conflict` |
 | `account_linking.not_linked` | `UnlinkAccountsCommand`, `AccountLinkingQueries` | `NotFound` |
 | `excuse.not_found` | `RemoveExcuseCommand`, `UpdateExcuseCommand` | `NotFound` |
+| `excuse.days_reversed` | `ExcuseDays` | `Validation` |
 | `strike.not_found` | `RevokeStrikeCommand`, `UnrevokeStrikeCommand` | `NotFound` |
 | `club_member.not_found` | `CheckGeoGuessrPlayerActivityHandler`, `ReadOrSyncClubMember` | `NotFound` |
 | `daily_mission_reminder.not_found` | `EditDailyMissionReminderCommand`, `RemoveDailyMissionReminderCommand`, `ClearDailyMissionRemindersCommand` | `NotFound` |

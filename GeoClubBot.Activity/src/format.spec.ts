@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   defaultHistoryDepth,
   depthOptions,
+  endOfExcuseDay,
   formatDateInputValue,
+  formatExcuseDay,
   formatHours,
   formatMissionCompletion,
   formatStreak,
@@ -10,6 +12,7 @@ import {
   rankBadge,
   streakFlames,
   toDateInputValue,
+  toExcuseDayInputValue,
 } from './format';
 
 describe('format', () => {
@@ -90,5 +93,25 @@ describe('format', () => {
     // Built and read back in local time, so the round-trip is timezone-independent.
     const local = new Date(2026, 6, 1, 12, 0, 0); // 2026-07-01, local noon
     expect(toDateInputValue(local.toISOString())).toBe('2026-07-01');
+  });
+
+  describe.each([
+    ['Pacific/Auckland', -13 * 60],
+    ['UTC', 0],
+    ['America/Los_Angeles', 8 * 60],
+  ])('the days of an excuse in %s', (timeZone, offset) => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('are UTC days', () => {
+      vi.stubEnv('TZ', timeZone);
+      expect(new Date('2026-12-31T00:00:00Z').getTimezoneOffset()).toBe(offset);
+
+      // As the API sends the start and the end of the day; .NET writes seven decimals.
+      for (const iso of ['2026-12-31T00:00:00+00:00', '2026-12-31T23:59:59.9999999+00:00']) {
+        expect(toExcuseDayInputValue(iso)).toBe('2026-12-31');
+        expect(formatExcuseDay(iso)).toBe('Dec 31, 2026');
+      }
+      expect(toExcuseDayInputValue(endOfExcuseDay('2026-12-31'))).toBe('2026-12-31');
+    });
   });
 });
