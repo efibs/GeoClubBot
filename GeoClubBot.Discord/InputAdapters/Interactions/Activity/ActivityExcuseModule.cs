@@ -28,13 +28,8 @@ public partial class ActivityModule
             [Summary(description: "The last day, as YYYY-MM-DD")]
             DateTime to)
         {
-            // Add one day to the to time and subtract a tick so that the day still counts.
-            to = to.AddDays(1).AddTicks(-1);
-
-            from = DateTime.SpecifyKind(from, DateTimeKind.Utc);
-            to = DateTime.SpecifyKind(to, DateTimeKind.Utc);
-
-            if (from >= to)
+            var period = ExcuseDays.ToTimeRange(DateOnly.FromDateTime(from), DateOnly.FromDateTime(to));
+            if (period.IsFailure)
             {
                 await RespondAsync("The excuse was not added: its first day lies after its last day.",
                     ephemeral: true).ConfigureAwait(false);
@@ -49,7 +44,7 @@ public partial class ActivityModule
             }
 
             var result = await Mediator
-                .Send(new AddExcuseCommand(user.UserId, from, to))
+                .Send(new AddExcuseCommand(user.UserId, period.Value.From, period.Value.To))
                 .ConfigureAwait(false);
 
             if (result.IsFailure)
@@ -59,7 +54,8 @@ public partial class ActivityModule
             }
             else
             {
-                await RespondAsync(StrikeAndExcuseMessages.ExcuseAdded(user.Nickname, from, to)).ConfigureAwait(false);
+                await RespondAsync(StrikeAndExcuseMessages.ExcuseAdded(user.Nickname, period.Value.From, period.Value.To))
+                    .ConfigureAwait(false);
             }
         }
 
@@ -77,13 +73,8 @@ public partial class ActivityModule
                 return;
             }
 
-            // Add one day to the to time and subtract a tick so that the day still counts.
-            to = to.AddDays(1).AddTicks(-1);
-
-            from = DateTime.SpecifyKind(from, DateTimeKind.Utc);
-            to = DateTime.SpecifyKind(to, DateTimeKind.Utc);
-
-            if (from >= to)
+            var period = ExcuseDays.ToTimeRange(DateOnly.FromDateTime(from), DateOnly.FromDateTime(to));
+            if (period.IsFailure)
             {
                 await RespondAsync("The excuse was not changed: its first day lies after its last day.",
                     ephemeral: true).ConfigureAwait(false);
@@ -91,7 +82,7 @@ public partial class ActivityModule
             }
 
             var result = await Mediator
-                .Send(new UpdateExcuseCommand(excuseIdGuid, from, to))
+                .Send(new UpdateExcuseCommand(excuseIdGuid, period.Value.From, period.Value.To))
                 .ConfigureAwait(false);
 
             if (result.IsFailure)
