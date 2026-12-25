@@ -28,4 +28,20 @@ public class DiscordGuildMembershipAccess(
             .ConfigureAwait(false);
         return member is not null;
     }
+
+    public IReadOnlyDictionary<ulong, string> GetDisplayNames(IReadOnlyCollection<ulong> discordUserIds)
+    {
+        var guild = client.GetGuild(config.Value.ServerId);
+        var names = new Dictionary<ulong, string>();
+
+        foreach (var discordUserId in discordUserIds)
+        {
+            if (guild?.GetUser(discordUserId) is { } member)
+            {
+                names[discordUserId] = member.DisplayName;
+            }
+        }
+
+        return names;
+    }
 }

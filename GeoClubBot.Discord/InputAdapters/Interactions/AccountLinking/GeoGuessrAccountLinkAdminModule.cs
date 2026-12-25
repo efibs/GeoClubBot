@@ -24,13 +24,17 @@ public partial class GeoGuessrAccountLinkAdminModule(
     [HelpDetail("Usually quicker with the buttons on the request I post for admins.")]
     public Task CompleteAccountLinkingProcessAsync(
         [Summary(description: "The member who asked to link")] IUser discordUser,
-        [Summary(description: "Their GeoGuessr user id: the end of their profile link")] string geoGuessrUserId,
         [Summary(description: "The password they sent you inside GeoGuessr")] string oneTimePassword) =>
         ExecuteAsync(
             async ct =>
             {
+                if (await ReadOpenRequestAsync(discordUser, ct).ConfigureAwait(false) is not { } request)
+                {
+                    return;
+                }
+
                 var result = await Mediator
-                    .Send(new CompleteAccountLinkingCommand(discordUser.Id, geoGuessrUserId, oneTimePassword), ct)
+                    .Send(new CompleteAccountLinkingCommand(discordUser.Id, request.GeoGuessrUserId, oneTimePassword), ct)
                     .ConfigureAwait(false);
 
                 await HandleLinkingEndedAsync(result).ConfigureAwait(false);
@@ -40,13 +44,17 @@ public partial class GeoGuessrAccountLinkAdminModule(
 
     [SlashCommand("cancel", "Cancel a member's pending account link")]
     public Task CancelAccountLinkingProcessAsync(
-        [Summary(description: "The member who asked to link")] IUser discordUser,
-        [Summary(description: "Their GeoGuessr user id: the end of their profile link")] string geoGuessrUserId) =>
+        [Summary(description: "The member who asked to link")] IUser discordUser) =>
         ExecuteAsync(
             async ct =>
             {
+                if (await ReadOpenRequestAsync(discordUser, ct).ConfigureAwait(false) is not { } request)
+                {
+                    return;
+                }
+
                 var result = await Mediator
-                    .Send(new CancelAccountLinkingCommand(discordUser.Id, geoGuessrUserId, AccountLinkingCanceledBy.Admin), ct)
+                    .Send(new CancelAccountLinkingCommand(discordUser.Id, request.GeoGuessrUserId, AccountLinkingCanceledBy.Admin), ct)
                     .ConfigureAwait(false);
 
                 await HandleLinkingCanceledByAdminAsync(result).ConfigureAwait(false);
@@ -56,20 +64,30 @@ public partial class GeoGuessrAccountLinkAdminModule(
 
     [SlashCommand("unlink", "Undo the link between a member's Discord and GeoGuessr accounts")]
     public Task UnlinkAccountsSlashCommandAsync(
-        [Summary(description: "The linked member")] IUser discordUser,
-        [Summary(description: "Their GeoGuessr user id: the end of their profile link")] string geoGuessrUserId) =>
+        [Summary(description: "The linked member")] IUser discordUser) =>
         ExecuteAsync(
             async ct =>
             {
+                var linked = await Mediator
+                    .Send(new GetLinkedGeoGuessrUserQuery(discordUser.Id), ct)
+                    .ConfigureAwait(false);
+                if (linked.IsFailure)
+                {
+                    await FollowupErrorAsync(AccountLinkingAdminReplies.NotLinked(NameOf(discordUser))).ConfigureAwait(false);
+                    return;
+                }
+
+                var account = linked.Value;
                 var result = await Mediator
-                    .Send(new UnlinkAccountsCommand(discordUser.Id, geoGuessrUserId), ct)
+                    .Send(new UnlinkAccountsCommand(discordUser.Id, account.UserId), ct)
                     .ConfigureAwait(false);
 
                 await FollowupAsync(
                         result.IsSuccess
-                            ? "Account linking was successfully removed."
+                            ? AccountLinkingAdminReplies.Unlinked(NameOf(discordUser), account.UserId, account.Nickname)
                             : FriendlyMessageFor(result.Error),
-                        ephemeral: true)
+                        ephemeral: true,
+                        allowedMentions: AllowedMentions.None)
                     .ConfigureAwait(false);
             },
             ephemeral: true,
@@ -183,6 +201,25 @@ public partial class GeoGuessrAccountLinkAdminModule(
             },
             ephemeral: true,
             failureMessage: "Failed to cancel linking process (internal error).");
+
+    /// <summary>The member's open request, or <c>null</c> after telling the admin that there is none.</summary>
+    private async Task<GeoGuessrAccountLinkingRequest?> ReadOpenRequestAsync(IUser discordUser, CancellationToken ct)
+    {
+        var request = await Mediator
+            .Send(new GetOpenAccountLinkingRequestQuery(discordUser.Id), ct)
+            .ConfigureAwait(false);
+        if (request.IsSuccess)
+        {
+            return request.Value;
+        }
+
+        await FollowupErrorAsync(AccountLinkingAdminReplies.NoOpenRequest(NameOf(discordUser))).ConfigureAwait(false);
+        return null;
+    }
+
+    // Someone who left can still be given by id; Discord then sends the user, but no member.
+    private static string NameOf(IUser user) =>
+        (user as IGuildUser)?.DisplayName ?? user.GlobalName ?? user.Username;
 
     // The use case deletes the request's message (#542) and DMs the member (#545), so this only answers.
     private async Task HandleLinkingEndedAsync(Result<AccountLinkingCompleted> result)

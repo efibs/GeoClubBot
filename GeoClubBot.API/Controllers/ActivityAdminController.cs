@@ -209,6 +209,19 @@ public partial class ActivityAdminController(
         return Ok(requests.Select(ActivityAdminDtoAssembler.AssembleLinkRequest).ToList());
     }
 
+    /// <summary>Every linked member, to pick the one to unlink.</summary>
+    [HttpGet("links")]
+    public async Task<ActionResult<IReadOnlyList<AdminLinkedAccountsDto>>> GetLinks(
+        ISender mediator,
+        CancellationToken cancellationToken)
+    {
+        var linked = await mediator
+            .Send(new ReadLinkedAccountsQuery(), cancellationToken)
+            .ConfigureAwait(false);
+
+        return Ok(linked.Select(ActivityAdminDtoAssembler.AssembleLinkedAccounts).ToList());
+    }
+
     [HttpPost("strikes")]
     public async Task<ActionResult<StrikeCreatedDto>> AddStrike(
         [FromBody] AddStrikeRequest request,

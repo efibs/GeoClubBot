@@ -254,7 +254,21 @@ export interface AdminExcuseDto {
 // Deliberately has no oneTimePassword — the OTP reaches admins via GeoGuessr DM only.
 export interface AdminLinkRequestDto {
   discordUserId: string;
+  // Null when they are not on the server.
+  discordName: string | null;
   geoGuessrUserId: string;
+  // Null when it could not be read from GeoGuessr.
+  geoGuessrNickname: string | null;
+  profileUrl: string;
+}
+
+export interface AdminLinkedAccountsDto {
+  discordUserId: string;
+  // Null when they are not on the server.
+  discordName: string | null;
+  geoGuessrUserId: string;
+  geoGuessrNickname: string;
+  profileUrl: string;
 }
 
 export interface PlayerStatisticsDto {

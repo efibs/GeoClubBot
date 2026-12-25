@@ -175,7 +175,37 @@ export async function mockAdminArea(page: Page): Promise<void> {
     }),
   );
   await page.route('**/api/v1/activity/admin/link-requests', (route) =>
-    route.fulfill({ json: [{ discordUserId: '77', geoGuessrUserId: 'a'.repeat(24) }] }),
+    route.fulfill({
+      json: [
+        {
+          discordUserId: '77',
+          discordName: 'Ada on Discord',
+          geoGuessrUserId: 'a'.repeat(24),
+          geoGuessrNickname: 'AdaGeo',
+          profileUrl: `https://www.geoguessr.com/user/${'a'.repeat(24)}`,
+        },
+      ],
+    }),
+  );
+  await page.route('**/api/v1/activity/admin/links', (route) =>
+    route.fulfill({
+      json: [
+        {
+          discordUserId: '88',
+          discordName: 'Bob on Discord',
+          geoGuessrUserId: 'b'.repeat(24),
+          geoGuessrNickname: 'BobGeo',
+          profileUrl: `https://www.geoguessr.com/user/${'b'.repeat(24)}`,
+        },
+        {
+          discordUserId: '99',
+          discordName: 'Cy on Discord',
+          geoGuessrUserId: 'c'.repeat(24),
+          geoGuessrNickname: 'CyGeo',
+          profileUrl: `https://www.geoguessr.com/user/${'c'.repeat(24)}`,
+        },
+      ],
+    }),
   );
   await page.route('**/api/v1/activity/admin/club/statistics', (route) =>
     route.fulfill({ status: 404, json: { title: 'Not found' } }),

@@ -159,11 +159,12 @@ public partial class GeoGuessrAccountLinkPublicModule(
             .WithButton("Open profile", style: ButtonStyle.Link, url: profileUrl)
             .Build();
 
+        var nickname = await ReadNicknameAsync(geoGuessrUserId).ConfigureAwait(false);
+
         var adminMessage = await adminTextChannel
-            .SendMessageAsync($"User {displayName} (id: {executingUser.Id}) " +
-                              $"started the linking process for GeoGuessr account [{geoGuessrUserId}](<{profileUrl}>). " +
-                              $"Click the button below to complete the linking process.\n\n" +
-                              $"**Only accept the password if it was sent to you by the correct user inside GeoGuessr!**",
+            .SendMessageAsync(
+                AccountLinkingAdminReplies.RequestStarted(executingUser.Id, displayName, geoGuessrUserId, nickname),
+                allowedMentions: AllowedMentions.None,
                 components: completeButton).ConfigureAwait(false);
 
         // Remembered so the message can be deleted if the member leaves before an admin acts (#539).
@@ -179,6 +180,27 @@ public partial class GeoGuessrAccountLinkPublicModule(
             LogAdminMessageRecordFailed(Logger, ex, executingUser.Id);
         }
     }
+
+    /// <summary>The account's nickname; <c>null</c> when it cannot be read, which must not stop the admins' message.</summary>
+    private async Task<string?> ReadNicknameAsync(string geoGuessrUserId)
+    {
+        try
+        {
+            var nicknames = await Mediator
+                .Send(new ReadGeoGuessrNicknamesQuery([geoGuessrUserId]))
+                .ConfigureAwait(false);
+            return nicknames.GetValueOrDefault(geoGuessrUserId);
+        }
+        catch (Exception ex)
+        {
+            LogNicknameUnreadable(Logger, ex, geoGuessrUserId);
+            return null;
+        }
+    }
+
+    [LoggerMessage(LogLevel.Warning,
+        "Could not read the nickname of GeoGuessr user {GeoGuessrUserId} for the admins; their user id is shown instead.")]
+    static partial void LogNicknameUnreadable(ILogger logger, Exception ex, string geoGuessrUserId);
 
     [LoggerMessage(LogLevel.Warning,
         "Could not record the admin message of the linking request of Discord user {DiscordUserId}; it will not be deleted if they leave.")]

@@ -38,7 +38,7 @@ test('shows the admin area with strikes, excuses and linking sections', async ({
   await expect(page.getByTestId('excuses-panel')).toContainText('Ada');
 
   await page.getByTestId('admin-tab-linking').click();
-  await expect(page.getByTestId('link-requests-panel')).toContainText('Discord 77');
+  await expect(page.getByTestId('link-requests-panel')).toContainText('Ada on Discord');
 
   // Members section renders the empty club-stats state (404 mocked → empty, not an error).
   await page.getByTestId('admin-tab-members').click();
@@ -117,7 +117,7 @@ test('completes a linking request with the OTP', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('tab-admin').click();
   await page.getByTestId('admin-tab-linking').click();
-  await expect(page.getByTestId('link-requests-panel')).toContainText('Discord 77');
+  await expect(page.getByTestId('link-requests-panel')).toContainText('Ada on Discord');
 
   await page.getByTestId('link-complete').click();
   await page.getByTestId('complete-otp-input').fill('otp-from-geoguessr');
@@ -126,6 +126,32 @@ test('completes a linking request with the OTP', async ({ page }) => {
   await expect
     .poll(() => completeBody)
     .toMatchObject({ discordUserId: '77', oneTimePassword: 'otp-from-geoguessr' });
+});
+
+test('unlinks a member picked from the filtered list', async ({ page }) => {
+  await mockMe(page, adminMe);
+  await mockDashboard(page);
+  await mockAdminArea(page);
+
+  let unlinkBody: unknown = null;
+  await page.route('**/api/v1/activity/admin/links/unlink', (route) => {
+    unlinkBody = route.request().postDataJSON();
+    return route.fulfill({ status: 204 });
+  });
+
+  await page.goto('/');
+  await page.getByTestId('tab-admin').click();
+  await page.getByTestId('admin-tab-linking').click();
+  await expect(page.getByTestId('linked-88')).toContainText('BobGeo');
+
+  await page.getByTestId('linked-filter').fill('cygeo');
+  await expect(page.getByTestId('linked-88')).toHaveCount(0);
+  await page.getByTestId('linked-99').getByTestId('unlink').click();
+  await page.getByTestId('confirm-accept').click();
+
+  await expect
+    .poll(() => unlinkBody)
+    .toEqual({ discordUserId: '99', geoGuessrUserId: 'c'.repeat(24) });
 });
 
 test('looks a member up by the user id the picker resolves, not by the typed name', async ({

@@ -9,6 +9,7 @@ import {
   adminFetchClubStatistics,
   adminFetchExcuses,
   adminFetchLastCheckTime,
+  adminFetchLinkedAccounts,
   adminFetchLinkRequests,
   adminFetchMemberActivity,
   adminFetchMembers,
@@ -146,6 +147,11 @@ export function useAdminLinking() {
     queryKey: queryKeys.admin.linking,
     queryFn: () => adminFetchLinkRequests(),
   });
+  const linked = useQuery({
+    queryKey: queryKeys.admin.linkedAccounts,
+    queryFn: () => adminFetchLinkedAccounts(),
+  });
+  const loadError = computed(() => query.error.value ?? linked.error.value);
 
   const mutationError = ref<string | null>(null);
   const complete = useSectionMutation(
@@ -173,12 +179,14 @@ export function useAdminLinking() {
   return reactive({
     data: query.data,
     isPending: query.isPending,
-    error: sectionError(mutationError, query.error),
+    linked: linked.data,
+    linkedPending: linked.isPending,
+    error: sectionError(mutationError, loadError),
     busy: anyPending(complete, cancel, unlink),
-    unlinking: unlink.isPending,
     pendingKey: computed(() => {
       if (complete.isPending.value) return keyOf(complete.variables.value);
       if (cancel.isPending.value) return keyOf(cancel.variables.value);
+      if (unlink.isPending.value) return keyOf(unlink.variables.value);
       return null;
     }),
     complete: (discordUserId: string, geoGuessrUserId: string, oneTimePassword: string) =>

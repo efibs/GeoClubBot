@@ -55,7 +55,7 @@ public sealed partial class CompleteAccountLinkingHandler(
         {
             return Error.NotFound(
                 "account_linking.request_not_found",
-                $"There is no linking request for Discord user with id {request.DiscordUserId} and GeoGuessr user with id {request.GeoGuessrUserId}.");
+                "This linking request is no longer open: it was completed or canceled, or it expired.");
         }
 
         // A member who left must never end up linked (#539). Checked before the password, so the
