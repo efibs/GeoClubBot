@@ -119,8 +119,10 @@ A command is a thin Discord adapter that sends a MediatR request into the Applic
    characters, and `[HelpFeature("<key>")]` on a new module (one module per key also gives `Emoji`,
    `Title`, `Summary`, `Order`, and `ShownWhen` if a setting switches the feature off). A subcommand
    that only admins may run needs `[RequireUserPermission(GuildPermission.Administrator)]`: Discord
-   ignores a subcommand's own `[DefaultMemberPermissions]`. `BotManualTests` fails until all of this
-   holds; review the wording in its two `*.verified.txt` snapshots.
+   ignores a subcommand's own `[DefaultMemberPermissions]`. Members still see such a command in Discord's
+   list, so start its description with `Admin: ` (`/help` leaves the prefix out). `BotManualTests` and
+   `InteractionModuleLoadingTests` fail until all of this holds; review the wording in the former's two
+   `*.verified.txt` snapshots.
 
 Model it on `Interactions/Users/UserInfoModule.cs` or `Interactions/Club/ClubStatsModule.cs`.
 **Folder choice:** put the module in the subfolder matching the use-case slice. If you only

@@ -12,6 +12,12 @@ namespace GeoClubBot.Discord.InputAdapters.Interactions.Help;
 public sealed record BotManual(IReadOnlyList<ManualFeature> Features, IReadOnlyList<string> Problems)
 {
     /// <summary>
+    /// How the description of a command starts that Discord lists for every member but only some may run
+    /// (<see cref="RequireUserPermissionAttribute"/> in a group open to all, #645).
+    /// </summary>
+    public const string AdminPrefix = "Admin: ";
+
+    /// <summary>
     /// The features one member sees: only switched-on features and commands, and only commands the member
     /// may run. A feature left without a command is left out.
     /// </summary>
@@ -108,13 +114,17 @@ public sealed record BotManual(IReadOnlyList<ManualFeature> Features, IReadOnlyL
             }
 
             var parameters = command.Parameters.Select(parameter => Parameter(path, parameter, problems)).ToList();
+            var permission = RequiredPermission(command, command.DefaultMemberPermissions);
             commands.Add((key, new ManualCommand(
                 ManualCommandKind.Slash,
                 path,
-                command.Description,
+                // The manual lists these under "Admins" already.
+                permission is not null && command.Description.StartsWith(AdminPrefix, StringComparison.Ordinal)
+                    ? command.Description[AdminPrefix.Length..]
+                    : command.Description,
                 DetailOf(command),
                 parameters,
-                RequiredPermission(command, command.DefaultMemberPermissions),
+                permission,
                 ToggleOf(command),
                 shortcuts.TryGetValue((command.Module, command.MethodName), out var found) ? found : [])));
         }

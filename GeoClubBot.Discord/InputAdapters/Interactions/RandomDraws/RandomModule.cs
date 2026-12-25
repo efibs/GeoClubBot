@@ -212,7 +212,7 @@ public partial class RandomModule(
                 $"{order.Count} items · shuffled by {CallerName}"));
         });
 
-    [SlashCommand("member", "Draw members of a club, or of all our clubs")]
+    [SlashCommand("member", "Admin: Draw members of a club, or of all our clubs")]
     [RequireUserPermission(GuildPermission.ManageMessages)]
     [HelpDetail("Shows each member's GeoGuessr name and, when linked, their Discord account.")]
     public Task MemberAsync(
@@ -242,7 +242,7 @@ public partial class RandomModule(
                 pool.Count == 0 ? "Nobody to draw from." : RandomDrawFormatter.ShortPoolNote(count, pool.Count));
         });
 
-    [SlashCommand("voice", "Draw people in a voice channel")]
+    [SlashCommand("voice", "Admin: Draw people in a voice channel")]
     [RequireUserPermission(GuildPermission.ManageMessages)]
     [HelpDetail("Takes the voice channel you are in when none is picked. Deafened people are left out.")]
     public Task VoiceAsync(
@@ -268,7 +268,7 @@ public partial class RandomModule(
                 pool, count, $"🔊 {voiceChannel.Name}"));
         });
 
-    [SlashCommand("role", "Draw people with one or all of up to five roles")]
+    [SlashCommand("role", "Admin: Draw people with one or all of up to five roles")]
     [RequireUserPermission(GuildPermission.ManageMessages)]
     public Task RoleAsync(
         [Summary("role", "The role")] IRole role,
@@ -297,7 +297,7 @@ public partial class RandomModule(
                 pool, count, roleNames));
         });
 
-    [SlashCommand("teams", "Split people or a list into random teams")]
+    [SlashCommand("teams", "Admin: Split people or a list into random teams")]
     [RequireUserPermission(GuildPermission.ManageMessages)]
     [HelpDetail("Pick where the people come from and fill in the matching option: `channel` (yours if left out), `role`, `club` or `items`. Team sizes differ by at most one.")]
     public Task TeamsAsync(

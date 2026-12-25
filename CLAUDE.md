@@ -71,6 +71,7 @@ and per payload index, and the default limit is exhausted part-way through a run
   It also fails a subcommand whose own `[DefaultMemberPermissions]` asks for more than its top-level group:
   Discord ignores it (every member could run the `/ai` admin commands until #81), so use
   `[RequireUserPermission]`, which `InteractionHandler` answers when it stops a command.
+  Such a command is still listed for everyone, so its description must start with `Admin: ` (#645, tested; `/help` drops it).
   Tests that set the static `ConfiguredCronJobAttribute.Config` share the non-parallel
   `ConfiguredCronJobCollection`.
 - **Snapshot** (`Discord/*FormatterTests`, `Discord/BotManualTests` (the whole `/help` manual, as an admin and as a member), `Application/UseCases/CountryChallenges/CountryChallengeMessagesTests`,
