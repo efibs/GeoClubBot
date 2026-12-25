@@ -577,7 +577,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         reporter?.DisposeAsync() ?? ValueTask.CompletedTask;
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("gaps", "Which questions the guides answer badly, by country and topic")]
+    [SlashCommand("gaps", "Admin: Which questions the guides answer badly, by country and topic")]
     public Task GapsAsync(
         [Summary(description: "Days to cover; the configured period if left out")] int? days = null) =>
         ExecuteAsync(async ct =>
@@ -613,7 +613,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to read the feedback summary.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("feedback-export", "Download the rated conversations as a JSONL file, to work out what to improve")]
+    [SlashCommand("feedback-export", "Admin: Download the rated conversations as a JSONL file, to work out what to improve")]
     [HelpShownWhen(HelpToggle.AiFeedback)]
     public Task FeedbackExportAsync(
         [Summary(description: "Only good or only bad answers")]
@@ -658,7 +658,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to export the feedback archive.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("sync-sources", "Refresh the catalogue of known guide sources")]
+    [SlashCommand("sync-sources", "Admin: Refresh the catalogue of known guide sources")]
     [HelpDetail("Indexing runs by itself overnight; this and `/ai ingest` only kick it along.")]
     public Task SyncSourcesAsync() =>
         ExecuteAsync(async ct =>
@@ -680,7 +680,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to sync the source catalogue.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("ingest", "Index a batch of due guide sources now")]
+    [SlashCommand("ingest", "Admin: Index a batch of due guide sources now")]
     public Task IngestAsync(
         [Summary(description: "How many sources to process")] int count = 5,
         [Summary(description: "Only one source type, e.g. plonkit")] string? sourceType = null,
@@ -712,7 +712,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to index guide sources.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("backfill-images", "Queue indexed guides whose images were never embedded")]
+    [SlashCommand("backfill-images", "Admin: Queue indexed guides whose images were never embedded")]
     public Task BackfillImagesAsync() =>
         ExecuteAsync(async ct =>
         {
@@ -734,7 +734,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to queue the image backfill.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("describe-pictures", "Have a vision model describe indexed guide pictures that have no words of their own")]
+    [SlashCommand("describe-pictures", "Admin: Have a vision model describe indexed guide pictures that have no words of their own")]
     public Task DescribePicturesAsync(
         [Summary(description: "How many pictures to describe")] int count = 10) =>
         ExecuteAsync(async ct =>
@@ -751,7 +751,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to describe guide pictures.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("clue-now", "Post a clue of the day now, here or in the configured channel")]
+    [SlashCommand("clue-now", "Admin: Post a clue of the day now, here or in the configured channel")]
     public Task ClueNowAsync(
         [Summary(description: "Post it in this channel instead of the configured one")] bool here = false) =>
         ExecuteAsync(async ct =>
@@ -768,7 +768,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to post a clue of the day.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("sources", "Guide sources that failed, were skipped or are unavailable, and why")]
+    [SlashCommand("sources", "Admin: Guide sources that failed, were skipped or are unavailable, and why")]
     [HelpDetail("With how many times in a row it happened and when each is tried next.")]
     public Task SourcesAsync(
         [Summary(description: "Which sources to list")]
@@ -799,7 +799,7 @@ public partial class AiModule(IServiceProvider serviceProvider, ISender mediator
         }, ephemeral: true, failureMessage: "Failed to list the guide sources.");
 
     [RequireUserPermission(GuildPermission.Administrator)]
-    [SlashCommand("source-retry", "Queue failed, skipped or unavailable guide sources to be tried again")]
+    [SlashCommand("source-retry", "Admin: Queue failed, skipped or unavailable guide sources to be tried again")]
     [HelpDetail("E.g. after a site's extractor was fixed or a document was shared again. Give `key` or `source-type`.")]
     public Task SourceRetryAsync(
         [Summary(description: "One source, by the key or link /ai sources shows")] string? key = null,

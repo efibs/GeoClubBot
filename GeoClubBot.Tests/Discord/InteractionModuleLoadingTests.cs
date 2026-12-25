@@ -6,6 +6,7 @@ using Discord.Interactions;
 using Entities;
 using FluentAssertions;
 using GeoClubBot.Discord.InputAdapters.Interactions.AI;
+using GeoClubBot.Discord.InputAdapters.Interactions.Help;
 using GeoClubBot.Tests.TestBuilders;
 using NSubstitute;
 using UseCases.OutputPorts.Repositories;
@@ -165,6 +166,46 @@ public sealed partial class InteractionModuleLoadingTests
             .ToList();
 
         ignored.Should().BeEmpty("Discord ignores these subcommands' [DefaultMemberPermissions]; use [RequireUserPermission]");
+    }
+
+    /// <summary>
+    /// A command refused on use, in a group Discord lists for everyone, must say so in the list (#645); one
+    /// that everyone may run, or that Discord hides from those who may not, must not claim it.
+    /// </summary>
+    [Fact]
+    public async Task Exactly_the_commands_members_see_but_may_not_run_are_marked_as_admin()
+    {
+        using var modules = await LoadedInteractionModules.LoadAsync();
+
+        var commands = modules.Service.SlashCommands
+            .Select(command => (
+                Path: $"/{string.Join(' ', GroupNames(command.Module).Append(command.Name))}",
+                Restricted: IsListedButRefused(command),
+                Marked: command.Description.StartsWith(BotManual.AdminPrefix, StringComparison.Ordinal)))
+            .ToList();
+
+        commands.Where(c => c.Restricted).Should().NotBeEmpty();
+        commands.Where(c => c.Restricted && !c.Marked).Select(c => c.Path)
+            .Should().BeEmpty($"members see these commands but may not run them: start their descriptions with '{BotManual.AdminPrefix}'");
+        commands.Where(c => c.Marked && !c.Restricted).Select(c => c.Path)
+            .Should().BeEmpty("everyone who sees these commands may run them");
+    }
+
+    /// <summary>Whether running the command takes a permission that Discord does not already ask for to list it.</summary>
+    private static bool IsListedButRefused(SlashCommandInfo command)
+    {
+        var registered = command.IsTopLevelCommand
+            ? (command.DefaultMemberPermissions ?? 0) | (command.Module.DefaultMemberPermissions ?? 0)
+            : TopLevelGroup(command.Module).DefaultMemberPermissions ?? 0;
+
+        var preconditions = command.Preconditions.AsEnumerable();
+        for (ModuleInfo? module = command.Module; module is not null; module = module.Parent)
+        {
+            preconditions = preconditions.Concat(module.Preconditions);
+        }
+
+        return preconditions.OfType<RequireUserPermissionAttribute>()
+            .Any(p => ((p.GuildPermission ?? 0) & ~registered) != 0);
     }
 
     [Theory]
