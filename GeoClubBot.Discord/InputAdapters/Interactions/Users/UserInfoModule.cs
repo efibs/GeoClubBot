@@ -34,7 +34,7 @@ public class UserInfoModule(
 
                 if (linkedGeoGuessrAccount.IsFailure)
                 {
-                    await FollowupAsync($"The user '{user.DisplayName}' has not linked his GeoGuessr account yet.", ephemeral: true)
+                    await FollowupAsync(NotLinkedMessage(user.DisplayName, IsCaller(user)), ephemeral: true)
                         .ConfigureAwait(false);
                 }
                 else
@@ -59,7 +59,7 @@ public class UserInfoModule(
                 if (profile.IsFailure)
                 {
                     await FollowupAsync(
-                        $"The user '{user.DisplayName}' has not linked their GeoGuessr account yet.",
+                        ProfileFailureMessage(profile.Error, user.DisplayName, IsCaller(user)),
                         ephemeral: true).ConfigureAwait(false);
                     return;
                 }
@@ -91,7 +91,7 @@ public class UserInfoModule(
                 if (profile.IsFailure)
                 {
                     await FollowupAsync(
-                        $"The user '{user.DisplayName}' has not linked their GeoGuessr account yet.",
+                        ProfileFailureMessage(profile.Error, user.DisplayName, IsCaller(user)),
                         ephemeral: true).ConfigureAwait(false);
                     return;
                 }
@@ -143,6 +143,18 @@ public class UserInfoModule(
             },
             ephemeral: true,
             failureMessage: "Reading the Discord user failed. Try again later. If the problem persists, please contact an admin.");
+
+    private bool IsCaller(IGuildUser user) => user.Id == Context.User.Id;
+
+    internal static string NotLinkedMessage(string displayName, bool isCaller) => isCaller
+        ? "You have not linked your GeoGuessr account yet. You can link it with `/gg-account link`."
+        : $"**{Format.Sanitize(displayName)}** has not linked their GeoGuessr account yet. They can link it with `/gg-account link`.";
+
+    /// <summary>Someone whose profile GeoGuessr did not return is linked, so must not be told to link.</summary>
+    internal static string ProfileFailureMessage(Error error, string displayName, bool isCaller) =>
+        error.Code == AccountLinkingQueriesHandler.ProfileNotFoundCode
+            ? "The GeoGuessr profile could not be read. Please try again later."
+            : NotLinkedMessage(displayName, isCaller);
 
     internal static Embed BuildProfileEmbed(UserDto profile, Result<RankedProgressResponseDto> rankedProgress, Result<RankedPeakRatingResponseDto> rankedPeakRating)
     {

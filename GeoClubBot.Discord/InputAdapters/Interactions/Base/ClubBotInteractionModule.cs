@@ -121,13 +121,17 @@ public abstract partial class ClubBotInteractionModule(ISender mediator, ILogger
     // Whether there may be a public placeholder to remove; a private deferral saves asking Discord.
     private bool _deferredPublicly;
 
+    /// <summary>
+    /// What a member reads for <paramref name="error"/>: its own message, so write that for members (no ids,
+    /// codes or internals). Only an unexpected error stays general.
+    /// </summary>
     public static string FriendlyMessageFor(Error error) => error.Type switch
     {
         ErrorType.NotFound => string.IsNullOrEmpty(error.Message) ? "The requested item was not found." : error.Message,
         ErrorType.Validation => string.IsNullOrEmpty(error.Message) ? "The request was invalid." : error.Message,
         ErrorType.Conflict => string.IsNullOrEmpty(error.Message) ? "The request conflicts with the current state." : error.Message,
-        ErrorType.Forbidden => "You do not have permission to do that.",
-        ErrorType.Unauthorized => "You must be authenticated to do that.",
+        ErrorType.Forbidden => string.IsNullOrEmpty(error.Message) ? "You do not have permission to do that." : error.Message,
+        ErrorType.Unauthorized => string.IsNullOrEmpty(error.Message) ? "You must be authenticated to do that." : error.Message,
         _ => "Something went wrong. Please try again later. If the issue persists, contact an admin."
     };
 

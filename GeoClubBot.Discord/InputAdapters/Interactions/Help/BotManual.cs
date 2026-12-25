@@ -218,15 +218,17 @@ public sealed record BotManual(IReadOnlyList<ManualFeature> Features, IReadOnlyL
             ? (own ?? 0) | (command.Module.DefaultMemberPermissions ?? 0)
             : chain.Last(m => m.IsSlashGroup).DefaultMemberPermissions ?? 0;
 
-        var checkedAtRun = command.Preconditions
-            .Concat(chain.SelectMany(m => m.Preconditions))
+        var required = registered | PermissionCheckedAtRun(command);
+        return required == 0 ? null : required;
+    }
+
+    /// <summary>What the <see cref="RequireUserPermissionAttribute"/>s of the command and its modules ask for; 0 when nothing.</summary>
+    internal static GuildPermission PermissionCheckedAtRun(ICommandInfo command) =>
+        command.Preconditions
+            .Concat(ModuleChain(command.Module).SelectMany(m => m.Preconditions))
             .OfType<RequireUserPermissionAttribute>()
             .Select(p => p.GuildPermission ?? 0)
             .Aggregate((GuildPermission)0, (all, p) => all | p);
-
-        var required = registered | checkedAtRun;
-        return required == 0 ? null : required;
-    }
 
     private static ManualParameter Parameter(string path, SlashCommandParameterInfo parameter, List<string> problems)
     {

@@ -1,4 +1,4 @@
-using System.Text;
+using System.Collections.Concurrent;
 using Configuration;
 using Constants;
 using Discord;
@@ -7,6 +7,7 @@ using Discord.WebSocket;
 using Entities;
 using GeoClubBot.Discord.InputAdapters.Interactions.Base;
 using GeoClubBot.Discord.InputAdapters.Interactions.Help;
+using GeoClubBot.Discord.Services;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -17,7 +18,7 @@ namespace GeoClubBot.Discord.InputAdapters.Interactions.SelfRoles;
 [HelpFeature("self-roles", Emoji = "🎭", Title = "Self-roles", Order = 80, ShownWhen = HelpToggle.SelfRoles,
     Summary = "Give yourself optional roles, such as notification opt-ins, without asking an admin.")]
 [Group("self-roles", "Give yourself optional roles")]
-public class SelfRolesModule(ISender mediator, ILogger<SelfRolesModule> logger, IOptions<SelfRolesConfiguration> selfRolesOptions)
+public partial class SelfRolesModule(ISender mediator, ILogger<SelfRolesModule> logger, IOptions<SelfRolesConfiguration> selfRolesOptions)
     : ClubBotInteractionModule(mediator, logger)
 {
     [SlashCommand("select", "Pick the optional roles you want")]
@@ -50,40 +51,17 @@ public class SelfRolesModule(ISender mediator, ILogger<SelfRolesModule> logger, 
             return;
         }
 
-        var selectedRoleIds = selectedRoleIdStrings.Select(ulong.Parse).ToHashSet();
-
         var guildUser = (SocketGuildUser)Context.User;
-        var guild = guildUser.Guild;
+        ReadSelfRoles(guildUser.Guild);
 
-        var assignableRoles = guild.Roles.Where(r => _assignableRoleIds.Contains(r.Id)).ToList();
-        var toAdd = assignableRoles.Where(r => selectedRoleIds.Contains(r.Id) && !guildUser.Roles.Contains(r)).ToList();
-        var toRemove = assignableRoles.Where(r => !selectedRoleIds.Contains(r.Id) && guildUser.Roles.Contains(r)).ToList();
+        var update = await SelfRoleUpdate
+            .ApplyAsync(
+                guildUser,
+                guildUser.Guild.Roles.Where(r => _assignableRoleIds.Contains(r.Id)).ToList(),
+                selectedRoleIdStrings.Select(ulong.Parse).ToHashSet())
+            .ConfigureAwait(false);
 
-        foreach (var role in toAdd)
-        {
-            await guildUser.AddRoleAsync(role).ConfigureAwait(false);
-        }
-
-        foreach (var role in toRemove)
-        {
-            await guildUser.RemoveRoleAsync(role).ConfigureAwait(false);
-        }
-
-        var msgBuilder = new StringBuilder("## Updated your roles!\n");
-
-        if (toAdd.Count > 0)
-        {
-            msgBuilder.Append("- Added: ");
-            msgBuilder.AppendLine(string.Join(", ", toAdd.Select(r => r.Name)));
-        }
-
-        if (toRemove.Count > 0)
-        {
-            msgBuilder.Append("- Removed: ");
-            msgBuilder.AppendLine(string.Join(", ", toRemove.Select(r => r.Name)));
-        }
-
-        await FollowupAsync(msgBuilder.ToString(), ephemeral: true).ConfigureAwait(false);
+        await FollowupAsync(update.Describe(), ephemeral: true).ConfigureAwait(false);
     }
 
     private async Task HandleSelectSelfRolesStartedAsync()
@@ -91,28 +69,11 @@ public class SelfRolesModule(ISender mediator, ILogger<SelfRolesModule> logger, 
         var user = Context.Interaction.User as SocketGuildUser
             ?? throw new InvalidOperationException("User is not a SocketGuildUser");
 
-        var usersRoleIds = user.Roles.Select(x => x.Id).ToHashSet();
-
-        var menu = new SelectMenuBuilder()
-            .WithCustomId($"{ComponentIds.SelfRolesSelectMenuId}:{user.Id}")
-            .WithPlaceholder("Select your roles...")
-            .WithMinValues(0)
-            .WithMaxValues(_selfRoleSettings.Count);
-
-        foreach (var roleSetting in _selfRoleSettings)
+        var menu = ReadSelfRoles(user.Guild).BuildMenu(user.Id, user.Roles.Select(x => x.Id).ToHashSet());
+        if (menu is null)
         {
-            var playerAlreadyHasRole = usersRoleIds.Contains(roleSetting.RoleId);
-
-            var role = await Context.Guild.GetRoleAsync(roleSetting.RoleId).ConfigureAwait(false);
-
-            var emote = string.IsNullOrWhiteSpace(roleSetting.RoleEmoji) ? null : Emoji.Parse(roleSetting.RoleEmoji);
-
-            menu.AddOption(new SelectMenuOptionBuilder(
-                role.Name,
-                role.Id.ToString(),
-                description: roleSetting.RoleDescription,
-                isDefault: playerAlreadyHasRole,
-                emote: emote));
+            await FollowupAsync(SelfRoleList.NothingToPick, ephemeral: true).ConfigureAwait(false);
+            return;
         }
 
         var component = new ComponentBuilder()
@@ -121,9 +82,27 @@ public class SelfRolesModule(ISender mediator, ILogger<SelfRolesModule> logger, 
         await FollowupAsync("## Select your roles below:", components: component.Build(), ephemeral: true).ConfigureAwait(false);
     }
 
+    private SelfRoleList ReadSelfRoles(SocketGuild guild)
+    {
+        var roles = SelfRoleList.Read(_selfRoleSettings, id => guild.GetRole(id)?.Name);
+
+        // Once per role and start: a warning may be forwarded to a Discord channel, and members open the menu often.
+        foreach (var roleId in roles.MissingRoleIds.Where(id => ReportedMissingRoleIds.TryAdd(id, true)))
+        {
+            LogSelfRoleMissing(Logger, roleId);
+        }
+
+        return roles;
+    }
+
+    private static readonly ConcurrentDictionary<ulong, bool> ReportedMissingRoleIds = new();
+
     private readonly List<SelfRoleSetting> _selfRoleSettings = selfRolesOptions.Value.Roles;
 
     private readonly HashSet<ulong> _assignableRoleIds = selfRolesOptions.Value.Roles
         .Select(rs => rs.RoleId)
         .ToHashSet();
+
+    [LoggerMessage(LogLevel.Warning, "The self-role {RoleId} no longer exists on the server; members cannot pick it. Remove it from SelfRoles:Roles.")]
+    static partial void LogSelfRoleMissing(ILogger logger, ulong roleId);
 }

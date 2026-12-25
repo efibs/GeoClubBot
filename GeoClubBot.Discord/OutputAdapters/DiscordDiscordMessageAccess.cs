@@ -1,16 +1,20 @@
-using System.Text;
 using Configuration;
 using Constants;
 using Discord;
 using Discord.WebSocket;
 using Entities;
 using Extensions;
+using GeoClubBot.Discord.Services;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UseCases.OutputPorts.Discord;
 
 namespace GeoClubBot.Discord.OutputAdapters;
 
-public class DiscordDiscordMessageAccess(DiscordSocketClient client, IOptions<DiscordConfiguration> config)
+public partial class DiscordDiscordMessageAccess(
+    DiscordSocketClient client,
+    IOptions<DiscordConfiguration> config,
+    ILogger<DiscordDiscordMessageAccess> logger)
     : IDiscordMessageAccess
 {
     private const int DiscordMessageLimit = 2000;
@@ -70,7 +74,7 @@ public class DiscordDiscordMessageAccess(DiscordSocketClient client, IOptions<Di
         var (server, channel) = GetTextChannel(channelId);
 
         // Build the message content
-        var msg = await BuildSelfRoleMessageContent(selfRoleSettings, server).ConfigureAwait(false);
+        var msg = BuildSelfRoleMessageContent(selfRoleSettings, server);
 
         // Build the button component
         var button = new ComponentBuilder()
@@ -89,7 +93,7 @@ public class DiscordDiscordMessageAccess(DiscordSocketClient client, IOptions<Di
         var (server, channel) = GetTextChannel(channelId);
 
         // Build the message content
-        var msg = await BuildSelfRoleMessageContent(selfRoleSettings, server).ConfigureAwait(false);
+        var msg = BuildSelfRoleMessageContent(selfRoleSettings, server);
 
         // Get the message
         var message = await channel.GetMessageAsync(messageId).ConfigureAwait(false);
@@ -169,44 +173,18 @@ public class DiscordDiscordMessageAccess(DiscordSocketClient client, IOptions<Di
         return (server, channel);
     }
 
-    private static async Task<string> BuildSelfRoleMessageContent(IEnumerable<SelfRoleSetting> selfRoleSettings,
-        SocketGuild server)
+    private string BuildSelfRoleMessageContent(IEnumerable<SelfRoleSetting> selfRoleSettings, SocketGuild server)
     {
-        // Build the message
-        var msgBuilder = new StringBuilder("# Select the roles you would like to have\nThe available roles are:\n");
+        var roles = SelfRoleList.Read(selfRoleSettings, id => server.GetRole(id)?.Name);
 
-        // For every setting
-        foreach (var roleSetting in selfRoleSettings)
+        foreach (var roleId in roles.MissingRoleIds)
         {
-            // Get the role name
-            var role = await server.GetRoleAsync(roleSetting.RoleId).ConfigureAwait(false);
-
-            // If the role has an icon set
-            if (string.IsNullOrWhiteSpace(roleSetting.RoleEmoji) == false)
-            {
-                msgBuilder.Append(roleSetting.RoleEmoji);
-            }
-            else
-            {
-                msgBuilder.Append("\t  ");
-            }
-
-            msgBuilder.Append(' ');
-            msgBuilder.Append(role.Name);
-
-            // If the role has a description set
-            if (string.IsNullOrWhiteSpace(roleSetting.RoleDescription) == false)
-            {
-                msgBuilder.Append(": ");
-                msgBuilder.Append(roleSetting.RoleDescription);
-            }
-
-            msgBuilder.AppendLine();
+            LogSelfRoleMissing(logger, roleId);
         }
 
-        // Build the message
-        var msg = msgBuilder.ToString().Trim();
-
-        return msg;
+        return roles.BuildMessage();
     }
+
+    [LoggerMessage(LogLevel.Warning, "The self-role {RoleId} no longer exists on the server and is left out of the self-roles message. Remove it from SelfRoles:Roles.")]
+    static partial void LogSelfRoleMissing(ILogger logger, ulong roleId);
 }
