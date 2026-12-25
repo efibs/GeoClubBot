@@ -24,6 +24,8 @@ export interface ChallengePlayerDto {
 
 export interface ChallengeResultDto {
   difficulty: string;
+  // Where the challenge is played; null when there is nothing to open.
+  playUrl: string | null;
   players: ChallengePlayerDto[];
 }
 

@@ -2,6 +2,7 @@ using System.Text;
 using Entities;
 using Extensions;
 using UseCases.OutputPorts.Discord;
+using UseCases.OutputPorts.GeoGuessr;
 using UseCases.UseCases.CountryChallenges.Configuration;
 
 namespace UseCases.UseCases.CountryChallenges.Rendering;
@@ -106,7 +107,7 @@ public static class CountryChallengeMessages
     public static string LeaderboardLine(CountryChallengeStanding standing) =>
         $"{Medal(standing.Rank)} {EscapeMarkdown(standing.Nickname)} · {standing.Points} {(standing.Points == 1 ? "pt" : "pts")}";
 
-    public static string ChallengeLink(string challengeId) => $"https://www.geoguessr.com/challenge/{challengeId}";
+    public static string ChallengeLink(string challengeId) => GeoGuessrLinks.Challenge(challengeId);
 
     public static string MapLink(string mapId) => $"https://www.geoguessr.com/maps/{mapId}";
 

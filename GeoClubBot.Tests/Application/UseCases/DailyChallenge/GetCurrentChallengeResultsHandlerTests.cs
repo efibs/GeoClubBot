@@ -74,7 +74,9 @@ public sealed class GetCurrentChallengeResultsHandlerTests
         result.Should().HaveCount(2);
         result[0].Difficulty.Should().Be("Easy"); // role priority 1 comes first
         result[0].Players.Should().ContainSingle().Which.Nickname.Should().Be("Alice");
+        result[0].ChallengeId.Should().Be("challenge-easy");
         result[1].Difficulty.Should().Be("Hard");
+        result[1].ChallengeId.Should().Be("challenge-hard");
         _factory.Received().CreateClient(MainClubId);
     }
 }
