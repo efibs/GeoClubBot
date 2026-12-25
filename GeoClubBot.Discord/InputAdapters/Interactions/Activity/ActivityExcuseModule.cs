@@ -2,6 +2,7 @@ using Discord.Interactions;
 using GeoClubBot.Discord.InputAdapters.Interactions.Activity;
 using GeoClubBot.Discord.InputAdapters.Interactions.Autocomplete;
 using GeoClubBot.Discord.InputAdapters.Interactions.Base;
+using GeoClubBot.Discord.InputAdapters.Interactions.Confirmations;
 using GeoClubBot.Discord.InputAdapters.Interactions.Help;
 using GeoClubBot.Discord.Services;
 using MediatR;
@@ -15,7 +16,8 @@ public partial class ActivityModule
 {
     public partial class ActivityExcuseModule(
         ISender mediator,
-        ILogger<ActivityExcuseModule> logger) : ClubBotInteractionModule(mediator, logger)
+        ILogger<ActivityExcuseModule> logger,
+        IConfirmationPrompts confirmations) : ClubBotInteractionModule(mediator, logger)
     {
         [SlashCommand("add", "Excuse a member from the weekly check between two dates")]
         [HelpDetail("Both days count. An excused member's targets shrink by the days excused.")]
@@ -102,23 +104,38 @@ public partial class ActivityModule
         }
 
         [SlashCommand("remove", "Remove an excuse")]
-        public async Task RemoveExcuseAsync(
-            [Autocomplete(typeof(ExcuseIdAutocompleteHandler))][Summary(description: "The excuse, as suggested")] string excuseId)
-        {
-            if (!Guid.TryParse(excuseId, out var excuseIdGuid))
+        [HelpDetail(HelpDetailAttribute.AsksFirst)]
+        public Task RemoveExcuseAsync(
+            [Autocomplete(typeof(ExcuseIdAutocompleteHandler))][Summary(description: "The excuse, as suggested")] string excuseId) =>
+            // Private, as the question is; what was removed is then said to everyone.
+            ExecuteAsync(async ct =>
             {
-                await RespondAsync(StrikeAndExcuseMessages.PickAnExcuse, ephemeral: true).ConfigureAwait(false);
-                return;
-            }
+                if (!Guid.TryParse(excuseId, out var excuseIdGuid))
+                {
+                    await FollowupErrorAsync(StrikeAndExcuseMessages.PickAnExcuse).ConfigureAwait(false);
+                    return;
+                }
 
-            var result = await Mediator.Send(new RemoveExcuseCommand(excuseIdGuid)).ConfigureAwait(false);
+                var excuse = await Mediator.Send(new ReadExcuseQuery(excuseIdGuid), ct).ConfigureAwait(false);
+                if (excuse.IsFailure)
+                {
+                    await FollowupFailureAsync(excuse.Error).ConfigureAwait(false);
+                    return;
+                }
 
-            await RespondAsync(
-                result.IsSuccess
-                    ? StrikeAndExcuseMessages.ExcuseRemoved(result.Value)
-                    : FriendlyMessageFor(result.Error),
-                ephemeral: result.IsFailure).ConfigureAwait(false);
-        }
+                await confirmations.AskAsync(Context.Interaction, new ConfirmationQuestion(
+                    StrikeAndExcuseMessages.RemoveExcuseQuestion(excuse.Value),
+                    async (sender, token) =>
+                    {
+                        var result = await sender.Send(new RemoveExcuseCommand(excuseIdGuid), token).ConfigureAwait(false);
+                        return result.IsSuccess
+                            ? ConfirmationOutcome.Public(StrikeAndExcuseMessages.ExcuseRemoved(result.Value))
+                            : ConfirmationOutcome.Private(FriendlyMessageFor(result.Error));
+                    },
+                    RemoveFailed)).ConfigureAwait(false);
+            }, ephemeral: true, failureMessage: RemoveFailed);
+
+        private const string RemoveFailed = "The excuse could not be removed. Please try again later.";
 
         [SlashCommand("read", "A member's excuses")]
         public async Task ReadExcusesAsync(

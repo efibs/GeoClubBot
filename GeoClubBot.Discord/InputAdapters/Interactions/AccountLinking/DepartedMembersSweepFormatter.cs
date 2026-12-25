@@ -56,6 +56,30 @@ public static class DepartedMembersSweepFormatter
         return CountryChallengesFormatter.Split([builder.ToString()]);
     }
 
+    /// <summary>Asks before the members of a preview are unlinked (#657). Kept to one message, which a question must be.</summary>
+    public static string Question(DepartedMembersSweepReport preview)
+    {
+        var builder = new StringBuilder(preview.Departed.Count == 1
+            ? "Unlink 1 member who left the server, and cancel their pending request?"
+            : $"Unlink {preview.Departed.Count} members who left the server, and cancel their pending requests?");
+        builder.AppendLine(" This can't be undone.");
+
+        foreach (var member in preview.Departed.Take(MaxNamedInQuestion))
+        {
+            builder.AppendLine($"- {Describe(member)}");
+        }
+
+        if (preview.Departed.Count > MaxNamedInQuestion)
+        {
+            builder.AppendLine($"- and {preview.Departed.Count - MaxNamedInQuestion} more; use `dry-run: True` to see them all");
+        }
+
+        return builder.ToString().TrimEnd();
+    }
+
+    /// <summary>At most about 180 characters each, so the question stays below Discord's 2000.</summary>
+    private const int MaxNamedInQuestion = 10;
+
     private static string Describe(DepartedMember member)
     {
         var parts = new List<string>();

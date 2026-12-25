@@ -45,7 +45,7 @@ test('shows the admin area with strikes, excuses and linking sections', async ({
   await expect(page.getByTestId('club-stats-empty')).toBeVisible();
 });
 
-test('adds and revokes a strike with confirmation', async ({ page }) => {
+test('adds and revokes a strike without asking, as both can be taken back', async ({ page }) => {
   await mockMe(page, adminMe);
   await mockDashboard(page);
   await mockAdminArea(page);
@@ -88,18 +88,15 @@ test('adds and revokes a strike with confirmation', async ({ page }) => {
   await page.getByTestId('tab-admin').click();
   await expect(page.getByTestId('all-strikes-panel')).toContainText('Ada');
 
-  // Add a strike — confirmation is an in-app dialog (window.confirm is suppressed in Discord's iframe).
   // The picker shows the nickname but sends the member's user id (#139).
   await page.getByTestId('add-strike-nickname').fill('Ada');
   await page.getByTestId('add-strike-submit').click();
-  await page.getByTestId('confirm-accept').click();
   await expect
     .poll(() => writes.find((w) => w.includes('/admin/strikes ')))
     .toContain('"memberUserId":"ada-user-id"');
 
   // Revoke the listed strike.
   await page.getByTestId('strike-revoke').click();
-  await page.getByTestId('confirm-accept').click();
   await expect.poll(() => writes.some((w) => w.includes('/revoke'))).toBe(true);
   await expect(page.getByTestId('success-notice')).toContainText('Revoked the strike of Ada');
 });
@@ -154,6 +151,7 @@ test('unlinks a member picked from the filtered list', async ({ page }) => {
   await page.getByTestId('linked-filter').fill('cygeo');
   await expect(page.getByTestId('linked-88')).toHaveCount(0);
   await page.getByTestId('linked-99').getByTestId('unlink').click();
+  // An in-app dialog: window.confirm is suppressed in Discord's iframe.
   await page.getByTestId('confirm-accept').click();
 
   await expect

@@ -3,6 +3,7 @@ using Discord;
 using Discord.Interactions;
 using GeoClubBot.Discord.InputAdapters.Interactions.Autocomplete;
 using GeoClubBot.Discord.InputAdapters.Interactions.Base;
+using GeoClubBot.Discord.InputAdapters.Interactions.Confirmations;
 using GeoClubBot.Discord.InputAdapters.Interactions.Help;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -23,7 +24,8 @@ namespace GeoClubBot.Discord.InputAdapters.Interactions.DailyMissionReminder;
 [Group("daily-reminder", "Your daily DMs to keep your streak and claim a club mission")]
 public class DailyMissionReminderModule(
     ISender mediator,
-    ILogger<DailyMissionReminderModule> logger) : ClubBotInteractionModule(mediator, logger)
+    ILogger<DailyMissionReminderModule> logger,
+    IConfirmationPrompts confirmations) : ClubBotInteractionModule(mediator, logger)
 {
     [SlashCommand("add", "Add a daily reminder, or change the one at that time")]
     [HelpDetail("""
@@ -151,6 +153,7 @@ public class DailyMissionReminderModule(
             failureMessage: "Failed to change the daily reminder. Please try again later.");
 
     [SlashCommand("remove", "Remove one of your daily reminders")]
+    [HelpDetail(HelpDetailAttribute.AsksFirst)]
     public Task RemoveReminderAsync(
         [Autocomplete(typeof(ReminderAutocompleteHandler))][Summary(description: "The reminder to remove, picked by its time")] string reminder) =>
         ExecuteAsync(
@@ -162,38 +165,65 @@ public class DailyMissionReminderModule(
                     return;
                 }
 
-                var result = await Mediator
-                    .Send(new RemoveDailyMissionReminderCommand(Context.User.Id, reminderId), ct)
-                    .ConfigureAwait(false);
+                var discordUserId = Context.User.Id;
+                var reminders = await Mediator.Send(new ListDailyMissionRemindersQuery(discordUserId), ct).ConfigureAwait(false);
+                if (reminders.FirstOrDefault(r => r.Id == reminderId) is not { } picked)
+                {
+                    await FollowupErrorAsync(ReminderRemovalReplies.NotFound).ConfigureAwait(false);
+                    return;
+                }
 
-                await FollowupAsync(
-                        result.IsSuccess
+                await confirmations.AskAsync(Context.Interaction, new ConfirmationQuestion(
+                    ReminderRemovalReplies.RemoveQuestion(picked),
+                    async (sender, token) =>
+                    {
+                        var result = await sender
+                            .Send(new RemoveDailyMissionReminderCommand(discordUserId, reminderId), token)
+                            .ConfigureAwait(false);
+                        return ConfirmationOutcome.Private(result.IsSuccess
                             ? "That daily reminder has been removed."
-                            : "That daily reminder could not be found.",
-                        ephemeral: true)
-                    .ConfigureAwait(false);
+                            : ReminderRemovalReplies.NotFound);
+                    },
+                    RemoveFailed,
+                    IsOwnMatter: true)).ConfigureAwait(false);
             },
             ephemeral: true,
-            failureMessage: "Failed to remove the daily reminder. Please try again later.");
+            failureMessage: RemoveFailed);
+
+    private const string RemoveFailed = "Failed to remove the daily reminder. Please try again later.";
 
     [SlashCommand("clear", "Remove all of your daily reminders")]
+    [HelpDetail(HelpDetailAttribute.AsksFirst)]
     public Task ClearRemindersAsync() =>
         ExecuteAsync(
             async ct =>
             {
-                var result = await Mediator
-                    .Send(new ClearDailyMissionRemindersCommand(Context.User.Id), ct)
-                    .ConfigureAwait(false);
+                var discordUserId = Context.User.Id;
+                var reminders = await Mediator.Send(new ListDailyMissionRemindersQuery(discordUserId), ct).ConfigureAwait(false);
+                if (reminders.Count == 0)
+                {
+                    await FollowupErrorAsync(ReminderRemovalReplies.NoReminders).ConfigureAwait(false);
+                    return;
+                }
 
-                await FollowupAsync(
-                        result.IsSuccess
+                await confirmations.AskAsync(Context.Interaction, new ConfirmationQuestion(
+                    ReminderRemovalReplies.ClearQuestion(reminders),
+                    async (sender, token) =>
+                    {
+                        var result = await sender
+                            .Send(new ClearDailyMissionRemindersCommand(discordUserId), token)
+                            .ConfigureAwait(false);
+                        return ConfirmationOutcome.Private(result.IsSuccess
                             ? "All of your daily reminders have been removed."
-                            : "You don't have any daily reminders.",
-                        ephemeral: true)
-                    .ConfigureAwait(false);
+                            : ReminderRemovalReplies.NoReminders);
+                    },
+                    ClearFailed,
+                    IsOwnMatter: true)).ConfigureAwait(false);
             },
             ephemeral: true,
-            failureMessage: "Failed to clear the daily reminders. Please try again later.");
+            failureMessage: ClearFailed);
+
+    private const string ClearFailed = "Failed to clear the daily reminders. Please try again later.";
 
     [SlashCommand("list", "List your daily reminders: times, time zones, messages and when each was last sent")]
     public Task ListAsync() =>

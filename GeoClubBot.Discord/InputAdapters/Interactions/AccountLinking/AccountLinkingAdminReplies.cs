@@ -32,6 +32,15 @@ public static class AccountLinkingAdminReplies
     public static string Unlinked(string displayName, string geoGuessrUserId, string nickname) =>
         $"**{Format.Sanitize(displayName)}** is no longer linked to the GeoGuessr account {Account(geoGuessrUserId, nickname)}.";
 
+    /// <summary>"End", because the question's other button is called Cancel.</summary>
+    public static string CancelQuestion(string displayName, string geoGuessrUserId, string? nickname) =>
+        $"End the request of **{Format.Sanitize(displayName)}** to link the GeoGuessr account {Account(geoGuessrUserId, nickname)}? " +
+        "This can't be undone: their password stops working, and they would have to start again.";
+
+    public static string UnlinkQuestion(string displayName, string geoGuessrUserId, string nickname) =>
+        $"Unlink **{Format.Sanitize(displayName)}** from the GeoGuessr account {Account(geoGuessrUserId, nickname)}? " +
+        "They lose the roles that come with the link. This can't be undone: to be linked again, they would have to start again.";
+
     private static string Account(string geoGuessrUserId, string? nickname)
     {
         // Brackets, too: a nickname must not end the link's text and put a target of its own.

@@ -37,7 +37,7 @@ To get the link: GeoGuessr → **Profile** → the share button left of *EDIT AV
 I reply with a one-time password and whom to send it to, as a direct message **inside GeoGuessr** (not on Discord). Once an admin confirms it, I let you know.
 
 **`/gg-account cancel`** — Cancel your own open request to link your account
-For example to start over with another GeoGuessr account. An existing link stays; only an admin can undo it.
+For example to start over with another GeoGuessr account. An existing link stays; only an admin can undo it. Asks you to confirm first.
 
 # ⏰ Daily reminder
 A DM at times you choose, naming what you still owe today: your streak, a club mission.
@@ -67,8 +67,10 @@ Only what you fill in changes. If today's reminder was already sent, a new time 
 
 **`/daily-reminder remove`** — Remove one of your daily reminders
 - `reminder` — The reminder to remove, picked by its time
+Asks you to confirm first.
 
 **`/daily-reminder clear`** — Remove all of your daily reminders
+Asks you to confirm first.
 
 **`/daily-reminder list`** — List your daily reminders: times, time zones, messages and when each was last sent
 

@@ -222,6 +222,12 @@ API + Discord (controllers, slash command modules)
 - **Refit HTTP Client**: `IGeoGuessrClient` is a declarative Refit interface for the GeoGuessr API, with Polly resilience (rate limiting, retry, circuit breaker) configured in `ResiliencePipelines.cs`. Refit 17's clients are source-generated (`RestService.ForGenerated`) and read JSON only through `GeoGuessrJsonContext` / `OpenRouterJsonContext` (#533; there is no `Refit.Reflection`): a new request or response type of `IGeoGuessrApi`/`IOpenRouterApi` needs its `[JsonSerializable]`, or the call throws at run time. The contexts keep Refit's default options (camelCase, case-insensitive reads); tests reading captured GeoGuessr JSON use `GeoGuessrJsonContext.Default.Options`, and `RefitGeoGuessrClientTests` pins every URL the client sends.
 - **Quartz Jobs**: Jobs use `[ConfiguredCronJob("ConfigKey:Schedule")]` attribute for auto-discovery. Located in `Infrastructure/InputAdapters/Jobs/`.
 - **Discord Interactions**: Slash command modules in `Discord/InputAdapters/Interactions/<Feature>/` (feature subfolders mirroring `Application/UseCases/`), auto-discovered via `InteractionsAssemblyMarker` — no manual registration. Output adapters in `Discord/OutputAdapters/` implement interfaces from `Application/OutputPorts/Discord/`.
+- **Confirmations** (#657; `Interactions/Confirmations/`): anything that deletes or ends something for good asks
+  first, privately, with Yes / Cancel, through `IConfirmationPrompts.AskAsync` (5 minutes, the asker only, roles
+  and permissions checked again; the action runs in the button's scope). What a command can take back (revoking
+  a strike, retiring a quiz question) does not ask; only `strike revoke-all` is typed. The question names what
+  goes and says it can't be undone; mark the command with `HelpDetailAttribute.AsksFirst`. The dashboard follows
+  the same rule and wording through `useConfirm.ts`.
 - **Bot manual** (`/help`, `/manual`, #81; `Interactions/Help/`): there is no command reference document.
   `BotManual.Build` reads the loaded modules — names, descriptions, `[Summary]` parameters (optional and
   defaults shown automatically), permissions (Discord's registered ones plus `RequireUserPermission`) — and

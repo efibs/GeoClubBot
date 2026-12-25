@@ -9,7 +9,9 @@ import {
   useAddReminderMutation,
   useRemoveReminderMutation,
 } from '../queries/reminder';
+import { confirm } from '../composables/useConfirm';
 import { toErrorMessage } from '../api';
+import type { ReminderDto } from '../types';
 
 const { data: reminders } = useRemindersQuery();
 const add = useAddReminderMutation();
@@ -52,9 +54,19 @@ async function onAdd(): Promise<void> {
   }
 }
 
-async function onRemove(id: string): Promise<void> {
+async function onRemove(reminder: ReminderDto): Promise<void> {
+  const time = `${reminder.localTime} (${reminder.timeZoneId ?? 'UTC'})`;
+  const withMessage = reminder.customMessage ? ', with its message' : '';
+  if (
+    !(await confirm({
+      message: `Remove your daily reminder at ${time}${withMessage}? This can't be undone.`,
+      danger: true,
+    }))
+  ) {
+    return;
+  }
   try {
-    await remove.mutateAsync(id);
+    await remove.mutateAsync(reminder.id);
   } catch {
     // Surfaced via errorMessage.
   }
@@ -97,7 +109,7 @@ async function onRemove(id: string): Promise<void> {
           busy-label="Removing…"
           :disabled="adding"
           data-testid="reminder-remove"
-          @click="onRemove(reminder.id)"
+          @click="onRemove(reminder)"
         >
           Remove
         </ActionButton>

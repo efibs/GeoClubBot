@@ -61,7 +61,11 @@ async function complete(request: AdminLinkRequestDto): Promise<void> {
 async function cancel(request: AdminLinkRequestDto): Promise<void> {
   if (
     await confirm({
-      message: `Cancel the linking request of ${discordLabel(request)}?`,
+      // "End", because the dialog's other button is called Cancel.
+      message:
+        `End the request of ${discordLabel(request)} to link the GeoGuessr account ` +
+        `${request.geoGuessrNickname ?? request.geoGuessrUserId}? This can't be undone: their password ` +
+        'stops working, and they would have to start again.',
       danger: true,
     })
   ) {
@@ -77,7 +81,10 @@ async function cancel(request: AdminLinkRequestDto): Promise<void> {
 async function unlink(account: AdminLinkedAccountsDto): Promise<void> {
   if (
     await confirm({
-      message: `Unlink ${discordLabel(account)} from the GeoGuessr account ${account.geoGuessrNickname}?`,
+      message:
+        `Unlink ${discordLabel(account)} from the GeoGuessr account ${account.geoGuessrNickname}? ` +
+        "They lose the roles that come with the link. This can't be undone: to be linked again, " +
+        'they would have to start again.',
       danger: true,
     })
   ) {

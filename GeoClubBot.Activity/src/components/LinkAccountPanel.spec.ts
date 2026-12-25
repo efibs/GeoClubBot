@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import LinkAccountPanel from './LinkAccountPanel.vue';
-import { ApiError, startLinkRequest } from '../api';
+import { ApiError, cancelLinkRequest, startLinkRequest } from '../api';
+import { confirm } from '../composables/useConfirm';
 import { openExternalLink } from '../discord';
 import { queryPlugin, testQueryClient } from '../test/query';
 import type { MeDto } from '../types';
@@ -16,6 +17,7 @@ vi.mock('../api', async (importOriginal) => {
   };
 });
 
+vi.mock('../composables/useConfirm', () => ({ confirm: vi.fn() }));
 vi.mock('../discord', () => ({ openExternalLink: vi.fn(() => Promise.resolve()) }));
 
 const mockedStart = vi.mocked(startLinkRequest);
@@ -55,6 +57,27 @@ describe('LinkAccountPanel', () => {
     expect(wrapper.find('[data-testid="link-otp"]').text()).toContain('otp-1234');
     expect(wrapper.find('[data-testid="link-cancel"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="link-profile-input"]').exists()).toBe(false);
+  });
+
+  it('cancels the request only once confirmed', async () => {
+    vi.mocked(cancelLinkRequest).mockResolvedValue();
+    const wrapper = mountPanel({
+      ...unlinkedMe,
+      openLinkRequest: { geoGuessrUserId: 'a'.repeat(24), oneTimePassword: 'otp-1234' },
+    });
+
+    vi.mocked(confirm).mockResolvedValueOnce(false);
+    await wrapper.find('[data-testid="link-cancel"]').trigger('click');
+    await flushPromises();
+    expect(vi.mocked(confirm).mock.lastCall?.[0]).toMatchObject({
+      message: expect.stringContaining(`the GeoGuessr account ${'a'.repeat(24)}?`),
+    });
+    expect(cancelLinkRequest).not.toHaveBeenCalled();
+
+    vi.mocked(confirm).mockResolvedValueOnce(true);
+    await wrapper.find('[data-testid="link-cancel"]').trigger('click');
+    await flushPromises();
+    expect(cancelLinkRequest).toHaveBeenCalledOnce();
   });
 
   it('names no one when no admins are configured', () => {

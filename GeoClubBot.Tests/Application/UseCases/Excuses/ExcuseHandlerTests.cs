@@ -71,4 +71,16 @@ public sealed class ExcuseHandlerTests
         result.Error.Code.Should().Be("excuse.not_found");
         _excuses.DidNotReceive().DeleteExcuse(Arg.Any<ClubMemberExcuse>());
     }
+
+    [Fact]
+    public async Task ReadOne_ReturnsTheExcuse_OrNotFound()
+    {
+        var excuse = SampleExcuse();
+        _excuses.ReadExcuseAsync(excuse.ExcuseId, Arg.Any<CancellationToken>()).Returns(excuse);
+        var handler = new ReadExcusesHandler(_excuses);
+
+        (await handler.Handle(new ReadExcuseQuery(excuse.ExcuseId), CancellationToken.None)).Value.Should().BeSameAs(excuse);
+        (await handler.Handle(new ReadExcuseQuery(Guid.NewGuid()), CancellationToken.None)).Error.Type
+            .Should().Be(ErrorType.NotFound);
+    }
 }
