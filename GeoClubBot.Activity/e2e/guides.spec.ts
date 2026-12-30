@@ -46,7 +46,11 @@ test('without access there is no tab, and the address leads to the overview', as
 
 test('on a phone every tab can be reached from a guide', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 700 });
-  await mockMe(page, { ...readerMe, isAdmin: true });
+  await mockMe(page, {
+    ...readerMe,
+    isAdmin: true,
+    guides: [{ key: 'example', name: 'A Longer Example Guide' }],
+  });
   await mockDashboard(page);
   await page.route('**/api/v1/activity/guides/example/session', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Down.' } }),
@@ -54,7 +58,12 @@ test('on a phone every tab can be reached from a guide', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('tab-guide-example').click();
 
+  // The bar itself scrolls: it does not stick out of the page.
+  const bar = await page.getByTestId('tab-nav').boundingBox();
+  expect(bar!.x + bar!.width).toBeLessThanOrEqual(375);
+
   const admin = page.getByTestId('tab-admin');
   await admin.scrollIntoViewIfNeeded();
-  await expect(admin).toBeInViewport({ ratio: 1 });
+  // Not 1: a tab's width depends on the font, and a fraction of a pixel may be scrolled off.
+  await expect(admin).toBeInViewport({ ratio: 0.99 });
 });
