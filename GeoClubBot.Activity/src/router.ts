@@ -13,6 +13,11 @@ export const router = createRouter({
     { path: '/missions', component: () => import('./views/MissionsView.vue') },
     { path: '/me', component: () => import('./views/MeView.vue') },
     {
+      path: '/guides/:key',
+      component: () => import('./views/GuideView.vue'),
+      meta: { fullWidth: true },
+    },
+    {
       path: '/admin',
       component: () => import('./views/admin/AdminLayout.vue'),
       children: [
@@ -32,6 +37,12 @@ router.beforeEach((to) => {
     // Cosmetic gate only — every admin endpoint enforces the same policy server-side. This just
     // keeps non-admins from landing on a shell full of 403s. Reads the session primed at boot.
     if (!cachedSession()?.isAdmin) {
+      return { path: '/' };
+    }
+  }
+  if (to.path.startsWith('/guides/')) {
+    // Cosmetic as well: the server refuses a guide the viewer may not read.
+    if (!cachedSession()?.guides.some((guide) => guide.key === to.params.key)) {
       return { path: '/' };
     }
   }

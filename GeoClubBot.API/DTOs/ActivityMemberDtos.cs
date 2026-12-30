@@ -12,7 +12,17 @@ public record MeDto(
     LinkedAccountDto? Linked,
     ClubDto? Club,
     LinkRequestDto? OpenLinkRequest,
-    IReadOnlyList<LinkingAdminDto> LinkingAdmins);
+    IReadOnlyList<LinkingAdminDto> LinkingAdmins,
+    IReadOnlyList<GuideDto> Guides);
+
+/// <summary>A guide the viewer may read; the others are left out, so nobody learns of them.</summary>
+public record GuideDto(string Key, string Name);
+
+/// <summary>
+/// An opened guide: its address relative to the activity API, ending in a slash. It holds the viewer's
+/// ticket, because an iframe's own requests cannot carry the bearer token.
+/// </summary>
+public record GuideSessionDto(string Path);
 
 /// <summary>An admin the viewer may send their one-time password to; none configured means "an admin".</summary>
 public record LinkingAdminDto(string Name, string ProfileUrl);

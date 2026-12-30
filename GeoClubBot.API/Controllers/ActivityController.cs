@@ -2,6 +2,7 @@ using Configuration;
 using GeoClubBot.Authentication;
 using GeoClubBot.DTOs;
 using GeoClubBot.DTOs.Assemblers;
+using GeoClubBot.Guides;
 using GeoClubBot.Middleware;
 using GeoClubBot.Services;
 using MediatR;
@@ -150,6 +151,7 @@ public class ActivityController(
         IClubRepository clubRepository,
         IAuthorizationService authorizationService,
         IOptions<GeoGuessrAccountLinkingConfiguration> linkingConfig,
+        GuideAccess guideAccess,
         ISender mediator,
         CancellationToken cancellationToken)
     {
@@ -186,7 +188,9 @@ public class ActivityController(
                 ? new LinkRequestDto(openRequest.Value.GeoGuessrUserId, openRequest.Value.OneTimePassword)
                 : null,
             [.. linkingConfig.Value.Admins
-                .Select(admin => new LinkingAdminDto(admin.Name, GeoGuessrProfileLink.For(admin.GeoGuessrUserId)))]);
+                .Select(admin => new LinkingAdminDto(admin.Name, GeoGuessrProfileLink.For(admin.GeoGuessrUserId)))],
+            [.. (await guideAccess.ReadableByAsync(discordUserId, cancellationToken).ConfigureAwait(false))
+                .Select(guide => new GuideDto(guide.Key, guide.Name))]);
 
         return Ok(dto);
     }

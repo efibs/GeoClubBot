@@ -5,3 +5,4 @@ export * from './auth';
 export * from './dashboard';
 export * from './member';
 export * from './admin';
+export * from './guides';

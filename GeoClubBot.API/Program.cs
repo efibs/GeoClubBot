@@ -8,6 +8,7 @@ using GeoClubBot.Authentication;
 using GeoClubBot.DependencyInjection;
 using GeoClubBot.Discord.DependencyInjection;
 using GeoClubBot.Discord.Services;
+using GeoClubBot.Guides;
 using GeoClubBot.Middleware;
 using GeoClubBot.MockGeoGuessr.DependencyInjection;
 using GeoClubBot.MockGeoGuessr.Endpoints;
@@ -200,7 +201,8 @@ builder.Services.AddOpenTelemetry()
         tracing
             .AddSource(ApplicationDiagnostics.ActivitySourceName)
             .AddSource(DiscordDiagnostics.ActivitySourceName)
-            .AddAspNetCoreInstrumentation()
+            // The address of an opened guide holds the reader's ticket.
+            .AddAspNetCoreInstrumentation(http => http.EnrichWithHttpRequest = GuideTickets.HideInTrace)
             .AddHttpClientInstrumentation()
             // SQL text is captured in Development only — it can contain sensitive parameter values.
             .AddEntityFrameworkCoreInstrumentation(ef => ef.SetDbStatementForText = builder.Environment.IsDevelopment());
@@ -285,8 +287,7 @@ app.Use(async (context, next) =>
         || context.Request.Path.StartsWithSegments("/health");
     if (serveActivity && !isApiOrHealth)
     {
-        headers["Content-Security-Policy"] =
-            "frame-ancestors https://discord.com https://*.discord.com https://*.discordsays.com";
+        headers["Content-Security-Policy"] = $"frame-ancestors {ActivityFraming.DiscordOrigins}";
     }
     else
     {
@@ -316,6 +317,11 @@ if (useMockGeoGuessr)
 
 app.MapControllers();
 app.MapHealthChecks("/health");
+
+if (serveActivity)
+{
+    app.MapActivityGuides();
+}
 
 if (serveActivity)
 {

@@ -1,0 +1,45 @@
+import { expect, test } from '@playwright/test';
+import { memberMe, mockDashboard, mockMe } from './fixtures';
+
+const readerMe = { ...memberMe, guides: [{ key: 'example', name: 'Example guide' }] };
+
+test('a reader opens a guide, which fills the page', async ({ page }) => {
+  await mockMe(page, readerMe);
+  await mockDashboard(page);
+  await page.route('**/api/v1/activity/guides/example/session', (route) =>
+    route.fulfill({ json: { path: '/guides/example/s/ticket/' } }),
+  );
+  await page.route('**/api/v1/activity/guides/example/s/ticket/', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<h1>Chapter one</h1>' }),
+  );
+  await page.goto('/');
+  await page.getByTestId('tab-guide-example').click();
+
+  const frame = page.getByTestId('guide-frame');
+  await expect(frame.contentFrame().getByRole('heading')).toHaveText('Chapter one');
+  const box = await frame.boundingBox();
+  const { width, height } = page.viewportSize()!;
+  expect(box!.width).toBeGreaterThan(width - 40);
+  expect(box!.height).toBeGreaterThan(height - 110);
+});
+
+test('a guide that is down says so', async ({ page }) => {
+  await mockMe(page, readerMe);
+  await mockDashboard(page);
+  await page.route('**/api/v1/activity/guides/example/session', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'Example guide is not available right now.' } }),
+  );
+  await page.goto('/');
+  await page.getByTestId('tab-guide-example').click();
+
+  await expect(page.getByTestId('guide-error')).toContainText('not available right now');
+});
+
+test('without access there is no tab, and the address leads to the overview', async ({ page }) => {
+  await mockMe(page);
+  await mockDashboard(page);
+  await page.goto('/#/guides/example');
+
+  await expect(page.getByTestId('club-name')).toBeVisible();
+  await expect(page.locator('[data-testid^="tab-guide-"]')).toHaveCount(0);
+});

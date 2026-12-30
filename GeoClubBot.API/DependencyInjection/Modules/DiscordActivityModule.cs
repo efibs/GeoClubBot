@@ -1,3 +1,4 @@
+using GeoClubBot.Guides;
 using GeoClubBot.Services;
 using Infrastructure.OutputAdapters.Discord;
 using UseCases.OutputPorts.Discord;
@@ -19,6 +20,12 @@ public static class DiscordActivityModule
         });
 
         services.AddScoped<ActivityViewerResolver>();
+
+        // The guides shown as tabs: who may read them, and the forwarding to their containers.
+        services.AddHttpForwarder();
+        services.AddSingleton<GuideHttpClient>();
+        services.AddSingleton<GuideTickets>();
+        services.AddScoped<GuideAccess>();
 
         return services;
     }

@@ -43,6 +43,7 @@
         <PackageReference Include="Refit" Version="18.2.1" />
         <PackageReference Include="Refit.HttpClientFactory" Version="18.2.1" />
         <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
+        <PackageReference Include="Yarp.ReverseProxy" Version="2.3.0" />
     </ItemGroup>
 
     <ItemGroup>
