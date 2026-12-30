@@ -34,4 +34,7 @@ public class DiscordActivityConfiguration
     /// Discord guild. Ignored outside the Development environment. Leave <c>false</c> in production.
     /// </summary>
     public bool DevUserIsAdmin { get; set; }
+
+    /// <summary>The guides shown as tabs of their own, in this order, to the members allowed to read them.</summary>
+    public List<GuideConfiguration> Guides { get; set; } = [];
 }

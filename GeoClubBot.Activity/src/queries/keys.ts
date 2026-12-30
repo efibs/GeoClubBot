@@ -1,3 +1,5 @@
+import type { Ref } from 'vue';
+
 /**
  * Central query-key factory. Keeping keys in one place keeps `useQuery` callers and the
  * `invalidateQueries` calls in mutations in sync, and documents the cache layout at a glance.
@@ -12,6 +14,7 @@ export const queryKeys = {
   myCurrentActivity: ['my-current-activity'] as const,
   myStrikes: ['my-strikes'] as const,
   reminders: ['reminders'] as const,
+  guide: (key: Ref<string>) => ['guide', key] as const,
   admin: {
     lastCheckTime: ['admin', 'last-check-time'] as const,
     strikes: ['admin', 'strikes'] as const,

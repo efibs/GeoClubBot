@@ -543,6 +543,13 @@ other pictures of the same words come along, `ClueCompanions`, #606), as an `AiA
   JSON schema (no extra keys, times ending in `Z`), so the DTOs pin every name and `updatedAt` is a UTC
   `DateTime`. There is no CORS middleware: the action sets `Access-Control-Allow-Origin: *` itself,
   because the middleware only answers requests carrying `Origin` and a CDN copy would lack it.
+- **Activity guides** (`DiscordActivity:Guides`, empty by default; `GeoClubBot.API/Guides/`): each entry is a web
+  app in a container only the bot reaches, shown as a tab (an iframe, `GuideView.vue`) to holders of its `RoleIds` and
+  administrators; everyone else gets 404 and no tab. An iframe cannot send the bearer token, so the address holds
+  an encrypted ticket (`GuideTickets`, who and which guide, 12 h) while `GuideAccess` checks the roles at every
+  request. `GuideTransformer` strips the member's secrets, sets `X-Guide-User-Id` and forces `Cache-Control:
+  private` (Discord's proxy is a CDN). A guide's content and name are private: never put them in this repository.
+  See [`Documentation/ActivityGuides.md`](Documentation/ActivityGuides.md).
 - **Release notes** (optional, `ReleaseNotes:Enabled`, #573): images carry their tag as `BOT_VERSION`
   (`IBotBuildInfo`; `/help`'s footer shows it). On the first start of a new **stable** SemVer version
   (`ReleaseNotesStartupService`, 30 s after Discord is ready, then `ReleaseNotesJob` every 30 min)

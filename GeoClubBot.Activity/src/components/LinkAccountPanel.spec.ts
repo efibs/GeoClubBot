@@ -29,6 +29,7 @@ const unlinkedMe: MeDto = {
   club: null,
   openLinkRequest: null,
   linkingAdmins: [],
+  guides: [],
 };
 
 function mountPanel(me: MeDto) {
