@@ -43,3 +43,18 @@ test('without access there is no tab, and the address leads to the overview', as
   await expect(page.getByTestId('club-name')).toBeVisible();
   await expect(page.locator('[data-testid^="tab-guide-"]')).toHaveCount(0);
 });
+
+test('on a phone every tab can be reached from a guide', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 700 });
+  await mockMe(page, { ...readerMe, isAdmin: true });
+  await mockDashboard(page);
+  await page.route('**/api/v1/activity/guides/example/session', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'Down.' } }),
+  );
+  await page.goto('/');
+  await page.getByTestId('tab-guide-example').click();
+
+  const admin = page.getByTestId('tab-admin');
+  await admin.scrollIntoViewIfNeeded();
+  await expect(admin).toBeInViewport({ ratio: 1 });
+});

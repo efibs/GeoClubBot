@@ -124,9 +124,14 @@
   border-radius: 12px;
   padding: 4px;
   align-self: flex-start;
+  /* More tabs than a phone is wide: swipe through them. */
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .tab-link {
+  white-space: nowrap;
   color: var(--text-muted);
   text-decoration: none;
   border-radius: 9px;
