@@ -134,11 +134,12 @@ public static class DependencyInjectionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        // The Discord Activity OAuth client is optional (gated by the Enabled flag), so the section
-        // is bound without start-up validation — the credentials are only required when the activity
-        // is enabled, and dev/test hosts boot without a client secret.
+        // The Discord Activity OAuth client is optional (gated by the Enabled flag), so the
+        // credentials are not checked — dev/test hosts boot without a client secret. The guides are.
+        services.AddSingleton<IValidateOptions<DiscordActivityConfiguration>, DiscordActivityConfigurationValidator>();
         services.AddOptions<DiscordActivityConfiguration>()
-            .Bind(config.GetSection(DiscordActivityConfiguration.SectionName));
+            .Bind(config.GetSection(DiscordActivityConfiguration.SectionName))
+            .ValidateOnStart();
 
         // AI features are optional (gated by the Active flag), so the section is bound without
         // start-up validation — the values are only required when the AI services are registered.

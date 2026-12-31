@@ -74,6 +74,13 @@ export interface MeDto {
   openLinkRequest: LinkRequestDto | null;
   // Empty when none are configured: the member is then told to message "a club admin".
   linkingAdmins: LinkingAdminDto[];
+  // The guides this viewer may read, each a tab; the server checks again at every request.
+  guides: GuideDto[];
+}
+
+export interface GuideDto {
+  key: string;
+  name: string;
 }
 
 // --- Member tabs — mirror GeoClubBot.API/DTOs/ActivityMemberDtos.cs ---

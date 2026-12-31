@@ -46,7 +46,7 @@ public sealed class ResponseBodyDeadlineHandlerTests
         clock.Advance(TimeSpan.FromSeconds(1));
 
         var failure = (await FluentActions.Awaiting(() => sending).Should().ThrowAsync<ResponseBodyTimeoutException>()).Which;
-        failure.Message.Should().Be("openrouter.ai began to answer and had not finished after 60 s.");
+        failure.Message.Should().Be("openrouter.ai began to answer and had not finished after 60 s. 3 bytes had arrived, all of them blank padding.");
         body.Disposed.Should().BeTrue("nothing is left reading a body nobody waits for");
     }
 
@@ -65,6 +65,36 @@ public sealed class ResponseBodyDeadlineHandlerTests
         using var response = await invoker.SendAsync(Request(), CancellationToken.None);
 
         (await response.Content.ReadAsStringAsync()).Should().Be("late, and whole");
+    }
+
+    [Fact]
+    public async Task ARequestsOwnLimit_ReplacesTheHandlers_AndCountsFromTheRequest()
+    {
+        var clock = new FakeTimeProvider();
+        var body = new StalledContent();
+        using var invoker = Invoker(clock, _ => Respond(body));
+        using var request = Request();
+        ((IDictionary<string, object?>)request.Options)[ResponseBodyDeadlineHandler.TimeoutProperty] = Deadline * 4;
+
+        var sending = invoker.SendAsync(request, CancellationToken.None);
+        await body.Started;
+        clock.Advance(Deadline * 4 - TimeSpan.FromSeconds(1));
+        sending.IsCompleted.Should().BeFalse("the request asked for four times the handler's limit");
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        (await FluentActions.Awaiting(() => sending).Should().ThrowAsync<ResponseBodyTimeoutException>())
+            .Which.Message.Should().Contain("after 240 s");
+    }
+
+    [Fact]
+    public async Task TheBodysHeaders_AreKept()
+    {
+        using var invoker = Invoker(new FakeTimeProvider(), _ => Respond(new StringContent("{}", Encoding.UTF8, "application/json")));
+
+        using var response = await invoker.SendAsync(Request(), CancellationToken.None);
+
+        response.Content.Headers.ContentType!.ToString().Should().Be("application/json; charset=utf-8");
+        response.Content.Headers.ContentLength.Should().Be(2);
     }
 
     [Fact]

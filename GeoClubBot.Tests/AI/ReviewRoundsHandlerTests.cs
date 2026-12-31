@@ -393,6 +393,54 @@ public sealed class ReviewRoundsHandlerTests
     }
 
     [Fact]
+    public async Task LooksCloselyAtGeoNNsAreas_AskedForOneRoundAtATime_WithoutCallingThemClues()
+    {
+        _settings.StreetViewGuesser.Areas = 3;
+        _guesser.IsAvailable.Returns(true);
+        int running = 0, most = 0;
+        _guesser.GuessAsync(Arg.Any<PanoramaView>(), Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            most = Math.Max(most, Interlocked.Increment(ref running));
+            await Task.Delay(20);
+            Interlocked.Decrement(ref running);
+            return (PanoramaGuess?)new PanoramaGuess(21.9, 106.6, [new("VN", 0.94)], "v2_mixed") { Areas = [new StreetViewAngle(200, -24, 30)] };
+        });
+        Highscores(Token, Game(GeoGuessrId,
+            [Round(21.8, 106.7, "vn", PanoHex), Round(21.8, 106.7, "vn", PanoHex), Round(21.8, 106.7, "vn", PanoHex)],
+            [Guess(23.5, 108.3, 412_400, 3870), Guess(23.5, 108.3, 412_400, 3870), Guess(23.5, 108.3, 412_400, 3870)]));
+
+        var result = await Handler().Handle(new ReviewRoundsCommand(Discord, $"https://www.geoguessr.com/challenge/{Token}"), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.IsFailure ? result.Error.Message : null);
+        most.Should().Be(1, "rounds asked together share the GPU and all miss the deadline");
+        await _guesser.Received(3).GuessAsync(Arg.Is<PanoramaView>(view => view.Areas == 3), Arg.Any<CancellationToken>());
+        await _imagery.Received(3).ReadViewsAsync(PanoId,
+            Arg.Is<IReadOnlyList<StreetViewAngle>>(angles => angles.Count == 5 && angles[4] == new StreetViewAngle(200, -24, 30) { IsCloseUp = true }),
+            Arg.Any<CancellationToken>());
+        _asked.Single(request => !IsVision(request)).Messages[^1].ToPlainText()
+            .Should().Contain("GeoNN read the panorama as Vietnam 94%").And.NotContainAny("area", "Close-up");
+    }
+
+    [Fact]
+    public async Task GoesOnWithTheFourViews_WhenGeoNNDoesNotAnswerInTime()
+    {
+        _settings.StreetViewGuesser.Areas = 3;
+        _guesser.IsAvailable.Returns(true);
+        _guesser.GuessAsync(Arg.Any<PanoramaView>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<PanoramaGuess?>(null));
+        Highscores(Token, Game(GeoGuessrId,
+            [Round(21.8, 106.7, "vn", PanoHex), Round(21.8, 106.7, "vn", PanoHex), Round(21.8, 106.7, "vn", PanoHex)],
+            [Guess(23.5, 108.3, 412_400, 3870), Guess(23.5, 108.3, 412_400, 3870), Guess(23.5, 108.3, 412_400, 3870)]));
+
+        var result = await Handler().Handle(new ReviewRoundsCommand(Discord, $"https://www.geoguessr.com/challenge/{Token}"), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.IsFailure ? result.Error.Message : null);
+        result.Value.Rounds.Should().OnlyContain(round => round.Reading == null && round.Evidence!.Checked);
+        await _imagery.Received(3).ReadViewsAsync(PanoId, Arg.Is<IReadOnlyList<StreetViewAngle>>(angles => angles.Count == 4), Arg.Any<CancellationToken>());
+        await _guesser.Received(1).GuessAsync(Arg.Is<PanoramaView>(view => view.Areas == 3), Arg.Any<CancellationToken>());
+        await _guesser.Received(2).GuessAsync(Arg.Is<PanoramaView>(view => view.Areas == 0), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task ReviewsWithoutGeoNN_WhenItIsNotSetUp_OrHasNoReading()
     {
         var link = $"https://www.geoguessr.com/challenge/{Token}";

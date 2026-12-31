@@ -330,4 +330,20 @@ public sealed class ReleaseNotesDecisionTests
 
         await _harness.Chat.Received(1).CompleteAsync(Arg.Any<AiChatRequest>(), Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task Draft_now_passes_over_the_models_that_failed_for_the_automatic_draft()
+    {
+        // 2026-12-25: the start-up attempt timed out, and the draft asked for three minutes later asked the same model.
+        _harness.Models.Clear();
+        _harness.Models.AddRange(["slow/model", "good/model"]);
+        _harness.Settings.Ai.MaxRequestsPerAttempt = 1;
+        _harness.Answers(model => model == "slow/model" ? ReleaseNotesHarness.TimedOut() : ReleaseNotesHarness.Reply(model));
+        await _harness.Prepare().Handle(new PrepareReleaseNotesCommand(), CancellationToken.None);
+
+        var result = await _harness.Draft().Handle(new DraftReleaseNotesCommand(ReleaseNotesHarness.Admin), CancellationToken.None);
+
+        _harness.Asked.Should().Equal("slow/model", "good/model");
+        result.Value.WrittenBy.Should().Be(ReleaseNotesAuthor.Ai);
+    }
 }

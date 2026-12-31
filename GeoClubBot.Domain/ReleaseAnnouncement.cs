@@ -74,6 +74,12 @@ public class ReleaseAnnouncement : BaseEntity
     /// <summary>When the AI may be asked again after a failure; null when it may be asked now.</summary>
     public DateTimeOffset? NextAiAttemptAt { get; private set; }
 
+    /// <summary>
+    /// Models that failed to write these notes, passed over by later attempts (#693). Without it a slow model
+    /// was asked every time: its demotion fades within the 30 minutes the next attempt waits.
+    /// </summary>
+    public List<string> FailedModels { get; private set; } = [];
+
     /// <summary>What went wrong last, for the logs and the admins.</summary>
     public string? LastError { get; private set; }
 
@@ -134,6 +140,14 @@ public class ReleaseAnnouncement : BaseEntity
         var exponent = Math.Min(FailedAiAttempts - 1, MaxAiRetryDoublings);
         NextAiAttemptAt = now + FirstAiRetryDelay * Math.Pow(2, exponent);
         LastError = error;
+    }
+
+    /// <summary>Replaces the models later attempts pass over.</summary>
+    public void RememberFailedModels(IEnumerable<string> models)
+    {
+        ArgumentNullException.ThrowIfNull(models);
+
+        FailedModels = [.. models.Distinct(StringComparer.OrdinalIgnoreCase)];
     }
 
     /// <summary>Records a failure that cost no AI request (GitHub unreachable, no model free, posting failed).</summary>

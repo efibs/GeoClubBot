@@ -399,7 +399,9 @@ API + Discord (controllers, slash command modules)
   hex-encoded → `GeoGuessrPanoId`), `/v3/games` on 2026-11-21 (same shape). Optionally **GeoNN**
   (`AI:RoundReview:StreetViewGuesser:BaseUrl`, empty = off; `IStreetViewGuesser` → `GeoNnStreetViewGuesser`,
   `POST /api/predict` of GeoNN's `play.py` on a GPU machine) reads each round's panorama as the game showed
-  it, and its likeliest countries tell the model how plainly the round showed its country, never a source. The **clue of the day** (`AI:ClueOfTheDay`, off until a channel
+  it, and its likeliest countries tell the model how plainly the round showed its country, never a source.
+  Close-ups for the check (#696, both off until measured): `SightCheck:RoadCloseUps` (fixed) and `StreetViewGuesser:Areas`
+  (where GeoNN's guess rests; rounds then asked one by one), kept inside a no-rotate round's view by `StreetViewAngles.CloseUps`. The **clue of the day** (`AI:ClueOfTheDay`, off until a channel
   is set; `AiClueOfTheDayJob` on `AI:ClueOfTheDaySchedule`/`TimeZone`, `/ai clue-now`) posts one
   `ClueSampler` draw not posted within `NoRepeatDays` (`AiCluePosts`), the first a free vision model approves
 (`ClueOfTheDayCheck` + `ClueOfTheDayCheckPrompt`, pure, #555: no icon, shape or map alone; it writes an
@@ -541,6 +543,13 @@ other pictures of the same words come along, `ClueCompanions`, #606), as an `AiA
   JSON schema (no extra keys, times ending in `Z`), so the DTOs pin every name and `updatedAt` is a UTC
   `DateTime`. There is no CORS middleware: the action sets `Access-Control-Allow-Origin: *` itself,
   because the middleware only answers requests carrying `Origin` and a CDN copy would lack it.
+- **Activity guides** (`DiscordActivity:Guides`, empty by default; `GeoClubBot.API/Guides/`): each entry is a web
+  app in a container only the bot reaches, shown as a tab (an iframe, `GuideView.vue`) to holders of its `RoleIds` and
+  administrators; everyone else gets 404 and no tab. An iframe cannot send the bearer token, so the address holds
+  an encrypted ticket (`GuideTickets`, who and which guide, 12 h) while `GuideAccess` checks the roles at every
+  request. `GuideTransformer` strips the member's secrets, sets `X-Guide-User-Id` and forces `Cache-Control:
+  private` (Discord's proxy is a CDN). A guide's content and name are private: never put them in this repository.
+  See [`Documentation/ActivityGuides.md`](Documentation/ActivityGuides.md).
 - **Release notes** (optional, `ReleaseNotes:Enabled`, #573): images carry their tag as `BOT_VERSION`
   (`IBotBuildInfo`; `/help`'s footer shows it). On the first start of a new **stable** SemVer version
   (`ReleaseNotesStartupService`, 30 s after Discord is ready, then `ReleaseNotesJob` every 30 min)
@@ -549,8 +558,11 @@ other pictures of the same words come along, `ClueCompanions`, #606), as an `AiA
   squash commit's pull request (`(#n)`) and the issues it closes (60 reads/h without `GitHubToken`; each
   pull request cached 6 h, so a big range is read over several hours), `ReleaseChangeSet` folds dependency
   bumps into a count and drops `Release x.y.z`, and the AI writes intro + New / Improved / Fixed / Behind the
-  scenes (`ReleaseNotesPrompt`, one request; commands and turned-off features from `IBotFeatureDirectory`,
-  read off the bot manual). A failed attempt waits 30 min, doubling to 8 h; after `PlainDraftAfterHours`
+  scenes (`ReleaseNotesPrompt`; commands and turned-off features from `IBotFeatureDirectory`,
+  read off the bot manual). An attempt makes up to `Ai:MaxRequestsPerAttempt` (3) requests, each to a model that has
+  not failed for these notes (`ReleaseAnnouncement.FailedModels`, forgiven once only the random router is left), and
+  each with a time limit of its own (`Ai:TimeoutSeconds`, 240, as `AiChatRequest.Timeout`: it replaces both
+  `AI:ResponseTimeoutSeconds` and `AI:OverallTimeoutSeconds`, #693). A failed attempt waits 30 min, doubling to 8 h; after `PlainDraftAfterHours`
   (24), or at once with the AI off, the draft lists the changes' titles (`ReleaseNotesText.TitleList`).
   Nothing reaches members unapproved: the draft goes to `DraftChannelId` with Publish / Edit (form) /
   Regenerate / Discard, each checked by `ReleaseNotesAccess` (admins + `AdminRoleIds`). Publishing posts the

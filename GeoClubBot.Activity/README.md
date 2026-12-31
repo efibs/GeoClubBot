@@ -55,6 +55,8 @@ query so lists refresh automatically. There is no Pinia store.
 1. Open your application → **Activities** → enable it.
 2. Under **URL Mappings**, map `/` → the public HTTPS host serving the activity and `/api` → the
    same host (so `/.proxy/api/...` reaches the API controllers).
+   A [guide](../Documentation/ActivityGuides.md) that loads something from another host needs a
+   mapping for that host, too.
 3. Add the **OAuth2 redirect** entry required by the Embedded App SDK.
 4. Copy the **Client ID** and generate a **Client Secret**.
 5. Expose the API over **public HTTPS** (host it, or tunnel with e.g. `cloudflared` during dev) —

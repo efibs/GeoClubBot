@@ -21,7 +21,14 @@ public sealed record SightRequest(
     string CountryName,
     string? Region,
     string? GuessedCountryName,
-    IReadOnlyList<KnowledgeHit> Candidates);
+    IReadOnlyList<KnowledgeHit> Candidates)
+{
+    /// <summary>
+    /// Areas of the panorama to look at closely as well (GeoNN's, <see cref="PanoramaGuess.Areas"/>). The
+    /// vision model is not told where they come from: that GeoNN looked there makes nothing in them a clue.
+    /// </summary>
+    public IReadOnlyList<StreetViewAngle> Areas { get; init; } = [];
+}
 
 /// <summary>What was made of one place.</summary>
 /// <param name="Pictures">The views read, in the order asked; empty when Google served none.</param>
@@ -78,7 +85,7 @@ public sealed partial class ClueSightCheck(
         }
 
         var settings = reviewConfiguration.Value.SightCheck;
-        var pictures = await Task.WhenAll(requests.Select(request => imagery.ReadViewsAsync(request.PanoId, request.Angles, cancellationToken)))
+        var pictures = await Task.WhenAll(requests.Select(request => imagery.ReadViewsAsync(request.PanoId, Views(request, settings), cancellationToken)))
             .ConfigureAwait(false);
 
         var readable = Enumerable.Range(0, requests.Count).Where(index => pictures[index].Count > 0).ToList();
@@ -146,6 +153,12 @@ public sealed partial class ClueSightCheck(
             outcomes.Sum(outcome => outcome.Verdict?.Seen.Count ?? 0), used);
         return sights;
     }
+
+    /// <summary>The place's views, then the close-ups that are switched on; none of those when no model is to look at them.</summary>
+    private static IReadOnlyList<StreetViewAngle> Views(SightRequest request, AiClueSightConfiguration settings) =>
+        settings.Enabled
+            ? [.. request.Angles, .. StreetViewAngles.CloseUps(request.Angles, settings.RoadCloseUps, request.Areas)]
+            : request.Angles;
 
     private async Task<AskOutcome> AskAsync(
         SightRequest request,

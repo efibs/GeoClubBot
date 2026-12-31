@@ -36,7 +36,7 @@ public sealed class ReleaseNotesPromptTests
                 [new BotCommandSummary("activity excuse add", true), new BotCommandSummary("random country", false)],
                 [new BotFeatureSummary("Country challenges", "Themed weekday challenges with a leaderboard.")]));
 
-        var messages = ReleaseNotesPrompt.BuildMessages(request);
+        var messages = ReleaseNotesPrompt.BuildMessages(request, 24_000);
 
         messages.Should().HaveCount(2);
         messages[0].Role.Should().Be(AiChatRole.System);
@@ -54,9 +54,9 @@ public sealed class ReleaseNotesPromptTests
                 [new ReleaseIssue(1000 + i, $"Issue {i}", longBody)]))
             .ToList();
 
-        var text = ReleaseNotesPrompt.BuildUserText(new ReleaseNotesRequest("0.1.0", "0.2.0", ReleaseChangeSet.From(changes), BotFeatureOverview.Empty));
+        var text = ReleaseNotesPrompt.BuildUserText(new ReleaseNotesRequest("0.1.0", "0.2.0", ReleaseChangeSet.From(changes), BotFeatureOverview.Empty), 24_000);
 
-        text.Length.Should().BeLessThan(ReleaseNotesPrompt.MaxChangeCharacters + 10_000);
+        text.Length.Should().BeLessThan(24_000 + 10_000);
         text.Should().Contain("### Change 80: Change 80");
     }
 

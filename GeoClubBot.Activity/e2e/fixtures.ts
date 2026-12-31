@@ -8,6 +8,7 @@ export const memberMe = {
   club: { name: 'Globetrotters', level: 12 },
   openLinkRequest: null,
   linkingAdmins: [],
+  guides: [],
 };
 
 /** The same viewer with the admin flag — used to exercise the admin tab/area. */

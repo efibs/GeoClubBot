@@ -52,6 +52,12 @@ public sealed record PanoramaReading(IReadOnlyList<CountryProbability> Countries
 {
     /// <summary>The country it weighed most, ISO 3166 alpha-2; null when it named none.</summary>
     public string? TopCountryCode => Countries.Count == 0 ? null : Countries[0].CountryCode;
+
+    /// <summary>
+    /// The areas that country rests on, for the vision check to look at closely; empty unless asked for.
+    /// Not told to the model that writes the review: only what the check sees there is a clue.
+    /// </summary>
+    public IReadOnlyList<StreetViewAngle> Areas { get; init; } = [];
 }
 
 /// <summary>A round's panorama: which one, the views it is read in, and a link that opens it.</summary>

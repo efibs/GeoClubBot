@@ -14,6 +14,7 @@ const baseMe: MeDto = {
   club: null,
   openLinkRequest: null,
   linkingAdmins: [],
+  guides: [],
 };
 
 function sessionFrom(me: MeDto | undefined) {

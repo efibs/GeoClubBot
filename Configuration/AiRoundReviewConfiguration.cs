@@ -75,6 +75,13 @@ public class AiClueSightConfiguration
     [Range(5, 300)]
     public int TimeoutSeconds { get; set; } = 90;
 
+    /// <summary>
+    /// Adds three close-ups to a place's views, down the road and along its edges, for bollards, signs and
+    /// poles that are a few pixels in a quarter-turn. More pictures in the one vision request, not more
+    /// requests. Off: whether they find more clues is not measured yet (#696).
+    /// </summary>
+    public bool RoadCloseUps { get; set; }
+
     /// <summary>Clues the guides give that a round with the wrong country did not show, offered as what to look for next time.</summary>
     [Range(0, 5)]
     public int UnseenCluesForMissedRounds { get; set; } = 2;
@@ -91,7 +98,10 @@ public class AiStreetViewGuesserConfiguration
     /// <summary>Where GeoNN's <c>play.py</c> answers (<c>http://host:8765</c>); empty, the review does without it.</summary>
     public string BaseUrl { get; set; } = string.Empty;
 
-    /// <summary>The exported model to ask (a folder of GeoNN's <c>models/</c>); empty, the newest it lists.</summary>
+    /// <summary>
+    /// The exported model to ask (a folder of GeoNN's <c>models/</c>); empty, the last by name, which need not be the best.
+    /// <c>v2_mixed</c> is the one to name: 2.1 GB of GPU memory instead of <c>v2</c>'s 3.2 GB, as good within the error of the test.
+    /// </summary>
     public string Model { get; set; } = string.Empty;
 
     /// <summary>How long one round's reading may take. The first loads the model onto the GPU (5 s here), the rest take under one.</summary>
@@ -101,6 +111,15 @@ public class AiStreetViewGuesserConfiguration
     /// <summary>Countries of each reading shown to the model, the likeliest first.</summary>
     [Range(1, 10)]
     public int CountriesShown { get; set; } = 3;
+
+    /// <summary>
+    /// Areas its country guess rests on most, asked for per round and shown to the vision check as close-ups;
+    /// 0 asks for none. About 4 s more a round, which the check then waits for, one round after another. They say where GeoNN
+    /// looked, not that a clue is there. Off: whether they find more clues is not measured yet (#696). An older GeoNN
+    /// that does not know the option answers without.
+    /// </summary>
+    [Range(0, 5)]
+    public int Areas { get; set; }
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(BaseUrl);
 }

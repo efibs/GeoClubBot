@@ -75,6 +75,7 @@ test('the me tab shows the not-linked state for an unlinked viewer', async ({ pa
     club: null,
     openLinkRequest: null,
     linkingAdmins: [],
+    guides: [],
   });
   await mockDashboard(page, {
     club: null,

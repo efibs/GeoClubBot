@@ -43,6 +43,14 @@ body {
   overflow-y: auto;
 }
 
+/* A guide brings a page of its own and gets all the room there is. */
+.app.full-width {
+  max-width: none;
+  padding: 12px;
+  gap: 12px;
+  overflow: hidden;
+}
+
 /* Full-viewport status screens (boot, first-load spinner, load error). */
 .screen-message {
   flex: 1;

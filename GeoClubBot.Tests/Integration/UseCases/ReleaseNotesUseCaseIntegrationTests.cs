@@ -78,6 +78,28 @@ public sealed class ReleaseNotesUseCaseIntegrationTests(PostgresFixture fixture)
         await host.Mock<IReleaseNotesMessages>().ReceivedWithAnyArgs(1).PostDraftAsync(default!, default);
     }
 
+    [Fact]
+    public async Task The_models_that_failed_are_stored_with_the_notes()
+    {
+        await using (var db = fixture.CreateDbContext())
+        {
+            await db.Database.ExecuteSqlRawAsync("""DELETE FROM "ReleaseAnnouncements" """);
+            var notes = ReleaseAnnouncement.Create("0.28.1", "0.29.0", requestedByAdmin: false, DateTimeOffset.UtcNow);
+            notes.RememberFailedModels(["a/model"]);
+            db.ReleaseAnnouncements.Add(notes);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = fixture.CreateDbContext())
+        {
+            var notes = await db.ReleaseAnnouncements.SingleAsync();
+            notes.RememberFailedModels([.. notes.FailedModels, "b/model"]);
+            await db.SaveChangesAsync();
+        }
+
+        (await ReadAsync()).FailedModels.Should().Equal("a/model", "b/model");
+    }
+
     private async Task<ReleaseAnnouncement> ReadAsync()
     {
         await using var db = fixture.CreateDbContext();
